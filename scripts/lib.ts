@@ -50,10 +50,18 @@ export function upsert<T extends { id: string }>(list: T[], entry: T): void {
   else list.push(entry);
 }
 
-/** GitHub's REST API, without a token: 60 requests an hour, which adding an entry stays far below */
+/**
+ * GitHub's REST API: 60 requests an hour without a token, which adding an entry stays far below. A token in
+ * GITHUB_TOKEN, when set, raises the limit and is sent to api.github.com alone.
+ */
 export async function github(path: string): Promise<unknown> {
+  const token = process.env.GITHUB_TOKEN;
   const res = await fetch(`https://api.github.com${path}`, {
-    headers: { accept: 'application/vnd.github+json', ...AGENT },
+    headers: {
+      accept: 'application/vnd.github+json',
+      ...AGENT,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
   });
   if (!res.ok) fail(`GitHub ${path}: ${res.status} ${res.statusText}`);
   return res.json();

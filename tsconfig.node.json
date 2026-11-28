@@ -22,6 +22,7 @@
     "src/engine/calibrate.ts",
     "src/engine/manifest.ts",
     "src/engine/meta.ts",
+    "src/engine/releases.ts",
     "src/books/list.ts",
     "src/match/adjudicate.ts",
     "src/match/bundle.ts",

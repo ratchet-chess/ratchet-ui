@@ -9,10 +9,18 @@
  *                                                   sha256, bundles the host, and writes public/engines.json
  *   bun scripts/engines.ts add <owner/repo> <tag> <asset> [--name <name>] [--version <v>] [--license <spdx>]
  *                                                   adds a GitHub release asset to engines.json
+ *   bun scripts/engines.ts sync [--repo <owner/repo>] [--names <file>]
+ *                                                   pins each uci-over-wasi release engines.json lacks, and moves a
+ *                                                   pin to its folder's latest revision
  *   bun scripts/engines.ts add-local <package dir>  adds a Ratchet package's WASI build to engines.local.json
  *
- * `add` checks the downloaded file against the sha256 digest GitHub publishes for the asset, so the
- * pin matches the release as published. A build whose sha256 differs from its pin stops the script
+ * `add` and `sync` check each downloaded file against the sha256 digest GitHub publishes for the asset, so
+ * the pin matches the release as published. `sync` reads uci-over-wasi's release tags (src/engine/releases.ts):
+ * a folder's first release is tagged with its id, a revision with `<id>-r<N>`. A revision keeps the entry's id,
+ * name and version, which Ratings knows the engine by. A new entry takes its name and version from the
+ * release's metadata, or for a release made before the metadata had them, from the `--names` file, a JSON
+ * object of id to `{ "name", "version" }`. `sync` also warns when vendor/uci-over-wasi/ is older than the
+ * repo's copied files. A build whose sha256 differs from its pin stops the script
  * before anything is written. Release `.wasm` files in `public/engines/` and `.meta.json` files in
  * `node_modules/.cache/ratchet-ui/engines/` are reused without downloading when their sha256
  * already matches the pin.
@@ -29,6 +37,7 @@ import {
 import { basename, join, resolve } from 'node:path';
 import type { ServedEngine } from '../src/engine/manifest.ts';
 import { isEngineMeta, type EngineMeta } from '../src/engine/meta.ts';
+import { latestTags, releaseOf } from '../src/engine/releases.ts';
 import {
   at,
   download,
@@ -80,7 +89,10 @@ const localPath = join(root, 'engines.local.json');
 const outDir = join(root, 'public/engines');
 const metaCacheDir = join(root, 'node_modules/.cache/ratchet-ui/engines');
 const servedPath = join(root, 'public/engines.json');
+const vendorReadme = join(root, 'vendor/uci-over-wasi/README.md');
 const HOST = 'wasi-host.js';
+/** the repo `sync` reads by default: the adapted engines' releases */
+const ADAPTED = 'ratchet-chess/uci-over-wasi';
 
 /** reads `path` when it exists and matches `want`, or returns null on a miss or mismatch */
 function readCached(path: string, want: string): Uint8Array | null {
@@ -161,6 +173,77 @@ function nameOf(id: string): { name: string; version: string | null } {
   return own ? { name: 'Ratchet', version: own[1] ?? null } : { name: id, version: null };
 }
 
+/** a release asset's bytes, checked against the sha256 digest GitHub publishes for it */
+async function checkedAsset(
+  a: unknown,
+  what: string,
+): Promise<{ url: string; bytes: Uint8Array; sha: string }> {
+  const name = text(a, what, 'name');
+  const digest = at(a, 'digest');
+  if (typeof digest !== 'string' || !digest.startsWith('sha256:')) {
+    fail(`${what} publishes no sha256 digest for ${name}, so the pin cannot be checked`);
+  }
+  const url = text(a, what, 'browser_download_url');
+  const bytes = await download(url);
+  const got = sha256(bytes);
+  if (`sha256:${got}` !== digest) fail(`${name} hashes to ${got}, and GitHub publishes ${digest}`);
+  return { url, bytes, sha: got };
+}
+
+/** the commit a tag names: a lightweight tag names it, an annotated tag names a tag object that names it */
+async function tagCommit(repo: string, tag: string, what: string): Promise<string> {
+  let ref = await github(`/repos/${repo}/git/ref/tags/${encodeURIComponent(tag)}`);
+  while (at(ref, 'object', 'type') === 'tag') {
+    ref = await github(`/repos/${repo}/git/tags/${text(ref, what, 'object', 'sha')}`);
+  }
+  return text(ref, what, 'object', 'sha');
+}
+
+/** a release's pin of `asset`, with its sibling `<id>.meta.json` when GitHub publishes a digest for it */
+async function pinOf(
+  repo: string,
+  tag: string,
+  assets: unknown,
+  asset: string,
+): Promise<{ pin: Omit<ReleaseEntry, 'name' | 'version' | 'license'>; meta?: EngineMeta }> {
+  const what = `${repo} ${tag}`;
+  if (!Array.isArray(assets)) fail(`${what}: the release lists no assets`);
+  if (!asset.endsWith('.wasm'))
+    fail(`${asset}: the app runs only WASI builds, so an asset is a .wasm file`);
+  const a: unknown = assets.find((x: unknown) => at(x, 'name') === asset);
+  if (a === undefined) fail(`${what} has no asset ${asset}`);
+  const wasm = await checkedAsset(a, what);
+  const b = wasm.bytes;
+  // every WebAssembly module starts with \0asm
+  if (b[0] !== 0 || b[1] !== 0x61 || b[2] !== 0x73 || b[3] !== 0x6d) {
+    fail(`${asset} is not a WebAssembly module`);
+  }
+  const commit = await tagCommit(repo, tag, what);
+  const id = asset.replace(/\.wasm$/, '');
+  const metaAsset: unknown = assets.find((x: unknown) => at(x, 'name') === `${id}.meta.json`);
+  const metaDigest = at(metaAsset, 'digest');
+  let meta: EngineMeta | undefined;
+  let metaFields: { metaUrl: string; metaSha256: string } | undefined;
+  if (typeof metaDigest === 'string' && metaDigest.startsWith('sha256:')) {
+    const m = await checkedAsset(metaAsset, what);
+    meta = parseMetaBytes(m.bytes, `${id}.meta.json`);
+    metaFields = { metaUrl: m.url, metaSha256: m.sha };
+  }
+  return {
+    pin: { id, repo, tag, commit, asset, url: wasm.url, sha256: wasm.sha, ...metaFields },
+    ...(meta ? { meta } : {}),
+  };
+}
+
+/**
+ * An original or adapted build stays under its original's license, whatever the repo's own; a port or
+ * reconstruction is new code under the repo's.
+ */
+async function licenseOf(repo: string, meta: EngineMeta | undefined): Promise<string | undefined> {
+  const keepsOriginal = meta?.buildBasis === 'original' || meta?.buildBasis === 'adapted-from-code';
+  return (keepsOriginal ? meta.originalLicense : undefined) ?? (await repoLicense(repo));
+}
+
 async function add(args: string[]): Promise<void> {
   const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
   const [repo, tag, asset] = args.filter(
@@ -171,82 +254,118 @@ async function add(args: string[]): Promise<void> {
       'usage: bun scripts/engines.ts add <owner/repo> <tag> <asset> [--name] [--version] [--license]',
     );
   }
-  if (!asset.endsWith('.wasm'))
-    fail(`${asset}: the app runs only WASI builds, so an asset is a .wasm file`);
-  const what = `${repo} ${tag}`;
-  const assets = at(
-    await github(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`),
-    'assets',
-  );
-  if (!Array.isArray(assets)) fail(`${what}: the release lists no assets`);
-  const a: unknown = assets.find((x: unknown) => at(x, 'name') === asset);
-  if (a === undefined) fail(`${what} has no asset ${asset}`);
-  const digest = at(a, 'digest');
-  if (typeof digest !== 'string' || !digest.startsWith('sha256:')) {
-    fail(`${what} publishes no sha256 digest for ${asset}, so the pin cannot be checked`);
-  }
-  const url = text(a, what, 'browser_download_url');
-  const bytes = await download(url);
-  // every WebAssembly module starts with \0asm
-  if (bytes[0] !== 0 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
-    fail(`${asset} is not a WebAssembly module`);
-  }
-  const got = sha256(bytes);
-  if (`sha256:${got}` !== digest) fail(`${asset} hashes to ${got}, and GitHub publishes ${digest}`);
-
-  // a lightweight tag names the commit; an annotated tag names a tag object that names it
-  let ref = await github(`/repos/${repo}/git/ref/tags/${encodeURIComponent(tag)}`);
-  while (at(ref, 'object', 'type') === 'tag') {
-    ref = await github(`/repos/${repo}/git/tags/${text(ref, what, 'object', 'sha')}`);
-  }
-  const commit = text(ref, what, 'object', 'sha');
-
-  const id = asset.replace(/\.wasm$/, '');
-  const metaAsset: unknown = assets.find((x: unknown) => at(x, 'name') === `${id}.meta.json`);
-  let metaFields: { metaUrl: string; metaSha256: string } | undefined;
-  let parsedMeta: EngineMeta | undefined;
-  if (metaAsset !== undefined) {
-    const metaDigest = at(metaAsset, 'digest');
-    if (typeof metaDigest === 'string' && metaDigest.startsWith('sha256:')) {
-      const metaUrl = text(metaAsset, what, 'browser_download_url');
-      const metaBytes = await download(metaUrl);
-      const metaGot = sha256(metaBytes);
-      if (`sha256:${metaGot}` !== metaDigest) {
-        fail(`${id}.meta.json hashes to ${metaGot}, and GitHub publishes ${metaDigest}`);
-      }
-      parsedMeta = parseMetaBytes(metaBytes, `${id}.meta.json`);
-      metaFields = { metaUrl, metaSha256: metaGot };
-    }
-  }
-
-  // an original or adapted build stays under its original's license, whatever the repo's own;
-  // a port or reconstruction is new code under the repo's
-  const keepsOriginal =
-    parsedMeta?.buildBasis === 'original' || parsedMeta?.buildBasis === 'adapted-from-code';
+  const release = await github(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+  const { pin, meta } = await pinOf(repo, tag, at(release, 'assets'), asset);
   const license =
     opt('--license') ??
-    (keepsOriginal ? parsedMeta?.originalLicense : undefined) ??
-    (await repoLicense(repo)) ??
+    (await licenseOf(repo, meta)) ??
     fail(`${repo} states no license GitHub can name; give one with --license`);
-  const guess = nameOf(id);
+  const guess = nameOf(pin.id);
   const list = readReleases();
   upsert(list, {
-    id,
-    name: opt('--name') ?? guess.name,
-    version: opt('--version') ?? guess.version,
-    repo,
-    tag,
-    commit,
-    asset,
-    url,
-    sha256: got,
+    ...pin,
+    name: opt('--name') ?? meta?.name ?? guess.name,
+    version: opt('--version') ?? meta?.version ?? guess.version,
     license,
-    ...metaFields,
   });
   writeList(listPath, 'engines', list);
   console.log(
-    `engines.json: ${id} from ${repo} ${tag} (${license}), sha256 ${got.slice(0, 12)}…${metaFields ? ' + meta' : ''}`,
+    `engines.json: ${pin.id} from ${repo} ${tag} (${license}), sha256 ${pin.sha256.slice(0, 12)}…${pin.metaUrl ? ' + meta' : ''}`,
   );
+}
+
+/** a `--names` file: a JSON object of folder id to `{ "name", "version" }` */
+function readNames(path: string): Map<string, { name: string; version: string }> {
+  const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  if (!isRecord(raw)) fail(`${path}: not an object of id to { name, version }`);
+  return new Map(
+    Object.entries(raw).map(([id, v]) => [
+      id,
+      { name: text(v, path, 'name'), version: text(v, path, 'version') },
+    ]),
+  );
+}
+
+/** warns when the vendored host is older than the repo's copies of its files */
+async function warnStaleHost(repo: string): Promise<void> {
+  const readme = readFileSync(vendorReadme, 'utf8');
+  const commit = /commit ([0-9a-f]{40})/.exec(readme)?.[1];
+  const files = [...readme.matchAll(/`(host\/wasi\/[\w.-]+)`/g)].map((m) => m[1]);
+  if (commit === undefined || files.length === 0) {
+    console.warn(
+      'vendor/uci-over-wasi/README.md names no commit or files, so the copy is not compared',
+    );
+    return;
+  }
+  const branch = text(await github(`/repos/${repo}`), repo, 'default_branch');
+  const changed = at(await github(`/repos/${repo}/compare/${commit}...${branch}`), 'files');
+  const stale = Array.isArray(changed)
+    ? changed
+        .map((f: unknown) => at(f, 'filename'))
+        .filter((f): f is string => typeof f === 'string' && files.includes(f))
+    : [];
+  if (stale.length > 0) {
+    console.warn(
+      `vendor/uci-over-wasi/ is older than ${repo}'s ${stale.join(', ')}: refresh it as its README.md says`,
+    );
+  }
+}
+
+/** pins each release of `repo` that engines.json lacks, and moves a pin to its folder's latest revision */
+async function syncReleases(args: string[]): Promise<void> {
+  const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+  const repo = opt('--repo') ?? ADAPTED;
+  const namesPath = opt('--names');
+  const names: Map<string, { name: string; version: string }> =
+    namesPath === undefined
+      ? new Map<string, { name: string; version: string }>()
+      : readNames(namesPath);
+
+  const byTag = new Map<string, unknown>();
+  for (let page = 1; ; page += 1) {
+    const batch = await github(`/repos/${repo}/releases?per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) fail(`${repo}: GitHub lists no releases`);
+    for (const r of batch) {
+      if (at(r, 'draft') !== true && at(r, 'prerelease') !== true) {
+        byTag.set(text(r, repo, 'tag_name'), r);
+      }
+    }
+    if (batch.length < 100) break;
+  }
+
+  // every pin is checked before engines.json is written, so a mismatch leaves it as it was
+  const list = readReleases();
+  const changes: string[] = [];
+  for (const [id, tag] of [...latestTags([...byTag.keys()])].toSorted(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const current = list.find((e) => e.id === id);
+    if (current && current.repo !== repo) {
+      console.warn(
+        `${id}: engines.json serves it from ${current.repo}, so ${repo} ${tag} is left out`,
+      );
+      continue;
+    }
+    if (current && releaseOf(current.tag).revision >= releaseOf(tag).revision) continue;
+    const { pin, meta } = await pinOf(repo, tag, at(byTag.get(tag), 'assets'), `${id}.wasm`);
+    const named = current
+      ? { name: current.name, version: current.version }
+      : meta?.name && meta.version
+        ? { name: meta.name, version: meta.version }
+        : (names.get(id) ??
+          fail(`${id}: ${tag}'s metadata names no name or version; give them in a --names file`));
+    const license =
+      (await licenseOf(repo, meta)) ?? current?.license ?? fail(`${id}: ${tag} states no license`);
+    upsert(list, { ...pin, ...named, license });
+    changes.push(current ? `${id}: ${current.tag} to ${tag}` : `${id}: ${tag}, added`);
+  }
+  if (changes.length > 0) writeList(listPath, 'engines', list);
+  console.log(
+    changes.length > 0
+      ? `engines.json: ${changes.join('; ')}`
+      : `engines.json: every release of ${repo} is pinned`,
+  );
+  await warnStaleHost(repo);
 }
 
 function addLocal(dir: string | undefined): void {
@@ -279,7 +398,7 @@ function addLocal(dir: string | undefined): void {
   console.log(`engines.local.json: ${id}${metaFields ? ' + meta' : ''}`);
 }
 
-async function sync(): Promise<void> {
+async function serve(): Promise<void> {
   const served: ServedEngine[] = [];
   const files = new Map<string, Uint8Array>();
   const cachedWasm = new Set<string>();
@@ -403,6 +522,7 @@ async function sync(): Promise<void> {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === 'add') await add(rest);
+else if (command === 'sync') await syncReleases(rest);
 else if (command === 'add-local') addLocal(rest[0]);
-else if (command === undefined) await sync();
+else if (command === undefined) await serve();
 else fail(`unknown command ${command}; see the header of scripts/engines.ts`);

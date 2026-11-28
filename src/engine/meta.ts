@@ -71,6 +71,10 @@ interface ProbeHint {
 export interface EngineMeta {
   kind: EngineKind;
   buildBasis: BuildBasis;
+  /** the engine's name as its authors write it, without the version; uci-over-wasi's releases carry it */
+  name?: string;
+  /** the version the build is of, as its authors write it */
+  version?: string;
   date: string;
   year: number;
   originalAuthors: string[];
@@ -201,6 +205,8 @@ export function isEngineMeta(x: unknown): x is EngineMeta {
     KINDS.has(x.kind) &&
     isStr(x.buildBasis) &&
     BASES.has(x.buildBasis) &&
+    isOptStr(x.name) &&
+    isOptStr(x.version) &&
     isStr(x.date) &&
     typeof x.year === 'number' &&
     Number.isInteger(x.year) &&
