@@ -24,6 +24,7 @@ import { problemOf } from '../../match/referee.ts';
 import { pointsOf, type GameRecord, type PairRecord } from '../../match/summary.ts';
 import { useGames } from '../../stores/games.ts';
 import { collectionOf, useTournaments, type Item } from '../../stores/tournaments.ts';
+import BundleExportModal from './BundleExportModal.vue';
 import LiveBoardCard from './LiveBoardCard.vue';
 import LiveFocusBoard from './LiveFocusBoard.vue';
 import LiveFocusPanel from './LiveFocusPanel.vue';
@@ -361,6 +362,7 @@ function selectMosaicCard(key: string): void {
 // ── copy as text ───────────────────────────────────────────────────────────
 /** what Copy or PGN did, shown for a moment beside the buttons */
 const notice = ref('');
+const bundleOpen = ref(false);
 function tell(text: string): void {
   notice.value = text;
   clearTimeout(noticeTimer);
@@ -480,6 +482,15 @@ async function copy(): Promise<void> {
       <button
         v-if="!queued"
         class="btn"
+        title="Export Model C submission bundle (.zip)"
+        :disabled="item.state.games.length === 0"
+        @click="bundleOpen = true"
+      >
+        Bundle
+      </button>
+      <button
+        v-if="!queued"
+        class="btn"
         :title="
           item.state.summary.match
             ? 'Copy stats as text (OpenBench format)'
@@ -491,6 +502,7 @@ async function copy(): Promise<void> {
       </button>
     </div>
     <div v-if="item.state.error" class="mb-3 text-bad">{{ item.state.error }}</div>
+    <BundleExportModal v-if="bundleOpen" :item="item" @close="bundleOpen = false" />
 
     <!-- ── narrow viewport Overview / Live tabs (B2) ──────────────────── -->
     <Tabs

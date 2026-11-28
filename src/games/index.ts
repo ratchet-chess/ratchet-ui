@@ -5,6 +5,7 @@
  * or exports individual games by byte span via `Blob.slice`.
  */
 import { openingMatches } from '../chess/openings.ts';
+import { isForfeitTermination } from '../ratings/scan.ts';
 
 // ── types and forfeits ──────────────────────────────────────────────────────
 
@@ -80,18 +81,6 @@ export const EMPTY_FILTER: GameFilter = {
   dateFrom: '',
   dateTo: '',
 };
-
-/** PGN Termination values that mean a game ended by forfeit */
-const FORFEITS = new Set([
-  'time forfeit',
-  'rules infraction',
-  'abandoned',
-  'illegal move',
-  'stalled connection',
-]);
-
-export const isForfeitTermination = (termination: string): boolean =>
-  FORFEITS.has(termination.trim().toLowerCase());
 
 /** Hydrates a `StoredPgnIndex` loaded from IndexedDB into a live `PgnIndex`. */
 export function hydratePgnIndex(stored: unknown, updated: string, bytes: number): PgnIndex | null {
@@ -644,7 +633,7 @@ export function filterPgnIndex(index: PgnIndex, filter: GameFilter): Int32Array 
       const t = (index.lower[id] ?? '').trim();
       const ok =
         filter.termination === 'forfeit'
-          ? FORFEITS.has(t)
+          ? isForfeitTermination(t)
           : filter.termination === 'adjudication'
             ? t === 'adjudication'
             : t === 'normal' || t === '';

@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "engines": "bun scripts/engines.ts",
     "books": "bun scripts/books.ts",
+    "consolidate": "bun scripts/consolidate.ts",
     "typecheck": "vue-tsc -b",
     "lint": "oxlint --type-aware src/ scripts/",
     "lint:fix": "oxlint --type-aware --fix src/ scripts/",

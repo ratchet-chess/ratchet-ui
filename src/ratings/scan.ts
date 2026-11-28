@@ -4,7 +4,18 @@
  * pass over its text.
  */
 
-import { isForfeitTermination } from '../games/index.ts';
+/** PGN Termination values that mean a game ended by forfeit. */
+const FORFEITS = new Set([
+  'time forfeit',
+  'rules infraction',
+  'abandoned',
+  'illegal move',
+  'stalled connection',
+]);
+
+/** True when a PGN Termination or game reason string denotes a forfeit rather than chess play. */
+export const isForfeitTermination = (termination: string): boolean =>
+  FORFEITS.has(termination.trim().toLowerCase());
 
 /** one game as Ratings counts it */
 export interface ScannedGame {

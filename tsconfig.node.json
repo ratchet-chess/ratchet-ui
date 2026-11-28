@@ -18,9 +18,23 @@
   "include": [
     "vite.config.ts",
     "scripts/**/*.ts",
+    "src/chess/clock.ts",
+    "src/engine/calibrate.ts",
     "src/engine/manifest.ts",
     "src/engine/meta.ts",
     "src/books/list.ts",
-    "src/storage/zip.ts"
+    "src/match/adjudicate.ts",
+    "src/match/bundle.ts",
+    "src/match/drift.ts",
+    "src/match/format.ts",
+    "src/match/records.ts",
+    "src/match/stats.ts",
+    "src/match/summary.ts",
+    "src/ratings/fit.ts",
+    "src/ratings/list.ts",
+    "src/ratings/published.ts",
+    "src/ratings/scan.ts",
+    "src/storage/zip.ts",
+    "src/ui/format.ts"
   ]
 }
