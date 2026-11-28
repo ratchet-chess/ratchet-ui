@@ -47,11 +47,18 @@ export interface Rated {
   bound: 'floor' | 'ceiling' | null;
 }
 
+export interface FitAnchor {
+  index: number;
+  rating: number;
+}
+
 export interface Fit {
   /** by engine index; null for an engine with no game */
   rated: (Rated | null)[];
-  /** the anchor's pool, or -1 when the anchor played no game */
+  /** the anchor's pool, or -1 when no anchor played a game */
   anchorPool: number;
+  /** global engine indices of the anchors active in `anchorPool` */
+  anchorIndices: ReadonlySet<number>;
   /**
    * half the 95% interval of `elo[a] - elo[b]`; NaN for two pools, or when either interval is the
    * model's
@@ -282,67 +289,109 @@ interface Placed {
   local: number;
 }
 
-/** fits each pool of `games`, numbering pools from `first`, into `rated` and `where` */
+/** fits each pool of `games` into `rated` and `where`, applying a rigid shift to the primary anchor pool */
 function ratePools(
   n: number,
   games: readonly FitGame[],
-  anchor: { index: number; rating: number } | null,
+  anchors: readonly FitAnchor[],
   rated: (Rated | null)[],
   where: Map<number, Placed>,
   fits: PoolFit[],
-): number {
+): { anchorPool: number; anchorIndices: Set<number> } {
+  const pools = poolsOf(n, games);
+  // pick the single primary pool with the most anchors (ties break by most games, poolsOf's order)
+  let primaryIdx = -1;
+  let primaryAnchors: { local: number; rating: number; index: number }[] = [];
+  if (anchors.length > 0) {
+    pools.forEach((members, pIdx) => {
+      const localOf = new Map(members.map((e, i) => [e, i]));
+      const found: { local: number; rating: number; index: number }[] = [];
+      for (const a of anchors) {
+        const local = localOf.get(a.index);
+        if (local !== undefined) found.push({ local, rating: a.rating, index: a.index });
+      }
+      if (found.length > primaryAnchors.length) {
+        primaryIdx = pIdx;
+        primaryAnchors = found;
+      }
+    });
+  }
+
   let anchorPool = -1;
-  for (const members of poolsOf(n, games)) {
+  const anchorIndices = new Set<number>();
+  pools.forEach((members, pIdx) => {
     const pool = fits.length;
     const f = fitPool(members, games);
     fits.push(f);
     const k = members.length;
-    const a = anchor ? members.indexOf(anchor.index) : -1;
-    if (a >= 0) anchorPool = pool;
-    let mean = 0;
-    for (let i = 0; i < k; i++) mean += at(f.r, i);
-    mean /= k;
-    // each covariance's row sums and total, for the variance of r_i minus the pool's mean
+    const poolAnchors = pIdx === primaryIdx ? primaryAnchors : [];
+    const held = poolAnchors.length > 0;
+    if (held) {
+      anchorPool = pool;
+      for (const a of poolAnchors) anchorIndices.add(a.index);
+    }
+
+    // unified reference set: the active anchors when held (size 1 = single anchor, size >= 2 = rigid-shift
+    // mean), or all k members of the pool when unanchored (pool average = 0)
+    const refIndices = held
+      ? poolAnchors.map((a) => a.local)
+      : Array.from({ length: k }, (_, i) => i);
+    const m = refIndices.length;
+    let refFitMean = 0;
+    for (const a of refIndices) refFitMean += at(f.r, a);
+    refFitMean /= m;
+    let refRatingMean = 0;
+    if (held) {
+      for (const a of poolAnchors) refRatingMean += a.rating;
+      refRatingMean /= m;
+    }
+
+    // sums over the reference set for exact Var(r_i - mean_{a in R} r_a)
     const sums = new Map<Square, { rows: Float64Array; all: number }>();
     for (const c of [f.model, f.sandwich]) {
       const rows = new Float64Array(k);
-      let all = 0;
       for (let i = 0; i < k; i++) {
-        for (let j = 0; j < k; j++) rows[i] = at(rows, i) + c.get(i, j);
-        all += at(rows, i);
+        let s = 0;
+        for (const a of refIndices) s += c.get(i, a);
+        rows[i] = s;
       }
+      let all = 0;
+      for (const a of refIndices) all += at(rows, a);
       sums.set(c, { rows, all });
     }
+    const anchorFlat = held && poolAnchors.some((a) => f.flat[a.local] === true);
+    const anchorFew = held && poolAnchors.some((a) => at(f.pairs, a.local) < FEW_PAIRS);
+    const singleAnchor = held && m === 1 ? (refIndices[0] ?? -1) : -1;
+
     members.forEach((e, i) => {
       where.set(e, { pool, local: i });
-      const held = anchor !== null && a >= 0;
       const varianceBy = (c: Square) => {
-        if (held) return i === a ? 0 : c.differenceVariance(i, a);
+        if (i === singleAnchor) return 0;
         const s = sums.get(c);
-        return c.get(i, i) - (2 * at(s?.rows ?? [], i)) / k + (s?.all ?? 0) / (k * k);
+        return c.get(i, i) - (2 * at(s?.rows ?? [], i)) / m + (s?.all ?? 0) / (m * m);
       };
       const byModel = varianceBy(f.model);
       const byPairs = varianceBy(f.sandwich);
       // a flat anchor's place is the prior's, so every interval against it is the model's
-      const flat = f.flat[i] === true || (held && f.flat[a] === true);
-      const few = at(f.pairs, i) < FEW_PAIRS || (held && at(f.pairs, a) < FEW_PAIRS);
+      const flat = f.flat[i] === true || anchorFlat;
+      const few = at(f.pairs, i) < FEW_PAIRS || anchorFew;
       const model = flat || (few && byModel > byPairs);
       const variance = model ? byModel : byPairs;
-      const elo = held ? anchor.rating + at(f.r, i) - at(f.r, a) : at(f.r, i) - mean;
+      const elo = i === singleAnchor ? refRatingMean : at(f.r, i) - refFitMean + refRatingMean;
       rated[e] = { elo, error: Z95 * Math.sqrt(Math.max(0, variance)), model, pool, bound: null };
     });
-  }
-  return anchorPool;
+  });
+  return { anchorPool, anchorIndices };
 }
 
 /**
  * The engines that won or lost every game, by the round they left in: each round drops every
- * such engine, which can leave another. The anchor never leaves.
+ * such engine, which can leave another. Anchors never leave.
  */
 function sweepsOf(
   n: number,
   games: readonly FitGame[],
-  anchor: number | null,
+  anchorIndices: ReadonlySet<number>,
 ): Map<number, { round: number; bound: 'floor' | 'ceiling' }> {
   const out = new Map<number, { round: number; bound: 'floor' | 'ceiling' }>();
   for (let round = 0; ; round++) {
@@ -358,7 +407,7 @@ function sweepsOf(
     let left = 0;
     for (let i = 0; i < n; i++) {
       const p = at(played, i);
-      if (p === 0 || i === anchor) continue;
+      if (p === 0 || anchorIndices.has(i)) continue;
       const won = at(points, i);
       if (won === p || won === 0) {
         out.set(i, { round, bound: won === p ? 'floor' : 'ceiling' });
@@ -388,21 +437,33 @@ function ratingFor(opponents: readonly number[], target: number, start: number):
   return r;
 }
 
+function normalizeAnchors(n: number, anchor: FitAnchor | readonly FitAnchor[] | null): FitAnchor[] {
+  if (!anchor) return [];
+  const raw: readonly FitAnchor[] = 'index' in anchor ? [anchor] : anchor;
+  const byIndex = new Map<number, FitAnchor>();
+  for (const a of raw) {
+    if (a.index >= 0 && a.index < n && Number.isFinite(a.rating)) byIndex.set(a.index, a);
+  }
+  return [...byIndex.values()];
+}
+
 /**
- * Rates `n` engines from `games`. With an anchor, the anchor's pool is on its scale; every other
- * pool, and every pool without one, averages 0.
+ * Rates `n` engines from `games`. With one anchor, that engine is held at its rating; with an
+ * anchor set, the pool containing the most anchors is shifted so the active anchors preserve their
+ * mean reference rating without distorting fitted gaps. Every other pool averages 0.
  */
 export function fitRatings(
   n: number,
   games: readonly FitGame[],
-  anchor: { index: number; rating: number } | null = null,
+  anchor: FitAnchor | readonly FitAnchor[] | null = null,
 ): Fit {
+  const anchors = normalizeAnchors(n, anchor);
   const rated: (Rated | null)[] = Array.from({ length: n }, () => null);
   const where = new Map<number, Placed>();
   const fits: PoolFit[] = [];
-  const swept = sweepsOf(n, games, anchor?.index ?? null);
+  const swept = sweepsOf(n, games, new Set(anchors.map((a) => a.index)));
   const kept = games.filter((g) => !swept.has(g.white) && !swept.has(g.black));
-  let anchorPool = ratePools(n, kept, anchor, rated, where, fits);
+  let { anchorPool, anchorIndices } = ratePools(n, kept, anchors, rated, where, fits);
 
   // back in, the last to leave first, each against the opponents already rated in one pool
   for (const [e, s] of [...swept].toSorted((x, y) => y[1].round - x[1].round)) {
@@ -426,13 +487,17 @@ export function fitRatings(
   if (left.size > 0) {
     const among = games.filter((g) => left.has(g.white) && left.has(g.black));
     if (among.length > 0) {
-      const pool = ratePools(n, among, anchor, rated, where, fits);
-      if (anchorPool < 0) anchorPool = pool;
+      const res = ratePools(n, among, anchorPool < 0 ? anchors : [], rated, where, fits);
+      if (anchorPool < 0 && res.anchorPool >= 0) {
+        anchorPool = res.anchorPool;
+        anchorIndices = res.anchorIndices;
+      }
     }
   }
   return {
     rated,
     anchorPool,
+    anchorIndices,
     differenceError(a, b) {
       const x = where.get(a);
       const y = where.get(b);

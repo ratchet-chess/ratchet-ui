@@ -213,4 +213,65 @@ describe('fitRatings', () => {
     expect(rated(fit, 2).elo).toBeGreaterThan(rated(fit, 0).elo);
     expect(rated(fit, 0).elo).toBeGreaterThan(rated(fit, 1).elo);
   });
+
+  it('applies a rigid-shift anchor set without distorting gaps and computes exact errors against the set mean', () => {
+    const { names, games } = fixtureGames();
+    const i = (n: string) => names.indexOf(n);
+    const single = fitRatings(names.length, games, { index: i('stockfish-11'), rating: 3563 });
+    const set = fitRatings(names.length, games, [
+      { index: i('stockfish-11'), rating: 3560 },
+      { index: i('gamma'), rating: 3380 },
+    ]);
+    // mean of active anchors equals mean reference rating (3470)
+    const meanActive = (rated(set, i('stockfish-11')).elo + rated(set, i('gamma')).elo) / 2;
+    expect(meanActive).toBeCloseTo(3470, 6);
+    // pairwise gaps and differenceError are invariant to rigid shift
+    for (let a = 0; a < names.length; a++) {
+      for (let b = 0; b < names.length; b++) {
+        expect(rated(set, a).elo - rated(set, b).elo).toBeCloseTo(
+          rated(single, a).elo - rated(single, b).elo,
+          6,
+        );
+        const e = (f: Fit) => (a === b ? 0 : f.differenceError(a, b));
+        expect(e(set)).toBeCloseTo(e(single), 6);
+      }
+    }
+    // with 2 anchors, each anchor has real nonzero error (half their pairwise differenceError)
+    const sfErr = rated(set, i('stockfish-11')).error;
+    const gErr = rated(set, i('gamma')).error;
+    expect(sfErr).toBeGreaterThan(0);
+    expect(sfErr).toBeCloseTo(gErr, 6);
+    expect(sfErr).toBeCloseTo(set.differenceError(i('stockfish-11'), i('gamma')) / 2, 6);
+    // an engine between the two anchors has a smaller error bar than against one endpoint alone
+    expect(rated(set, i('beta')).error).toBeLessThan(rated(single, i('beta')).error);
+    expect([...set.anchorIndices].toSorted((a, b) => a - b)).toEqual(
+      [i('stockfish-11'), i('gamma')].toSorted((a, b) => a - b),
+    );
+  });
+
+  it('anchors only the pool holding the most anchors when an anchor set spans disconnected pools', () => {
+    const games: FitGame[] = [];
+    // Pool A: engines 0, 1, 2 (2 anchors: 0, 2)
+    for (let p = 0; p < 12; p++) {
+      games.push({ white: 0, black: 1, score: p % 3 === 0 ? 1 : 0.5, pair: p });
+      games.push({ white: 1, black: 0, score: 0.5, pair: p });
+      games.push({ white: 1, black: 2, score: p % 4 === 0 ? 1 : 0.5, pair: 100 + p });
+      games.push({ white: 2, black: 1, score: 0.5, pair: 100 + p });
+    }
+    // Pool B: engines 3, 4 (1 anchor: 3)
+    for (let p = 0; p < 12; p++) {
+      games.push({ white: 3, black: 4, score: p % 2 === 0 ? 1 : 0.5, pair: 200 + p });
+      games.push({ white: 4, black: 3, score: 0.5, pair: 200 + p });
+    }
+    const fit = fitRatings(5, games, [
+      { index: 0, rating: 3000 },
+      { index: 2, rating: 2600 },
+      { index: 3, rating: 2200 },
+    ]);
+    expect(fit.anchorPool).toBe(rated(fit, 0).pool);
+    expect([...fit.anchorIndices].toSorted((a, b) => a - b)).toEqual([0, 2]);
+    expect((rated(fit, 0).elo + rated(fit, 2).elo) / 2).toBeCloseTo(2800, 6);
+    // Pool B stays unanchored (averages 0)
+    expect(rated(fit, 3).elo + rated(fit, 4).elo).toBeCloseTo(0, 6);
+  });
 });

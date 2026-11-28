@@ -27,7 +27,24 @@ describe('settingsFileOf', () => {
     ).toMatchObject({
       anchorName: 'Stockfish 10 64 POPCNT',
       anchorRating: 2900,
+      anchorSet: [],
     });
+  });
+
+  it('reads, deduplicates, and sanitizes anchorSet entries', () => {
+    const f = settingsFileOf({
+      anchorSet: [
+        { name: 'stockfish-10', rating: 3509 },
+        { name: 'stash-37.0', rating: 3100 },
+        { name: 'stockfish-10', rating: 3500 },
+        { name: '  ', rating: 2000 },
+        { name: 'bad', rating: Number.NaN },
+      ],
+    });
+    expect(f.anchorSet).toEqual([
+      { name: 'stockfish-10', rating: 3500 },
+      { name: 'stash-37.0', rating: 3100 },
+    ]);
   });
 
   it('reads valid engineOptions and drops invalid limits or non-primitive values', () => {

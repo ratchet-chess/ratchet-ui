@@ -1,4 +1,11 @@
-import { ANCHOR_NAME, ANCHOR_RATING, type RatingList, type Row } from '../../ratings/list.ts';
+import type { ServedEngine } from '../../engine/manifest.ts';
+import {
+  ANCHOR_NAME,
+  ANCHOR_RATING,
+  type Anchor,
+  type RatingList,
+  type Row,
+} from '../../ratings/list.ts';
 
 /**
  * Ordering and rating transitions for the Ratings anchor picker: None first, the default engine
@@ -111,4 +118,95 @@ export function pickAnchor(list: RatingList, nextName: string | null): PickedAnc
     return { name: nextName, rating: Math.round(row.elo), needsRating: false };
   }
   return { name: nextName, rating: 0, needsRating: true };
+}
+
+/** reference rating for an engine from CCRL default or engine metadata, else null */
+function metaRatingOf(name: string, byId: ReadonlyMap<string, ServedEngine>): number | null {
+  if (name === ANCHOR_NAME) return ANCHOR_RATING;
+  const r = byId.get(name)?.meta?.ratings?.find((x) => Number.isFinite(x.elo));
+  return r ? Math.round(r.elo) : null;
+}
+
+/**
+ * Picks a starting reference rating when adding an engine to a rigid-shift anchor set:
+ * default CCRL or metadata rating first, else its current pool-0 anchored Elo, else 2000.
+ */
+export function suggestedAnchorRating(
+  list: RatingList,
+  engines: readonly ServedEngine[],
+  name: string,
+): number {
+  const byId = new Map(engines.map((e) => [e.id, e]));
+  const meta = metaRatingOf(name, byId);
+  if (meta !== null) return meta;
+  const row = list.rows.find((r) => r.name === name);
+  if (list.anchored && row?.pool === 0) return Math.round(row.elo);
+  return 2000;
+}
+
+/** evenly picks up to `max` items from a sorted array, keeping both ends */
+function sampleEvenly<T>(sorted: readonly T[], max: number): T[] {
+  if (sorted.length <= max) return [...sorted];
+  if (max <= 1) return sorted.slice(0, max);
+  const out: T[] = [];
+  const last = sorted.length - 1;
+  for (let k = 0; k < max; k++) {
+    const idx = Math.round((k * last) / (max - 1));
+    const item = sorted[idx];
+    if (item !== undefined) out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Selects up to `max` evenly spaced engines from the current rating list for a rigid-shift anchor
+ * set. Prefers engines in pool 0 with known reference ratings (`stockfish-10` or `meta.ratings`);
+ * falls back to evenly spaced pool-0 engines at their current anchored Elos when fewer than two
+ * metadata-rated engines are present.
+ */
+export function autoAnchorSet(
+  list: RatingList,
+  engines: readonly ServedEngine[],
+  max = 8,
+): Anchor[] {
+  const byId = new Map(engines.map((e) => [e.id, e]));
+  const pool0 = list.rows.filter((r) => r.pool === 0 && r.bound === null);
+  const candidates = pool0.length >= 2 ? pool0 : list.rows.filter((r) => r.bound === null);
+
+  const fromMeta: Anchor[] = [];
+  for (const row of candidates) {
+    const elo = metaRatingOf(row.name, byId);
+    if (elo !== null) fromMeta.push({ name: row.name, rating: elo });
+  }
+  if (fromMeta.length >= 2) {
+    const asc = fromMeta.toSorted((a, b) =>
+      a.rating !== b.rating ? a.rating - b.rating : a.name.localeCompare(b.name),
+    );
+    return sampleEvenly(asc, max).toReversed();
+  }
+  if (list.anchored && pool0.length >= 2) {
+    const asc = pool0
+      .map((r): Anchor => ({ name: r.name, rating: Math.round(r.elo) }))
+      .toSorted((a, b) =>
+        a.rating !== b.rating ? a.rating - b.rating : a.name.localeCompare(b.name),
+      );
+    return sampleEvenly(asc, Math.min(max, 6)).toReversed();
+  }
+  return fromMeta;
+}
+
+export interface AnchorSetSummary {
+  /** anchors in `set` that are active in pool 0 of `list` */
+  active: Anchor[];
+  /** mean reference rating of `active`, or null when none are active */
+  mean: number | null;
+}
+
+/** summarizes which entries in an anchor set are active in pool 0 and their mean reference rating */
+export function anchorSetSummary(set: readonly Anchor[], list: RatingList): AnchorSetSummary {
+  const activeNames = new Set(list.rows.filter((r) => r.anchor).map((r) => r.name));
+  const active = set.filter((a) => activeNames.has(a.name));
+  if (active.length === 0) return { active: [], mean: null };
+  const sum = active.reduce((t, a) => t + a.rating, 0);
+  return { active, mean: sum / active.length };
 }

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { ServedEngine } from '../../engine/manifest.ts';
 import { ANCHOR_NAME, ANCHOR_RATING, type RatingList, type Row } from '../../ratings/list.ts';
-import { ANCHOR_LIMIT, anchorOptions, pickAnchor } from './anchor.ts';
+import {
+  ANCHOR_LIMIT,
+  anchorOptions,
+  anchorSetSummary,
+  autoAnchorSet,
+  pickAnchor,
+  suggestedAnchorRating,
+} from './anchor.ts';
 
 function row(name: string, overrides: Partial<Row> = {}): Row {
   return {
@@ -122,5 +130,95 @@ describe('pickAnchor', () => {
       rating: 0,
       needsRating: true,
     });
+  });
+});
+
+function engine(id: string, elo?: number): ServedEngine {
+  return {
+    id,
+    name: id,
+    version: '1.0',
+    wasm: `${id}.wasm`,
+    bytes: 1000,
+    sha256: 'abc',
+    source: 'local',
+    license: null,
+    ...(elo !== undefined
+      ? {
+          meta: {
+            kind: 'adapted' as const,
+            buildBasis: 'adapted-from-code' as const,
+            date: '2026-01-01',
+            year: 2026,
+            originalAuthors: [],
+            sources: [],
+            blurb: '',
+            features: [],
+            ratings: [{ label: 'CCRL', elo, error: 20, protocol: '2m+1' }],
+          },
+        }
+      : {}),
+  };
+}
+
+describe('anchor set helpers', () => {
+  it('auto-fills evenly spaced engines from metadata ratings and falls back to anchored Elos', () => {
+    const engines = [
+      engine('e1', 1800),
+      engine('e2', 2100),
+      engine('e3', 2400),
+      engine('e4', 2700),
+      engine('e5', 3000),
+    ];
+    const list = listOf(
+      engines.map((e, k) => row(e.id, { elo: 1800 + k * 300, pool: 0 })),
+      true,
+    );
+    expect(autoAnchorSet(list, engines, 3)).toEqual([
+      { name: 'e5', rating: 3000 },
+      { name: 'e3', rating: 2400 },
+      { name: 'e1', rating: 1800 },
+    ]);
+
+    // no metadata ratings: falls back to pool-0 anchored Elos
+    const bare = engines.map((e) => engine(e.id));
+    expect(autoAnchorSet(list, bare, 3)).toEqual([
+      { name: 'e5', rating: 3000 },
+      { name: 'e3', rating: 2400 },
+      { name: 'e1', rating: 1800 },
+    ]);
+  });
+
+  it('suggests metadata rating first, then pool-0 Elo, else 2000', () => {
+    const list = listOf(
+      [row('alpha', { elo: 2642.4, pool: 0 }), row('beta', { elo: 120, pool: 1 })],
+      true,
+    );
+    expect(suggestedAnchorRating(list, [engine('alpha', 2710)], 'alpha')).toBe(2710);
+    expect(suggestedAnchorRating(list, [], 'alpha')).toBe(2642);
+    expect(suggestedAnchorRating(list, [], 'beta')).toBe(2000);
+    expect(suggestedAnchorRating(list, [], ANCHOR_NAME)).toBe(ANCHOR_RATING);
+  });
+
+  it('summarizes active anchors and their mean reference rating', () => {
+    const list = listOf(
+      [
+        row('a', { anchor: true, elo: 3000 }),
+        row('b', { anchor: true, elo: 2600 }),
+        row('c', { anchor: false, pool: 1 }),
+      ],
+      true,
+    );
+    const summary = anchorSetSummary(
+      [
+        { name: 'a', rating: 3010 },
+        { name: 'b', rating: 2590 },
+        { name: 'c', rating: 2200 },
+        { name: 'missing', rating: 2000 },
+      ],
+      list,
+    );
+    expect(summary.active.map((x) => x.name)).toEqual(['a', 'b']);
+    expect(summary.mean).toBe(2800);
   });
 });

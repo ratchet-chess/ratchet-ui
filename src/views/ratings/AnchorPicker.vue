@@ -1,43 +1,73 @@
 <script setup lang="ts">
 /**
- * Anchor engine picker and rating input in one joined control. Clicking the engine opens a
- * searchable popover scaled to 100+ engines: None (average 0) first, stockfish-10 next when
- * present, then the remaining engines by games played.
+ * Anchor engine picker and rating input in one joined control, supporting both single-anchor mode
+ * (default) and an optional rigid-shift anchor set. Clicking opens a searchable popover scaled to
+ * 100+ engines.
  */
 import { computed, nextTick, ref, useId, watch } from 'vue';
-import { ANCHOR_NAME, ANCHOR_RATING, type RatingList } from '../../ratings/list.ts';
+import type { ServedEngine } from '../../engine/manifest.ts';
+import { ANCHOR_NAME, ANCHOR_RATING, type Anchor, type RatingList } from '../../ratings/list.ts';
 import { count } from '../../ui/format.ts';
 import { scrollChildIntoView } from '../../ui/scroll.ts';
-import { anchorOptions, pickAnchor } from './anchor.ts';
+import {
+  anchorOptions,
+  anchorSetSummary,
+  autoAnchorSet,
+  pickAnchor,
+  suggestedAnchorRating,
+} from './anchor.ts';
 
 const props = defineProps<{
   list: RatingList;
+  engines: readonly ServedEngine[];
   anchorName: string | null;
   anchorRating: number | null;
+  anchorSet: readonly Anchor[];
   present: boolean;
 }>();
 
 const emit = defineEmits<{
   'update:anchorName': [name: string | null];
   'update:anchorRating': [rating: number | null];
+  'update:anchorSet': [set: Anchor[]];
 }>();
 
 const listId = useId();
 const open = ref(false);
+const mode = ref<'single' | 'set'>(props.anchorSet.length > 0 ? 'set' : 'single');
 const query = ref('');
 const active = ref(0);
 const searchInput = ref<HTMLInputElement | null>(null);
 const ratingInput = ref<HTMLInputElement | null>(null);
 const listbox = ref<HTMLElement | null>(null);
 
-const isNone = computed(() => props.anchorName === null);
-const isAbsent = computed(() => !isNone.value && !props.present);
-const displayLabel = computed(() => (isNone.value ? 'None (average 0)' : (props.anchorName ?? '')));
+const isSet = computed(() => props.anchorSet.length > 0);
+const setSummary = computed(() => anchorSetSummary(props.anchorSet, props.list));
+const setNames = computed(() => new Set(props.anchorSet.map((a) => a.name)));
+const rowByName = computed(() => new Map(props.list.rows.map((r) => [r.name, r])));
+
+const isNone = computed(() => !isSet.value && props.anchorName === null);
+const isAbsent = computed(() =>
+  isSet.value ? setSummary.value.active.length === 0 : !isNone.value && !props.present,
+);
+const displayLabel = computed(() => {
+  if (isSet.value) {
+    const n = props.anchorSet.length;
+    return `${count(n)} ${n === 1 ? 'anchor' : 'anchors'}`;
+  }
+  return isNone.value ? 'None (average 0)' : (props.anchorName ?? '');
+});
 const showReset = computed(
-  () => props.anchorName !== ANCHOR_NAME || props.anchorRating !== ANCHOR_RATING,
+  () =>
+    props.anchorSet.length > 0 ||
+    props.anchorName !== ANCHOR_NAME ||
+    props.anchorRating !== ANCHOR_RATING,
 );
 
-const options = computed(() => anchorOptions(props.list.rows, query.value, props.anchorName));
+const options = computed(() =>
+  anchorOptions(props.list.rows, query.value, isSet.value ? null : props.anchorName),
+);
+const setCandidates = computed(() => options.value.hits.filter((o) => o.name !== null));
 
 function scrollActive(): void {
   void nextTick(() => {
@@ -48,7 +78,7 @@ function scrollActive(): void {
 }
 
 watch(active, () => {
-  if (open.value) scrollActive();
+  if (open.value && mode.value === 'single') scrollActive();
 });
 
 function toggle(): void {
@@ -57,12 +87,13 @@ function toggle(): void {
     return;
   }
   open.value = true;
+  mode.value = props.anchorSet.length > 0 ? 'set' : 'single';
   query.value = '';
   const idx = options.value.hits.findIndex((o) => o.name === props.anchorName);
   active.value = idx >= 0 ? idx : 0;
   void nextTick(() => {
     searchInput.value?.focus();
-    scrollActive();
+    if (mode.value === 'single') scrollActive();
   });
 }
 
@@ -71,8 +102,16 @@ function close(): void {
   query.value = '';
 }
 
-function choose(nextName: string | null): void {
+function setMode(next: 'single' | 'set'): void {
+  mode.value = next;
+  query.value = '';
+  active.value = 0;
+  void nextTick(() => searchInput.value?.focus());
+}
+
+function chooseSingle(nextName: string | null): void {
   const picked = pickAnchor(props.list, nextName);
+  if (props.anchorSet.length > 0) emit('update:anchorSet', []);
   emit('update:anchorName', picked.name);
   emit('update:anchorRating', picked.rating);
   close();
@@ -84,9 +123,51 @@ function choose(nextName: string | null): void {
   }
 }
 
+function toggleInSet(name: string): void {
+  if (setNames.value.has(name)) {
+    emit(
+      'update:anchorSet',
+      props.anchorSet.filter((a) => a.name !== name),
+    );
+    return;
+  }
+  const rating = suggestedAnchorRating(props.list, props.engines, name);
+  const next = [...props.anchorSet, { name, rating }].toSorted((a, b) =>
+    b.rating !== a.rating ? b.rating - a.rating : a.name.localeCompare(b.name),
+  );
+  emit('update:anchorSet', next);
+}
+
+function updateSetRating(name: string, raw: string): void {
+  const n = Number(raw.trim());
+  if (!Number.isFinite(n)) return;
+  emit(
+    'update:anchorSet',
+    props.anchorSet.map((a) => (a.name === name ? { ...a, rating: n } : a)),
+  );
+}
+
+function removeFromSet(name: string): void {
+  emit(
+    'update:anchorSet',
+    props.anchorSet.filter((a) => a.name !== name),
+  );
+}
+
+function autoFillSet(): void {
+  const picked = autoAnchorSet(props.list, props.engines);
+  if (picked.length > 0) emit('update:anchorSet', picked);
+}
+
+function clearSet(): void {
+  emit('update:anchorSet', []);
+}
+
 function resetDefault(): void {
+  if (props.anchorSet.length > 0) emit('update:anchorSet', []);
   emit('update:anchorName', ANCHOR_NAME);
   emit('update:anchorRating', ANCHOR_RATING);
+  mode.value = 'single';
   close();
 }
 
@@ -96,6 +177,12 @@ function onSearchInput(e: Event): void {
 }
 
 function onSearchKey(e: KeyboardEvent): void {
+  if (e.key === 'Escape') {
+    close();
+    e.preventDefault();
+    return;
+  }
+  if (mode.value !== 'single') return;
   const hits = options.value.hits;
   if (e.key === 'ArrowDown') {
     active.value = Math.min(Math.max(0, hits.length - 1), active.value + 1);
@@ -103,9 +190,7 @@ function onSearchKey(e: KeyboardEvent): void {
     active.value = Math.max(0, active.value - 1);
   } else if (e.key === 'Enter') {
     const hit = hits[active.value];
-    if (hit) choose(hit.name);
-  } else if (e.key === 'Escape') {
-    close();
+    if (hit) chooseSingle(hit.name);
   } else {
     return;
   }
@@ -141,7 +226,18 @@ function onRatingKey(e: KeyboardEvent): void {
         <span class="truncate">{{ displayLabel }}</span>
         <span class="flex-none text-small text-dim">▾</span>
       </button>
-      <template v-if="!isNone && !isAbsent">
+      <template v-if="isSet && !isAbsent">
+        <span class="my-1 w-px bg-line" />
+        <button
+          type="button"
+          class="num inline-flex cursor-pointer items-center rounded-r-md px-2 text-dense text-dim hover:text-text"
+          :title="`${count(setSummary.active.length)}/${count(anchorSet.length)} active · mean reference ${count(Math.round(setSummary.mean ?? 0))}`"
+          @click="toggle"
+        >
+          ~{{ count(Math.round(setSummary.mean ?? 0)) }}
+        </button>
+      </template>
+      <template v-else-if="!isSet && !isNone && !isAbsent">
         <span class="my-1 w-px bg-line" />
         <input
           ref="ratingInput"
@@ -163,8 +259,106 @@ function onRatingKey(e: KeyboardEvent): void {
     <template v-if="open">
       <span class="fixed inset-0 z-10" @click="close" />
       <span
-        class="absolute top-8 right-0 z-20 flex w-80 max-w-[90vw] flex-col rounded-md border border-line bg-popover shadow-lg"
+        class="absolute top-8 right-0 z-20 flex max-w-[92vw] flex-col rounded-md border border-line bg-popover shadow-lg"
+        :class="mode === 'set' ? 'w-96' : 'w-80'"
       >
+        <span class="flex items-center gap-1.5 border-b border-row px-2 py-1.5">
+          <span class="inline-flex rounded border border-line bg-panel2 p-0.5 text-small">
+            <button
+              type="button"
+              class="cursor-pointer rounded-sm px-2 py-0.5"
+              :class="mode === 'single' ? 'bg-panel font-medium text-text shadow-xs' : 'text-dim'"
+              @click="setMode('single')"
+            >
+              Single
+            </button>
+            <button
+              type="button"
+              class="cursor-pointer rounded-sm px-2 py-0.5"
+              :class="mode === 'set' ? 'bg-panel font-medium text-text shadow-xs' : 'text-dim'"
+              @click="setMode('set')"
+            >
+              Set{{ anchorSet.length > 0 ? ` (${anchorSet.length})` : '' }}
+            </button>
+          </span>
+          <span class="flex-1" />
+          <template v-if="mode === 'set'">
+            <button
+              type="button"
+              class="btn-sm"
+              title="Pick up to 8 evenly spaced reference engines from these games"
+              :disabled="list.rows.length < 2"
+              @mousedown.prevent="autoFillSet"
+            >
+              Auto-fill
+            </button>
+            <button
+              type="button"
+              class="btn-sm"
+              :disabled="anchorSet.length === 0"
+              @mousedown.prevent="clearSet"
+            >
+              Clear
+            </button>
+          </template>
+        </span>
+
+        <!-- ── Set mode: selected anchors ────────────────────────────────── -->
+        <template v-if="mode === 'set'">
+          <template v-if="anchorSet.length > 0">
+            <span class="max-h-40 overflow-auto bg-panel2/50 py-1">
+              <span
+                v-for="a in anchorSet"
+                :key="a.name"
+                class="grid grid-cols-[minmax(0,1fr)_auto_4.25rem_auto] items-center gap-1.5 px-2.5 py-0.5 text-dense"
+              >
+                <span class="truncate text-text" :title="a.name">{{ a.name }}</span>
+                <span v-if="!rowByName.has(a.name)" class="tag tone-warn">absent</span>
+                <span
+                  v-else-if="
+                    !rowByName.get(a.name)?.anchor && (rowByName.get(a.name)?.pool ?? 0) > 0
+                  "
+                  class="tag tone-dim"
+                  >pool {{ (rowByName.get(a.name)?.pool ?? 0) + 1 }}</span
+                >
+                <span v-else />
+                <input
+                  :value="a.rating"
+                  type="number"
+                  :aria-label="`Reference Elo for ${a.name}`"
+                  class="field-sm num no-spin w-full text-right"
+                  @change="updateSetRating(a.name, ($event.target as HTMLInputElement).value)"
+                />
+                <button
+                  type="button"
+                  class="cursor-pointer px-1 text-dense text-faint hover:text-text"
+                  title="Remove from anchor set"
+                  @mousedown.prevent="removeFromSet(a.name)"
+                >
+                  ✕
+                </button>
+              </span>
+            </span>
+            <span
+              v-if="setSummary.mean !== null"
+              class="num block border-y border-row bg-panel2/50 px-2.5 py-1 text-small text-dim"
+            >
+              {{ count(setSummary.active.length) }}/{{ count(anchorSet.length) }} active · mean
+              {{ count(Math.round(setSummary.mean)) }}
+            </span>
+            <span
+              v-else
+              class="block border-y border-row bg-panel2/50 px-2.5 py-1 text-small text-warn"
+            >
+              No selected anchors in these games
+            </span>
+          </template>
+          <span v-else class="border-b border-row px-2.5 py-2 text-small text-dim">
+            Select two or more engines below, or click Auto-fill. Their mean reference Elo sets the
+            scale without distorting fitted gaps.
+          </span>
+        </template>
+
         <span class="flex gap-1.5 border-b border-row p-1.5">
           <input
             ref="searchInput"
@@ -174,28 +368,40 @@ function onRatingKey(e: KeyboardEvent): void {
             class="field-sm min-w-0 flex-1"
             aria-label="Search anchor engines"
             :aria-controls="listId"
-            :aria-activedescendant="options.hits[active] ? `${listId}-${active}` : undefined"
+            :aria-activedescendant="
+              mode === 'single' && options.hits[active] ? `${listId}-${active}` : undefined
+            "
             @input="onSearchInput"
             @keydown="onSearchKey"
           />
         </span>
-        <span :id="listId" ref="listbox" class="max-h-72 overflow-auto py-1" role="listbox">
+
+        <!-- ── Single mode listbox ───────────────────────────────────────── -->
+        <span
+          v-if="mode === 'single'"
+          :id="listId"
+          ref="listbox"
+          class="max-h-72 overflow-auto py-1"
+          role="listbox"
+        >
           <template v-for="(opt, idx) in options.hits" :key="opt.name ?? '__none__'">
             <button
               :id="`${listId}-${idx}`"
               :data-opt-idx="idx"
               type="button"
               role="option"
-              :aria-selected="opt.name === anchorName"
+              :aria-selected="!isSet && opt.name === anchorName"
               class="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1 text-left text-dense"
               :class="idx === active ? 'bg-chosen text-text' : 'hover:bg-hover'"
               @mouseenter="active = idx"
-              @mousedown.prevent="choose(opt.name)"
+              @mousedown.prevent="chooseSingle(opt.name)"
             >
               <span class="flex min-w-0 items-center gap-1.5">
                 <span
                   class="truncate"
-                  :class="opt.name === anchorName ? 'font-medium text-accent' : 'text-text'"
+                  :class="
+                    !isSet && opt.name === anchorName ? 'font-medium text-accent' : 'text-text'
+                  "
                   :title="opt.label"
                   >{{ opt.label }}</span
                 >
@@ -219,6 +425,48 @@ function onRatingKey(e: KeyboardEvent): void {
             No matching engines.
           </span>
         </span>
+
+        <!-- ── Set mode checkbox list ────────────────────────────────────── -->
+        <span v-else :id="listId" class="max-h-56 overflow-auto py-1" role="listbox">
+          <button
+            v-for="opt in setCandidates"
+            :key="opt.name ?? ''"
+            type="button"
+            role="option"
+            :aria-selected="opt.name !== null && setNames.has(opt.name)"
+            class="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1 text-left text-dense hover:bg-hover"
+            @mousedown.prevent="opt.name !== null && toggleInSet(opt.name)"
+          >
+            <input
+              type="checkbox"
+              tabindex="-1"
+              class="pointer-events-none accent-accent"
+              :checked="opt.name !== null && setNames.has(opt.name)"
+            />
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span
+                class="truncate"
+                :class="
+                  opt.name !== null && setNames.has(opt.name)
+                    ? 'font-medium text-accent'
+                    : 'text-text'
+                "
+                :title="opt.label"
+                >{{ opt.label }}</span
+              >
+              <span v-if="list.pools > 1 && opt.pool !== null && opt.pool > 0" class="tag tone-dim"
+                >pool {{ opt.pool + 1 }}</span
+              >
+            </span>
+            <span v-if="opt.games !== null" class="num text-small text-faint"
+              >{{ count(opt.games) }} games</span
+            >
+          </button>
+          <span v-if="setCandidates.length === 0" class="block px-2.5 py-1.5 text-dense text-faint">
+            No matching engines.
+          </span>
+        </span>
+
         <span
           v-if="options.truncated || showReset"
           class="flex items-center justify-between gap-2 border-t border-row px-2.5 py-1 text-small text-faint"

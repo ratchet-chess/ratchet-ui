@@ -1,6 +1,6 @@
 import { TIME_CONTROLS, resolveControl, type TimeControl } from '../chess/clock.ts';
 import { likelihoodOfSuperiority } from '../match/stats.ts';
-import { fitRatings, type FitGame } from './fit.ts';
+import { fitRatings, type FitAnchor, type FitGame } from './fit.ts';
 import type { ScannedGame } from './scan.ts';
 
 /**
@@ -19,7 +19,19 @@ export interface Source {
   per: 1 | 2 | null;
   /** a tournament's control as its setup saved it; null to read each game's TimeControl tag */
   control: string | null;
+  /** a tournament's opening book id (`''` for start position); null when unknown (non-tournament PGN) */
+  book?: string | null;
 }
+
+/** sentinel key for games whose opening book is unknown (non-tournament collections) */
+export const UNKNOWN_BOOK = '\0unknown';
+
+/** key for a collection's opening book: `''` for start position, book id, or `UNKNOWN_BOOK` */
+export const bookKeyOf = (book: string | null | undefined): string => book ?? UNKNOWN_BOOK;
+
+/** human-readable label for a book filter key */
+export const bookLabel = (key: string): string =>
+  key === '' ? 'Start position' : key === UNKNOWN_BOOK ? 'Unknown book' : key;
 
 /** what the list counts */
 export interface Filter {
@@ -27,6 +39,8 @@ export interface Filter {
   collections: ReadonlySet<string>;
   /** a control's key, as `controlKey` gives it; null for every control */
   control: string | null;
+  /** a book's key, as `bookKeyOf` gives it; null or undefined for every book */
+  book?: string | null;
   /** false leaves out the games lost by a forfeit */
   forfeits: boolean;
 }
@@ -190,13 +204,30 @@ export function controlsOf(sources: readonly Source[]): Map<string, number> {
   return by;
 }
 
+/** every opening book met in the sources, by key, with its games */
+export function booksOf(sources: readonly Source[]): Map<string, number> {
+  const by = new Map<string, number>();
+  for (const src of sources) {
+    const key = bookKeyOf(src.book);
+    let n = 0;
+    for (const g of pairUp([src])) if (g.white !== g.black) n++;
+    if (n > 0) by.set(key, (by.get(key) ?? 0) + n);
+  }
+  return by;
+}
+
 /** Ratings' list: the games the filter accepts, fitted, one row per engine. */
 export function rate(
   sources: readonly Source[],
   filter: Filter,
-  anchor: Anchor | null,
+  anchor: Anchor | readonly Anchor[] | null,
 ): RatingList {
-  const games = pairUp(sources.filter((s) => filter.collections.has(s.id))).filter(
+  const activeSources = sources.filter(
+    (s) =>
+      filter.collections.has(s.id) &&
+      (filter.book === undefined || filter.book === null || bookKeyOf(s.book) === filter.book),
+  );
+  const games = pairUp(activeSources).filter(
     (g) => (filter.control === null || g.key === filter.control) && (filter.forfeits || !g.forfeit),
   );
   const names: string[] = [];
@@ -241,12 +272,15 @@ export function rate(
     else m.draws++;
     between.set(key, m);
   }
-  const anchorIndex = anchor ? index.get(anchor.name) : undefined;
-  const fit = fitRatings(
-    names.length,
-    fitGames,
-    anchor && anchorIndex !== undefined ? { index: anchorIndex, rating: anchor.rating } : null,
-  );
+  const rawAnchors: readonly Anchor[] = !anchor ? [] : 'name' in anchor ? [anchor] : anchor;
+  const fitAnchors: FitAnchor[] = [];
+  for (const a of rawAnchors) {
+    const idx = index.get(a.name);
+    if (idx !== undefined && Number.isFinite(a.rating)) {
+      fitAnchors.push({ index: idx, rating: a.rating });
+    }
+  }
+  const fit = fitRatings(names.length, fitGames, fitAnchors);
   // the anchor's pool comes first, so a list with an anchor opens on the scale it fixes
   const order = (pool: number) =>
     fit.anchorPool < 0
@@ -289,7 +323,7 @@ export function rate(
         opponents: o.games > 0 ? o.sum / o.games : 0,
         los: null,
         pool: order(r.pool),
-        anchor: i === anchorIndex,
+        anchor: fit.anchorIndices.has(i),
       };
     })
     .toSorted((x, y) => (x.pool !== y.pool ? x.pool - y.pool : y.elo - x.elo));

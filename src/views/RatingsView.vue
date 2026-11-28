@@ -9,21 +9,35 @@ import HelpTip from '../components/HelpTip.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
 import Tabs from '../components/Tabs.vue';
-import { ANCHOR_NAME, ANCHOR_RATING, controlLabel, controlsOf, rate } from '../ratings/list.ts';
+import {
+  ANCHOR_NAME,
+  ANCHOR_RATING,
+  bookLabel,
+  booksOf,
+  controlLabel,
+  controlsOf,
+  rate,
+} from '../ratings/list.ts';
 import { ratingMarkdown, ratingText } from '../ratings/report.ts';
+import { useEngines } from '../stores/engines.ts';
 import { useRatings } from '../stores/ratings.ts';
 import { useSettings } from '../stores/settings.ts';
 import { count } from '../ui/format.ts';
+import { anchorSetSummary } from './ratings/anchor.ts';
 import AnchorPicker from './ratings/AnchorPicker.vue';
 import CollectionPicker from './ratings/CollectionPicker.vue';
 import HeadToHeadTable from './ratings/HeadToHeadTable.vue';
 import RatingTable from './ratings/RatingTable.vue';
 
+const engines = useEngines();
 const ratings = useRatings();
 const settings = useSettings();
 const route = useRoute();
 const router = useRouter();
-onMounted(() => void ratings.load());
+onMounted(() => {
+  void ratings.load();
+  void engines.load();
+});
 
 type Tab = 'list' | 'h2h';
 const tab = computed<Tab>({
@@ -35,26 +49,59 @@ const tab = computed<Tab>({
 const counted = computed(() => ratings.collections.filter((c) => ratings.counted(c)));
 const picked = computed(() => new Set(counted.value.map((c) => c.id)));
 const controls = computed(() => [...controlsOf(counted.value)].toSorted((a, b) => b[1] - a[1]));
-// a control no counted collection has any more stops filtering
+const books = computed(() => [...booksOf(counted.value)].toSorted((a, b) => b[1] - a[1]));
+const mixedBooks = computed(() => ratings.book === null && books.value.length > 1);
+// a control or book no counted collection has any more stops filtering
 watch(controls, (cs) => {
   if (ratings.control !== null && !cs.some(([key]) => key === ratings.control))
     ratings.control = null;
 });
-const anchor = computed(() =>
-  settings.anchorName !== null && settings.anchorRating !== null
-    ? { name: settings.anchorName, rating: settings.anchorRating }
-    : null,
-);
+watch(books, (bs) => {
+  if (ratings.book !== null && !bs.some(([key]) => key === ratings.book)) ratings.book = null;
+});
 const list = computed(() =>
   rate(
     counted.value,
-    { collections: picked.value, control: ratings.control, forfeits: ratings.forfeits },
-    anchor.value,
+    {
+      collections: picked.value,
+      control: ratings.control,
+      book: ratings.book,
+      forfeits: ratings.forfeits,
+    },
+    ratings.activeAnchors,
   ),
 );
-const anchorPresent = computed(
-  () => settings.anchorName !== null && list.value.rows.some((r) => r.name === settings.anchorName),
+const setSummary = computed(() => anchorSetSummary(settings.anchorSet, list.value));
+const anchorPresent = computed(() =>
+  settings.anchorSet.length > 0
+    ? setSummary.value.active.length > 0
+    : settings.anchorName !== null && list.value.rows.some((r) => r.name === settings.anchorName),
 );
+const anchorFooter = computed(() => {
+  if (settings.anchorSet.length > 0) {
+    const active = setSummary.value.active;
+    if (active.length === 0) return 'No selected anchors in these games · ratings average 0';
+    if (active.length === 1 && active[0]) {
+      const a = active[0];
+      return settings.anchorSet.length > 1
+        ? `${a.name} held at ${count(a.rating)} (1/${count(settings.anchorSet.length)} anchors active)`
+        : `${a.name} held at ${count(a.rating)}`;
+    }
+    const mean = Math.round(setSummary.value.mean ?? 0);
+    const ratio =
+      active.length < settings.anchorSet.length
+        ? `${count(active.length)}/${count(settings.anchorSet.length)} anchors`
+        : `${count(active.length)} anchors`;
+    return `${ratio} · mean held at ${count(mean)}`;
+  }
+  if (list.value.anchored) {
+    return `${settings.anchorName} held at ${count(settings.anchorRating ?? 0)}`;
+  }
+  if (settings.anchorName !== null && !anchorPresent.value) {
+    return `${settings.anchorName} not in these games · ratings average 0`;
+  }
+  return 'Ratings average 0';
+});
 
 // ── what shows ───────────────────────────────────────────────────────────────
 const query = computed(() => ratings.search.trim().toLowerCase());
@@ -94,12 +141,21 @@ function tell(text: string): void {
 onBeforeUnmount(() => clearTimeout(noticeTimer));
 function heading(): string[] {
   const l = list.value;
+  const bookNote =
+    ratings.book !== null
+      ? ` · Book: ${bookLabel(ratings.book)}`
+      : mixedBooks.value
+        ? ` · Books: mixed (${books.value.length})`
+        : '';
+  const anchorLine = !l.anchored
+    ? 'Anchor: none; ratings average 0'
+    : settings.anchorSet.length > 0
+      ? `Anchor set: ${setSummary.value.active.length} engines, mean ${Math.round(setSummary.value.mean ?? 0)} (${setSummary.value.active.map((a) => `${a.name}=${a.rating}`).join(', ')})`
+      : `Anchor: ${settings.anchorName} at ${settings.anchorRating}`;
   return [
     `Ratings: ${l.rows.length} engines, ${l.games} games, ${picked.value.size} collections`,
-    `Control: ${ratings.control === null ? 'every' : controlLabel(ratings.control)} · Forfeits: ${ratings.forfeits ? 'counted' : 'left out'}`,
-    l.anchored
-      ? `Anchor: ${settings.anchorName} at ${settings.anchorRating}`
-      : 'Anchor: none; ratings average 0',
+    `Control: ${ratings.control === null ? 'every' : controlLabel(ratings.control)}${bookNote} · Forfeits: ${ratings.forfeits ? 'counted' : 'left out'}`,
+    anchorLine,
     `ratchet-ui, ${new Date().toISOString().slice(0, 10)}`,
   ];
 }
@@ -141,6 +197,17 @@ async function copy(markdown: boolean): Promise<void> {
         {{ key ? controlLabel(key) : 'Unknown control' }} · {{ count(n) }}
       </option>
     </select>
+    <select
+      v-if="books.length > 1 || ratings.book !== null"
+      v-model="ratings.book"
+      class="field-sm max-w-48"
+      aria-label="opening book"
+    >
+      <option :value="null">Every book</option>
+      <option v-for="[key, n] in books" :key="key" :value="key">
+        {{ bookLabel(key) }} · {{ count(n) }}
+      </option>
+    </select>
     <label class="flex items-center gap-1.5 text-dense text-dim">
       Min games
       <input
@@ -169,13 +236,16 @@ async function copy(markdown: boolean): Promise<void> {
       <AnchorPicker
         v-model:anchor-name="settings.anchorName"
         v-model:anchor-rating="settings.anchorRating"
+        v-model:anchor-set="settings.anchorSet"
         :list="list"
+        :engines="engines.list"
         :present="anchorPresent"
       />
       <HelpTip side="left"
-        >The anchor engine's rating fixes the scale of the engines linked to it through games. The
-        default is {{ ANCHOR_NAME }} at {{ count(ANCHOR_RATING) }} (CCRL Blitz). Pick None, clear
-        the rating, or filter out the anchor to average ratings at 0.</HelpTip
+        >The anchor fixes the scale of the engines linked to it through games. Single mode holds one
+        engine fixed (default {{ ANCHOR_NAME }} at {{ count(ANCHOR_RATING) }}, CCRL Blitz). Set mode
+        applies a rigid shift so the selected anchors preserve their mean reference rating without
+        distorting fitted gaps.</HelpTip
       >
     </span>
   </div>
@@ -211,14 +281,15 @@ async function copy(markdown: boolean): Promise<void> {
             >{{ count(unlisted) }} with fewer than {{ count(ratings.minGames) }} games not listed;
             their games still count</span
           >
+          <span v-if="mixedBooks" class="inline-flex items-center gap-1">
+            <span>Mixed books ({{ count(books.length) }})</span>
+            <HelpTip>
+              Selected collections use {{ count(books.length) }} different opening books. Filter by
+              book above to isolate one book's draw rate and sharpness.
+            </HelpTip>
+          </span>
           <span class="flex-1" />
-          <span>{{
-            list.anchored
-              ? `${settings.anchorName} held at ${count(settings.anchorRating ?? 0)}`
-              : settings.anchorName !== null && !anchorPresent
-                ? `${settings.anchorName} not in these games · ratings average 0`
-                : 'Ratings average 0'
-          }}</span>
+          <span>{{ anchorFooter }}</span>
         </div>
       </template>
       <HeadToHeadTable v-else :records="records" />

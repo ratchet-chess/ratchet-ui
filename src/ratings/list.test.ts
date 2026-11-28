@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { resolveControl, type TimeControl } from '../chess/clock.ts';
-import { controlKey, controlLabel, controlsOf, pairUp, rate, type Source } from './list.ts';
+import {
+  UNKNOWN_BOOK,
+  bookLabel,
+  booksOf,
+  controlKey,
+  controlLabel,
+  controlsOf,
+  pairUp,
+  rate,
+  type Source,
+} from './list.ts';
 import type { ScannedGame } from './scan.ts';
 
 const game = (
@@ -188,5 +198,64 @@ describe('rate', () => {
     );
     expect(list.rows).toEqual([]);
     expect(list.games).toBe(0);
+  });
+
+  it('tracks opening books across collections and filters by book', () => {
+    const multi: Source[] = [
+      {
+        id: 't-1',
+        per: 2,
+        control: '10+0.1',
+        book: '8moves_v3',
+        games: [game('a', 'b', 1, '1.1'), game('b', 'a', 0.5, '1.2')],
+      },
+      {
+        id: 't-2',
+        per: 2,
+        control: '10+0.1',
+        book: '',
+        games: [game('b', 'c', 1, '1.1'), game('c', 'b', 0.5, '1.2')],
+      },
+      {
+        id: 'f-1',
+        per: null,
+        control: null,
+        book: null,
+        games: [game('a', 'c', 0.5), game('c', 'a', 0.5)],
+      },
+    ];
+    expect(bookLabel('')).toBe('Start position');
+    expect(bookLabel(UNKNOWN_BOOK)).toBe('Unknown book');
+    expect(bookLabel('8moves_v3')).toBe('8moves_v3');
+    expect([...booksOf(multi)]).toEqual([
+      ['8moves_v3', 2],
+      ['', 2],
+      [UNKNOWN_BOOK, 2],
+    ]);
+
+    const only8 = rate(
+      multi,
+      {
+        collections: new Set(['t-1', 't-2', 'f-1']),
+        control: null,
+        book: '8moves_v3',
+        forfeits: true,
+      },
+      null,
+    );
+    expect(only8.games).toBe(2);
+    expect(only8.rows.map((r) => r.name).toSorted()).toEqual(['a', 'b']);
+  });
+
+  it('marks active members of an anchor set and preserves their mean reference Elo', () => {
+    const list = rate(sources, all, [
+      { name: 'a', rating: 2600 },
+      { name: 'c', rating: 2400 },
+    ]);
+    expect(list.anchored).toBe(true);
+    const anchoredRows = list.rows.filter((r) => r.anchor);
+    expect(anchoredRows.map((r) => r.name).toSorted()).toEqual(['a', 'c']);
+    const mean = anchoredRows.reduce((s, r) => s + r.elo, 0) / anchoredRows.length;
+    expect(mean).toBeCloseTo(2500, 6);
   });
 });

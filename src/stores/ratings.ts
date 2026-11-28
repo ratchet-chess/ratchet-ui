@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { gamesPerPair } from '../match/format.ts';
 import { configOf } from '../match/records.ts';
-import { rate, type RatingList, type Source } from '../ratings/list.ts';
+import { rate, type Anchor, type RatingList, type Source } from '../ratings/list.ts';
 import { scanHeaders, type ScannedGame } from '../ratings/scan.ts';
 import { readText } from '../storage/opfs.ts';
 import { useGames, type Collection } from './games.ts';
@@ -27,15 +27,22 @@ export const useRatings = defineStore('ratings', () => {
   const scans = new Map<string, { updated: string; bytes: number; games: ScannedGame[] }>();
   let loadToken = 0;
 
+  /** active anchor list: the rigid-shift anchor set when non-empty, else the single anchor */
+  const activeAnchors = computed<Anchor[]>(() =>
+    settings.anchorSet.length > 0
+      ? settings.anchorSet
+      : settings.anchorName !== null && settings.anchorRating !== null
+        ? [{ name: settings.anchorName, rating: settings.anchorRating }]
+        : [],
+  );
+
   /** ratings under the default scope: non-play collections, every control, forfeits counted */
   const defaultList = computed<RatingList>(() => {
     const nonPlay = collections.value.filter((c) => c.collection.source !== 'play');
     return rate(
       nonPlay,
       { collections: new Set(nonPlay.map((c) => c.id)), control: null, forfeits: true },
-      settings.anchorName !== null && settings.anchorRating !== null
-        ? { name: settings.anchorName, rating: settings.anchorRating }
-        : null,
+      activeAnchors.value,
     );
   });
 
@@ -43,6 +50,8 @@ export const useRatings = defineStore('ratings', () => {
   const chosen = ref(new Map<string, boolean>());
   /** a control's key; null for every control */
   const control = ref<string | null>(null);
+  /** a book's key; null for every book */
+  const book = ref<string | null>(null);
   const forfeits = ref(true);
   const minGames = ref(0);
   const search = ref('');
@@ -54,14 +63,22 @@ export const useRatings = defineStore('ratings', () => {
     chosen.value = next;
   }
 
-  /** a tournament's games per opening and control, read from its config; null when it is gone */
-  async function tournamentOf(c: Collection): Promise<Pick<Source, 'per' | 'control'> | null> {
+  /** a tournament's games per opening, control and book, read from its config; null when it is gone */
+  async function tournamentOf(
+    c: Collection,
+  ): Promise<Pick<Source, 'per' | 'control' | 'book'> | null> {
     const id = c.id.slice(collectionOf('').length);
     if (c.source !== 'match' || collectionOf(id) !== c.id) return null;
     const text = await readText([...TOURNAMENTS, id], 'config.json');
     try {
       const config = text === null ? null : configOf(text);
-      return config && { per: gamesPerPair(config.format, config.paired), control: config.control };
+      return (
+        config && {
+          per: gamesPerPair(config.format, config.paired),
+          control: config.control,
+          book: config.book,
+        }
+      );
     } catch {
       // a config this version cannot read: its games pair as a file's do
       return null;
@@ -94,6 +111,7 @@ export const useRatings = defineStore('ratings', () => {
           games: scan.games,
           per: t?.per ?? null,
           control: t?.control ?? null,
+          book: t ? t.book : null,
         });
       }
       for (const id of scans.keys()) if (!games.list.some((c) => c.id === id)) scans.delete(id);
@@ -109,11 +127,13 @@ export const useRatings = defineStore('ratings', () => {
 
   return {
     collections,
+    activeAnchors,
     defaultList,
     loading,
     error,
     load,
     control,
+    book,
     forfeits,
     minGames,
     search,

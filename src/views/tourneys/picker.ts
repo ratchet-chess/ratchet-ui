@@ -182,8 +182,9 @@ export function formatPickerElo(rating: PickerRating | undefined): FormattedPick
   const mark = boundMark(row);
   const num = anchored && row.pool === 0 ? count(Math.round(row.elo)) : signed(row.elo, 0);
   const text = `${mark}${num}`;
-  const errorText = row.anchor || row.bound ? '' : `±${count(Math.round(row.error))}`;
-  const errorWarn = row.model && !row.anchor && !row.bound;
+  const errorText =
+    row.bound || (row.anchor && row.error === 0) ? '' : `±${count(Math.round(row.error))}`;
+  const errorWarn = row.model && !row.bound && !(row.anchor && row.error === 0);
   const dimmed = row.pool > 0;
 
   let title: string;

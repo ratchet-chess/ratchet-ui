@@ -33,7 +33,7 @@ function cells(list: RatingList): (string[] | null)[] {
       String(n),
       r.name,
       eloText(list, r),
-      r.anchor || r.bound ? '-' : String(Math.round(r.error)),
+      r.bound || (r.anchor && r.error === 0) ? '-' : String(Math.round(r.error)),
       String(r.games),
       (100 * r.score).toFixed(1),
       String(r.wins),

@@ -4,7 +4,7 @@ import { parseControl } from '../chess/clock.ts';
 import type { EngineOptionPreset, OptionValue } from '../engine/options.ts';
 import type { TournamentConfig } from '../match/format.ts';
 import { configOf } from '../match/records.ts';
-import { ANCHOR_NAME, ANCHOR_RATING } from '../ratings/list.ts';
+import { ANCHOR_NAME, ANCHOR_RATING, type Anchor } from '../ratings/list.ts';
 
 const MANAGER_KEY = 'ratchet-ui.manager';
 const CONTROLS_KEY = 'ratchet-ui.controls';
@@ -16,6 +16,7 @@ const BACKUP_BOOKS_KEY = 'ratchet-ui.backup-books';
 const BACKUP_ENGINES_KEY = 'ratchet-ui.backup-engines';
 const ANCHOR_NAME_KEY = 'ratchet-ui.anchor-name';
 const ANCHOR_KEY = 'ratchet-ui.anchor-rating';
+const ANCHOR_SET_KEY = 'ratchet-ui.anchor-set';
 const ENGINE_OPTIONS_KEY = 'ratchet-ui.engine-options';
 
 /** light, dark, or as the system asks */
@@ -100,6 +101,18 @@ const anchorNameOf = (x: unknown): string | null =>
 const ratingOf = (x: unknown): number | null =>
   typeof x === 'number' && Number.isFinite(x) ? x : null;
 
+function anchorSetOf(x: unknown): Anchor[] {
+  if (!Array.isArray(x)) return [];
+  const byName = new Map<string, Anchor>();
+  for (const item of x as unknown[]) {
+    if (!isRecord(item)) continue;
+    const name = anchorNameOf(item.name);
+    const rating = ratingOf(item.rating);
+    if (name !== null && rating !== null) byName.set(name, { name, rating });
+  }
+  return [...byName.values()];
+}
+
 function isOptionValue(x: unknown): x is OptionValue {
   return (
     typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x))
@@ -144,6 +157,8 @@ export interface SettingsFile {
   anchorName: string | null;
   /** the rating Ratings holds its anchor at; null, a rating cleared, leaves the ratings averaging 0 */
   anchorRating: number | null;
+  /** optional rigid-shift anchor set; when non-empty, overrides single-anchor mode */
+  anchorSet: Anchor[];
   /** saved UCI option defaults and optional per-side limit, keyed by engine id */
   engineOptions: Record<string, EngineOptionPreset>;
 }
@@ -162,6 +177,7 @@ export function settingsFileOf(x: unknown): SettingsFile {
     backupEngines: r.backupEngines !== false,
     anchorName: 'anchorName' in r ? anchorNameOf(r.anchorName) : ANCHOR_NAME,
     anchorRating: 'anchorRating' in r ? ratingOf(r.anchorRating) : ANCHOR_RATING,
+    anchorSet: anchorSetOf(r.anchorSet),
     engineOptions: engineOptionsOf(r.engineOptions),
   };
 }
@@ -257,6 +273,17 @@ export const useSettings = defineStore('settings', () => {
     else writeStorage(ANCHOR_KEY, JSON.stringify(r));
   });
 
+  /** optional rigid-shift anchor set; empty keeps single-anchor mode */
+  const anchorSet = ref<Anchor[]>(anchorSetOf(readJson(ANCHOR_SET_KEY)));
+  watch(
+    anchorSet,
+    (s) => {
+      if (s.length === 0) removeStorage(ANCHOR_SET_KEY);
+      else writeStorage(ANCHOR_SET_KEY, JSON.stringify(s));
+    },
+    { deep: true },
+  );
+
   /** saved UCI option defaults and optional per-side limit, keyed by engine id */
   const engineOptions = ref<Record<string, EngineOptionPreset>>(
     engineOptionsOf(readJson(ENGINE_OPTIONS_KEY)),
@@ -285,6 +312,7 @@ export const useSettings = defineStore('settings', () => {
           backupEngines: backupEngines.value,
           anchorName: anchorName.value,
           anchorRating: anchorRating.value,
+          anchorSet: anchorSet.value,
           engineOptions: engineOptions.value,
         }),
       ),
@@ -303,6 +331,7 @@ export const useSettings = defineStore('settings', () => {
     backupEngines.value = f.backupEngines;
     anchorName.value = f.anchorName;
     anchorRating.value = f.anchorRating;
+    anchorSet.value = f.anchorSet;
     engineOptions.value = f.engineOptions;
   }
 
@@ -342,6 +371,7 @@ export const useSettings = defineStore('settings', () => {
     backupEngines,
     anchorName,
     anchorRating,
+    anchorSet,
     engineOptions,
     file,
     restore,

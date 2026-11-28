@@ -60,12 +60,12 @@ const pct = (x: number) => (100 * x).toFixed(1);
             <span class="inline-flex items-center gap-1"
               >±
               <HelpTip side="left"
-                >Half the 95% interval of the rating, against the anchor in its pool, else against
-                the pool's average: not of the gap between two engines. LOS, and the ± in Head to
-                head, read that gap. The interval comes from the spread of results over
-                color-swapped pairs; under ten pairs, or with no spread, the model's stands where it
-                is wider, in warning color. An engine that won or lost every game shows the floor
-                (&gt;) or ceiling (&lt;) one draw would give.</HelpTip
+                >Half the 95% interval of the rating, against the anchor (or anchor set's mean) in
+                its pool, else against the pool's average: not of the gap between two engines. LOS,
+                and the ± in Head to head, read that gap. The interval comes from the spread of
+                results over color-swapped pairs; under ten pairs, or with no spread, the model's
+                stands where it is wider, in warning color. An engine that won or lost every game
+                shows the floor (&gt;) or ceiling (&lt;) one draw would give.</HelpTip
               ></span
             >
           </th>
@@ -132,7 +132,7 @@ const pct = (x: number) => (100 * x).toFixed(1);
                     : undefined
               "
             >
-              {{ r.anchor || r.bound ? '—' : `±${count(Math.round(r.error))}` }}
+              {{ r.bound || (r.anchor && r.error === 0) ? '—' : `±${count(Math.round(r.error))}` }}
             </td>
             <td
               class="num px-2 py-1 text-right"
