@@ -249,9 +249,7 @@ const icon = 'btn-sm w-[21px] px-0';
     <Tabs v-model="tab" :tabs="tabs" />
 
     <Panel v-if="items.length === 0 && leagues.items.length === 0">
-      <div class="px-3 py-3 text-dim">
-        No tournaments or leagues yet. Click New… or New league… to start one.
-      </div>
+      <div class="px-3 py-3 text-dim">No tournaments or leagues yet. Click New… to start one.</div>
     </Panel>
 
     <Panel v-if="notices.length > 0" title="Notices" :note="String(notices.length)">

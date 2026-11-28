@@ -38,6 +38,7 @@ import { count } from '../../ui/format.ts';
 import RatingTable from '../ratings/RatingTable.vue';
 import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
+import SeasonBundleModal from './SeasonBundleModal.vue';
 import { familyOf, ratingsByEngine, referenceEloOf } from './picker.ts';
 import { pct, progressShort, statusClass, statusText } from './show.ts';
 
@@ -526,6 +527,22 @@ function tagClass(t: 'promoted' | 'relegated' | 'new'): string {
   return t === 'promoted' ? 'tone-good' : t === 'relegated' ? 'tone-bad' : 'tone-accent';
 }
 
+const seasonBundleOpen = ref(false);
+const seasonBundleItems = computed<Item[]>(() => {
+  const s = currentSeason.value;
+  if (!s) return [];
+  const ids = [
+    ...s.divisions.map((d) => d.tournamentId),
+    ...s.playoffs.map((p) => p.tournamentId),
+  ].filter(Boolean);
+  const out: Item[] = [];
+  for (const id of ids) {
+    const it = tournamentMap.value.get(id);
+    if (it && it.state.games.length > 0) out.push(it);
+  }
+  return out;
+});
+
 const tabs = computed(() => [
   {
     key: 'season' as const,
@@ -562,9 +579,27 @@ const formLabel = 'pt-1.5 text-dense text-dim';
         </option>
       </select>
       <span class="flex-1" />
+      <button
+        type="button"
+        class="btn"
+        :disabled="seasonBundleItems.length === 0"
+        title="Export all division and playoff bundles for this season as one zip pack"
+        @click="seasonBundleOpen = true"
+      >
+        Export season bundles
+      </button>
       <button type="button" class="btn" @click="openInRatings">Open in Ratings</button>
       <button type="button" class="btn" @click="deleteLeague">Delete</button>
     </div>
+
+    <SeasonBundleModal
+      v-if="seasonBundleOpen && currentSeason"
+      :league-id="league.config.id"
+      :league-name="league.config.name"
+      :season="currentSeason"
+      :items="seasonBundleItems"
+      @close="seasonBundleOpen = false"
+    />
 
     <div v-if="actionError" class="mb-2.5 text-dense text-bad">{{ actionError }}</div>
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bookForBand,
+  defaultBookRules,
   divisionTournamentConfig,
   filterLatestPerFamily,
   leagueConfigOf,
@@ -250,6 +251,34 @@ describe('planNextSeason', () => {
     expect(next[1]?.entrants).toContain('a4');
     expect(next.flatMap((d) => d.entrants)).not.toContain('b3');
     expect(next.flatMap((d) => d.entrants)).toContain('new-mid');
+  });
+});
+
+describe('defaultBookRules', () => {
+  it('maps 3200 / 2600 / fallback bands to pulled pinned books with graceful fallbacks', () => {
+    const all = new Set([
+      '8moves_v3.pgn',
+      'noob_3moves.epd',
+      'UHO_4060_v4.epd',
+      'UHO_Lichess_4852_v1.epd',
+    ]);
+    expect(defaultBookRules(all)).toEqual([
+      { minElo: 3200, book: 'UHO_Lichess_4852_v1.epd' },
+      { minElo: 2600, book: 'UHO_4060_v4.epd' },
+      { minElo: null, book: '8moves_v3.pgn' },
+    ]);
+
+    expect(defaultBookRules(new Set(['8moves_v3.pgn']))).toEqual([
+      { minElo: 3200, book: '8moves_v3.pgn' },
+      { minElo: 2600, book: '8moves_v3.pgn' },
+      { minElo: null, book: '8moves_v3.pgn' },
+    ]);
+
+    expect(defaultBookRules(new Set())).toEqual([
+      { minElo: 3200, book: '' },
+      { minElo: 2600, book: '' },
+      { minElo: null, book: '' },
+    ]);
   });
 });
 

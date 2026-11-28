@@ -3,7 +3,13 @@ import type { BookEntry } from '../books/list.ts';
 import type { DeviceCalibration } from '../engine/calibrate.ts';
 import type { ServedEngine } from '../engine/manifest.ts';
 import { zipStored } from '../storage/zip.ts';
-import { buildBundleZip, readBundleZip, type BuildBundleInput } from './bundle.ts';
+import {
+  buildBundleZip,
+  buildSeasonBundlePack,
+  readBundleZip,
+  readBundlesFromZip,
+  type BuildBundleInput,
+} from './bundle.ts';
 import type { TournamentConfig } from './format.ts';
 
 const CONFIG: TournamentConfig = {
@@ -208,5 +214,22 @@ describe('submission bundles', () => {
       { name: 'games.pgn', data: new Blob([`${PGN}\n% tampered\n`]), modified: Date.now() },
     ]);
     await expect(readBundleZip(tampered)).rejects.toThrow(/games\.pgn sha256 mismatch/);
+  });
+
+  it('packs and automatically unpacks a multi-bundle season archive', async () => {
+    const b1 = await buildBundleZip(baseInput());
+    const b2 = await buildBundleZip({
+      ...baseInput(),
+      config: { ...CONFIG, id: 'wcrl-s1-d2', name: 'WCRL S1 Div 2' },
+      configText: JSON.stringify({ ...CONFIG, id: 'wcrl-s1-d2', name: 'WCRL S1 Div 2' }),
+    });
+    const pack = await buildSeasonBundlePack([b1, b2], 'wcrl', 1);
+    expect(pack.filename).toBe('wcrl-s1-bundles.zip');
+
+    const unpacked = await readBundlesFromZip(pack.blob, pack.filename);
+    expect(unpacked.map((u) => u.bundle.config.id)).toEqual(['wcrl-s1-d1', 'wcrl-s1-d2']);
+
+    const single = await readBundlesFromZip(b1.blob, b1.filename);
+    expect(single.map((u) => u.bundle.config.id)).toEqual(['wcrl-s1-d1']);
   });
 });

@@ -13,7 +13,7 @@
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseBooks } from '../src/books/list.ts';
-import { readBundleZip, type ParsedBundle, type PoolKind } from '../src/match/bundle.ts';
+import { readBundlesFromZip, type ParsedBundle, type PoolKind } from '../src/match/bundle.ts';
 import { ANCHOR_NAME, ANCHOR_RATING, type Anchor } from '../src/ratings/list.ts';
 import {
   consolidateBundles,
@@ -151,8 +151,8 @@ async function main(): Promise<void> {
   for (const zp of zipPaths) {
     try {
       const bytes = await readFile(zp);
-      const bundle = await readBundleZip(new Blob([bytes]));
-      loaded.push({ label: zp, bundle });
+      const bundles = await readBundlesFromZip(new Blob([bytes]), zp);
+      loaded.push(...bundles);
     } catch (e) {
       parseErrors.push(`${zp}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -191,8 +191,9 @@ async function main(): Promise<void> {
   const outDoc = mergePublishedList(existing, result.list);
   await writeFile(resolve(cli.out), `${JSON.stringify(outDoc, null, 2)}\n`, 'utf8');
 
+  const totalBundles = loaded.length + parseErrors.length;
   console.log(
-    `Consolidated ${result.accepted.length}/${zipPaths.length} bundles -> ${cli.out} (${result.list.rows.length} engines, ${result.list.games} games)`,
+    `Consolidated ${result.accepted.length}/${totalBundles} bundles -> ${cli.out} (${result.list.rows.length} engines, ${result.list.games} games)`,
   );
   for (const err of parseErrors) console.error(`  parse error: ${err}`);
   for (const r of result.rejected) {

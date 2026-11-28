@@ -137,6 +137,31 @@ export function filterLatestPerFamily(entries: readonly LeagueEntry[]): LeagueEn
   return [...best.values()];
 }
 
+const pickBook = (available: ReadonlySet<string>, prefs: readonly string[]): string =>
+  prefs.find((b) => available.has(b)) ?? '';
+
+/**
+ * Builds default Elo-band opening book rules from the books currently available in browser:
+ * `>= 3200` uses UHO Lichess, `>= 2600` uses UHO 4060, and lower bands fall back to `8moves_v3`,
+ * gracefully stepping down to whichever pinned books are pulled.
+ */
+export function defaultBookRules(available: ReadonlySet<string>): BookRule[] {
+  return [
+    {
+      minElo: 3200,
+      book: pickBook(available, ['UHO_Lichess_4852_v1.epd', 'UHO_4060_v4.epd', '8moves_v3.pgn']),
+    },
+    {
+      minElo: 2600,
+      book: pickBook(available, ['UHO_4060_v4.epd', '8moves_v3.pgn']),
+    },
+    {
+      minElo: null,
+      book: pickBook(available, ['8moves_v3.pgn', 'noob_3moves.epd']),
+    },
+  ];
+}
+
 function orderedRules(rules: readonly BookRule[]): BookRule[] {
   return rules.toSorted((a, b) => {
     if (a.minElo === null && b.minElo === null) return 0;

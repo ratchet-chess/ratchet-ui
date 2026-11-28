@@ -28,7 +28,9 @@ import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
 import EnginePicker from './EnginePicker.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
+import RunTypeSelector from './RunTypeSelector.vue';
 import { groupOf } from './overview.ts';
+import { isFormatKind, type RunTypeId } from './runTypes.ts';
 import {
   autoLadder,
   familyOf,
@@ -206,10 +208,14 @@ const KIND_NAMES: Record<Format['kind'], string> = {
   placement: 'Placement',
   multielim: 'Multi-elim',
 };
-const KIND_OPTIONS = (Object.keys(KIND_NAMES) as Format['kind'][]).map((k) => ({
-  value: k,
-  label: KIND_NAMES[k],
-}));
+
+function onPickRunType(next: RunTypeId): void {
+  if (next === 'league') {
+    void router.push('/tournaments/leagues/new');
+    return;
+  }
+  kind.value = next;
+}
 const ADJUDICATION_OPTIONS = [
   { value: 'standard', label: 'Draw and resign' },
   { value: 'draw', label: 'Draw only' },
@@ -429,8 +435,12 @@ onMounted(async () => {
   await Promise.all([books.load(), engines.load(), tournaments.load()]);
   if (touched.value) return;
   const from = route.query['from'];
+  const qKind = route.query['kind'];
+  const qTpl = route.query['template'];
   const cloned =
     typeof from === 'string' ? tournaments.items.find((i) => i.config.id === from) : undefined;
+  const pickedTpl =
+    typeof qTpl === 'string' ? settings.templates.find((t) => t.name === qTpl) : undefined;
   const start = settings.templates.find((t) => t.name === settings.startTemplate);
   if (cloned) {
     load(cloned.config);
@@ -438,6 +448,12 @@ onMounted(async () => {
       cloned.config.name,
       tournaments.items.map((i) => i.config.name),
     );
+  } else if (pickedTpl) {
+    load(pickedTpl.setup);
+    template.value = pickedTpl.name;
+  } else if (typeof qKind === 'string' && isFormatKind(qKind)) {
+    reset();
+    kind.value = qKind;
   } else if (start) {
     load(start.setup);
     template.value = start.name;
@@ -649,10 +665,7 @@ const terse = 'text-dense text-dim';
         <!-- ── who plays ─────────────────────────────────────────────────── -->
         <div :class="section">
           <div :class="sectionTitle">Who plays</div>
-          <div :class="row">
-            <span :class="label">Format</span>
-            <Segmented v-model="kind" :options="KIND_OPTIONS" />
-          </div>
+          <RunTypeSelector class="mb-3" :model-value="kind" @update:model-value="onPickRunType" />
 
           <div v-if="kind === 'match'" :class="row">
             <span :class="label"

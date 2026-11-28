@@ -626,3 +626,48 @@ export async function readBundleZip(zip: Blob): Promise<ParsedBundle> {
   const verifiedDrift = analyzeDrift(config.control, games, config.paired);
   return { manifest, config, pairs, games, scanned, verifiedDrift, pgnText };
 }
+
+/**
+ * Packs multiple tournament submission bundles into a single stored season archive
+ * (`<leagueId>-s<N>-bundles.zip`) that `readBundlesFromZip` and `consolidate.ts` unpack automatically.
+ */
+export async function buildSeasonBundlePack(
+  bundles: readonly BuiltBundle[],
+  leagueId: string,
+  seasonNumber: number,
+): Promise<{ blob: Blob; filename: string }> {
+  const nowMs = Date.now();
+  const files: ZipFile[] = bundles.map((b) => ({
+    name: b.filename,
+    data: b.blob,
+    modified: nowMs,
+  }));
+  const blob = await zipStored(files);
+  const safeId = leagueId.replaceAll(/[^A-Za-z0-9._-]+/g, '-');
+  return { blob, filename: `${safeId}-s${seasonNumber}-bundles.zip` };
+}
+
+/**
+ * Reads either a single submission bundle zip (containing `manifest.json`) or a season bundle pack
+ * (containing nested `*.zip` submission bundles), returning every verified bundle with its label.
+ */
+export async function readBundlesFromZip(
+  zip: Blob,
+  label: string,
+): Promise<{ label: string; bundle: ParsedBundle }[]> {
+  const entries = await unzipAll(zip);
+  if (entries.has('manifest.json')) {
+    return [{ label, bundle: await readBundleZip(zip) }];
+  }
+  const inner = [...entries.entries()]
+    .filter(([name]) => name.endsWith('.zip'))
+    .toSorted(([a], [b]) => a.localeCompare(b));
+  if (inner.length === 0) {
+    throw new Error('bundle is missing manifest.json');
+  }
+  const out: { label: string; bundle: ParsedBundle }[] = [];
+  for (const [name, blob] of inner) {
+    out.push({ label: `${label}:${name}`, bundle: await readBundleZip(blob) });
+  }
+  return out;
+}

@@ -5,13 +5,14 @@
  * slice preview before queuing or saving as a draft.
  */
 import { computed, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import Segmented from '../../components/Segmented.vue';
 import { resolveControl } from '../../chess/clock.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
-import { plannedGames } from '../../match/format.ts';
+import { gamesPerPair, plannedGames } from '../../match/format.ts';
 import {
+  defaultBookRules,
   filterLatestPerFamily,
   sliceDivisions,
   type BookRule,
@@ -20,28 +21,96 @@ import {
   type SeamKind,
   type TransitionKind,
 } from '../../match/league.ts';
+import { ANCHOR_NAME, ANCHOR_RATING, rate, type RatingList } from '../../ratings/list.ts';
+import { isForfeitTermination, type ScannedGame } from '../../ratings/scan.ts';
 import { makeId } from '../../storage/id.ts';
 import { useBooks } from '../../stores/books.ts';
 import { useEngines } from '../../stores/engines.ts';
-import { useLeagues } from '../../stores/leagues.ts';
+import { standingsNamesOf, useLeagues } from '../../stores/leagues.ts';
 import { useRatings } from '../../stores/ratings.ts';
+import { useTournaments } from '../../stores/tournaments.ts';
 import { count } from '../../ui/format.ts';
 import ControlPicker from './ControlPicker.vue';
 import EnginePicker from './EnginePicker.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
+import RunTypeSelector from './RunTypeSelector.vue';
 import { familyOf, ratingsByEngine, referenceEloOf } from './picker.ts';
+import type { RunTypeId } from './runTypes.ts';
 
 const engines = useEngines();
 const books = useBooks();
 const ratings = useRatings();
+const tournaments = useTournaments();
 const leagues = useLeagues();
+const route = useRoute();
 const router = useRouter();
 
-onMounted(() => {
-  void engines.load();
-  void books.load();
+const seedSource = ref<{
+  id: string;
+  name: string;
+  list: RatingList;
+  order: readonly string[];
+} | null>(null);
+const booksEdited = ref(false);
+
+onMounted(async () => {
   void ratings.load();
+  await Promise.all([engines.load(), books.load(), leagues.load(), tournaments.load()]);
+  if (!booksEdited.value) {
+    bookRules.value = defaultBookRules(new Set(books.pulled.keys()));
+  }
+  const seedId = typeof route.query['seedFrom'] === 'string' ? route.query['seedFrom'] : '';
+  if (seedId) applySeedTournament(seedId);
 });
+
+function applySeedTournament(seedId: string): void {
+  const item = tournaments.items.find((i) => i.config.id === seedId);
+  if (!item) return;
+  const scanned: ScannedGame[] = [];
+  for (const g of item.state.games) {
+    const white = item.config.entrants[g.white];
+    const black = item.config.entrants[g.black];
+    if (!white || !black) continue;
+    const score = g.result === '1-0' ? 1 : g.result === '0-1' ? 0 : 0.5;
+    scanned.push({
+      white,
+      black,
+      score,
+      forfeit: score !== 0.5 && isForfeitTermination(g.reason),
+      round: `${g.pair + 1}.${g.game + 1}`,
+      control: item.config.control,
+    });
+  }
+  const list = rate(
+    [
+      {
+        id: seedId,
+        games: scanned,
+        per: gamesPerPair(item.config.format, item.config.paired),
+        control: item.config.control,
+        book: item.config.book,
+      },
+    ],
+    { collections: new Set([seedId]), control: null, forfeits: true },
+    { name: ANCHOR_NAME, rating: ANCHOR_RATING },
+  );
+  const standings = standingsNamesOf(item);
+  const uniqueOrder = [...new Set([...standings, ...item.config.entrants])];
+  seedSource.value = { id: seedId, name: item.config.name, list, order: uniqueOrder };
+  if (field.value.length === 0) field.value = uniqueOrder;
+}
+
+function clearSeed(): void {
+  seedSource.value = null;
+  if (route.query['seedFrom']) {
+    void router.replace({ path: '/tournaments/leagues/new' });
+  }
+}
+
+function onPickRunType(next: RunTypeId): void {
+  if (next === 'league') return;
+  void router.push({ path: '/tournaments/new', query: { kind: next } });
+}
 
 const hardwareThreads = navigator.hardwareConcurrency || 2;
 const name = ref('');
@@ -59,11 +128,7 @@ const adjudicationChoice = ref<'standard' | 'draw' | 'none'>('standard');
 const paired = ref(true);
 const concurrency = ref(Math.max(1, Math.floor(hardwareThreads / 2) - 1));
 const concurrencyEdited = ref(false);
-const bookRules = ref<BookRule[]>([
-  { minElo: 3000, book: '' },
-  { minElo: 2400, book: '' },
-  { minElo: null, book: '' },
-]);
+const bookRules = ref<BookRule[]>(defaultBookRules(new Set()));
 /** optional per-division book overrides edited in the preview */
 const bookOverrides = ref(new Map<number, string>());
 const saving = ref(false);
@@ -93,21 +158,29 @@ const ADJUDICATION_OPTIONS = [
   { value: 'none', label: 'None' },
 ] as const;
 
+const activeRatings = computed(() => seedSource.value?.list ?? ratings.defaultList);
 const engineMap = computed(() => new Map(engines.list.map((e) => [e.id, e])));
-const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList));
+const ratingsMap = computed(() => ratingsByEngine(activeRatings.value));
 
 const rawEntries = computed<LeagueEntry[]>(() => {
   const seen = new Set<string>();
   const out: LeagueEntry[] = [];
+  const seed = seedSource.value;
   for (const id of field.value) {
     if (seen.has(id)) continue;
     seen.add(id);
     const e = engineMap.value.get(id);
-    const refElo = e ? referenceEloOf(e, ratingsMap.value) : null;
+    let elo: number | null = null;
+    if (seed) {
+      const row = ratingsMap.value.get(id)?.row;
+      if (row && row.pool === 0) elo = Math.round(row.elo);
+    } else if (e) {
+      elo = referenceEloOf(e, ratingsMap.value)?.elo ?? null;
+    }
     out.push({
       id,
       family: e ? familyOf(e) : id.replace(/[-_ ]v?\d[\w.]*$/, '') || id,
-      elo: refElo ? refElo.elo : null,
+      elo,
       version: e?.version ?? id,
     });
   }
@@ -165,6 +238,7 @@ const canCreate = computed(
 );
 
 function addBookRule(): void {
+  booksEdited.value = true;
   const nonFallback = bookRules.value.filter((r) => r.minElo !== null);
   const fallback = bookRules.value.filter((r) => r.minElo === null);
   const lowest = nonFallback.reduce((m, r) => Math.min(m, r.minElo ?? m), 2400);
@@ -176,6 +250,7 @@ function addBookRule(): void {
 }
 
 function removeBookRule(idx: number): void {
+  booksEdited.value = true;
   bookRules.value = bookRules.value.filter((_, i) => i !== idx);
 }
 
@@ -252,6 +327,22 @@ const terse = 'text-dense text-dim';
         <!-- ── field & slicing ───────────────────────────────────────────── -->
         <div :class="section">
           <div :class="sectionTitle">Field and slicing</div>
+          <RunTypeSelector class="mb-3" model-value="league" @update:model-value="onPickRunType" />
+          <div
+            v-if="seedSource"
+            class="mb-3 flex flex-wrap items-center gap-2 rounded border border-accent-line bg-selected px-2.5 py-1.5 text-small"
+          >
+            <span>
+              Seeded from <strong class="text-text">{{ seedSource.name }}</strong>
+              <span class="num text-dim">
+                ({{ count(seedSource.order.length) }} engines ·
+                {{ count(seedSource.list.games) }} games)
+              </span>
+            </span>
+            <button type="button" class="ml-auto text-accent hover:underline" @click="clearSeed">
+              Use browser Ratings instead
+            </button>
+          </div>
           <div :class="row">
             <span :class="label">Name</span>
             <input v-model="name" :placeholder="defaultName" class="field w-full max-w-md" />
@@ -283,7 +374,7 @@ const terse = 'text-dense text-dim';
               <EnginePicker
                 v-model="field"
                 :engines="engines.list"
-                :ratings="ratings.defaultList"
+                :ratings="activeRatings"
                 :seeds="0"
               />
             </div>
@@ -410,6 +501,7 @@ const terse = 'text-dense text-dim';
                   type="number"
                   class="field-sm num no-spin w-20 text-right"
                   :aria-label="`Minimum Elo for band ${idx + 1}`"
+                  @input="booksEdited = true"
                 />
               </template>
               <span v-else class="w-[9.5rem] whitespace-nowrap">Fallback (lower bands)</span>
@@ -418,6 +510,7 @@ const terse = 'text-dense text-dim';
                 v-model="rule.book"
                 class="field-sm min-w-44"
                 :aria-label="`Opening book for band ${idx + 1}`"
+                @change="booksEdited = true"
               >
                 <option value="">Start position</option>
                 <option

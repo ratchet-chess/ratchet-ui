@@ -10,6 +10,7 @@ import { useTournaments, type Item } from '../stores/tournaments.ts';
 import { archived, groupOf, type Group } from './tourneys/overview.ts';
 import LeaguePage from './tourneys/LeaguePage.vue';
 import LeagueSetup from './tourneys/LeagueSetup.vue';
+import NewRunMenu from './tourneys/NewRunMenu.vue';
 import TournamentOverview from './tourneys/TournamentOverview.vue';
 import TournamentPage from './tourneys/TournamentPage.vue';
 import TournamentSetup from './tourneys/TournamentSetup.vue';
@@ -65,8 +66,9 @@ function openTournament(id: string): void {
 }
 /** a New pressed while the setup is open starts it over */
 const fresh = ref(0);
+const qStr = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] : '');
 const setupKey = computed(
-  () => `${fresh.value}.${typeof route.query['from'] === 'string' ? route.query['from'] : ''}`,
+  () => `${fresh.value}.${qStr('from')}.${qStr('kind')}.${qStr('template')}`,
 );
 const item = computed<Item | undefined>(() =>
   tournaments.items.find((i) => i.config.id === selected.value),
@@ -127,8 +129,7 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
     >
       Resume all
     </button>
-    <RouterLink to="/tournaments/leagues/new" class="btn">New league…</RouterLink>
-    <RouterLink to="/tournaments/new" class="btn" @click="fresh++">New…</RouterLink>
+    <NewRunMenu @new-default="fresh++" />
   </PageHeader>
   <div v-if="tournaments.error" class="mb-3 text-bad">{{ tournaments.error }}</div>
   <div v-if="leagues.error" class="mb-3 text-bad">{{ leagues.error }}</div>

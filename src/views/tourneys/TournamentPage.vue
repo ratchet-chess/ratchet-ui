@@ -465,6 +465,17 @@ async function copy(): Promise<void> {
         >Games</RouterLink
       >
       <RouterLink
+        v-if="
+          item.ended === 'done' &&
+          item.state.games.length > 0 &&
+          (item.config.format.kind === 'multielim' || item.config.format.kind === 'swiss')
+        "
+        :to="{ path: '/tournaments/leagues/new', query: { seedFrom: item.config.id } }"
+        class="btn-primary"
+        title="Create a League seeded from this tournament's results"
+        >Seed league…</RouterLink
+      >
+      <RouterLink
         :to="{ path: '/tournaments/new', query: { from: item.config.id } }"
         class="btn"
         title="Clone settings into a new setup"
