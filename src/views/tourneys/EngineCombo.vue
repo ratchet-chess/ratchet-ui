@@ -3,7 +3,7 @@
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { scrollChildIntoView } from '../../ui/scroll.ts';
 
-const props = defineProps<{ engines: string[] }>();
+const props = defineProps<{ engines: string[]; placeholder?: string }>();
 const value = defineModel<string>({ required: true });
 
 const listId = useId();
@@ -70,7 +70,7 @@ function key(e: KeyboardEvent): void {
     <input
       :value="open ? query : value"
       type="search"
-      :placeholder="open ? `Search ${engines.length} engines` : ''"
+      :placeholder="open ? `Search ${engines.length} engines` : (placeholder ?? '')"
       class="field num w-full"
       role="combobox"
       :aria-expanded="open"

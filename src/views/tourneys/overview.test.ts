@@ -284,4 +284,47 @@ describe('the overview', () => {
     ]);
     expect(badgeOf([run], served)).toEqual({ running: 1, bad: false });
   });
+
+  it('summarizes placement and multi-elim standings in one line', () => {
+    const p = item({
+      ended: 'stopped',
+      config: {
+        format: {
+          kind: 'placement',
+          candidates: 1,
+          rungElos: [2000, 2600],
+          hints: [null],
+          probePairs: 1,
+          settlePairs: 2,
+          settleOpponents: 2,
+        },
+        entrants: ['cand-1', 'r1', 'r2'],
+      },
+    });
+    const pPairs = [{ pair: 0, a: 0, b: 1, round: 0, opening: '' }];
+    const pGames: GameRecord[] = [
+      { ...game(0, 'checkmate'), white: 0, black: 1, result: '1-0' },
+      { ...game(0, 'checkmate'), game: 1, white: 1, black: 0, result: '1-0' },
+    ];
+    p.state = stateOf(p.config, pPairs, pGames);
+    expect(standingText(p)).toBe('cand-1 ~2,000');
+
+    const me = item({
+      ended: 'stopped',
+      config: {
+        format: { kind: 'multielim', pairs: 1, losses: 1, maxRounds: 3 },
+        entrants: ['a', 'b', 'c', 'd'],
+      },
+    });
+    const mePairs = [
+      { pair: 0, a: 0, b: 2, round: 0, opening: '' },
+      { pair: 1, a: 1, b: 3, round: 0, opening: '' },
+    ];
+    const meGames: GameRecord[] = mePairs.flatMap((pr) => [
+      { ...game(pr.pair, 'checkmate'), white: pr.a, black: pr.b, result: '1-0' },
+      { ...game(pr.pair, 'checkmate'), game: 1, white: pr.b, black: pr.a, result: '0-1' },
+    ]);
+    me.state = stateOf(me.config, mePairs, meGames);
+    expect(standingText(me)).toBe('Round 1 · 2 active, 2 out');
+  });
 });

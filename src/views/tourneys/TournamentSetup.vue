@@ -10,7 +10,13 @@ import OpeningSelect from '../../components/OpeningSelect.vue';
 import Segmented from '../../components/Segmented.vue';
 import { resolveControl } from '../../chess/clock.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
-import { mayUnpair, plannedGames, type Format, type TournamentConfig } from '../../match/format.ts';
+import {
+  defaultMultiElimRounds,
+  mayUnpair,
+  plannedGames,
+  type Format,
+  type TournamentConfig,
+} from '../../match/format.ts';
 import { sprtGames } from '../../match/stats.ts';
 import { makeId } from '../../storage/id.ts';
 import { useBooks } from '../../stores/books.ts';
@@ -22,6 +28,13 @@ import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
 import EnginePicker from './EnginePicker.vue';
 import { groupOf } from './overview.ts';
+import {
+  autoLadder,
+  familyOf,
+  ratingsByEngine,
+  referenceEloOf,
+  type LadderRung,
+} from './picker.ts';
 import { cloneName } from './show.ts';
 
 const tournaments = useTournaments();
@@ -50,6 +63,17 @@ const cycles = ref(1);
 const seeds = ref(1);
 const rounds = ref(5);
 const matchPairs = ref(1);
+const probePairs = ref(2);
+const settlePairs = ref(4);
+const settleOpponents = ref(4);
+const ladder = ref<LadderRung[]>([]);
+const ladderTouched = ref(false);
+const addRungId = ref('');
+const addRungElo = ref(2000);
+const meLosses = ref(3);
+const mePairs = ref(2);
+const meMaxRounds = ref(6);
+const meMaxRoundsEdited = ref(false);
 const control = ref('10+0.1');
 const book = ref('');
 const adjudicationChoice = ref<'standard' | 'draw' | 'none'>('standard');
@@ -57,6 +81,61 @@ const paired = ref(true);
 const concurrency = ref(1);
 const concurrencyEdited = ref(false);
 const engineIds = computed(() => engines.list.map((e) => e.id));
+const engineMap = computed(() => new Map(engines.list.map((e) => [e.id, e])));
+const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList));
+const sortedLadder = computed(() =>
+  ladder.value.toSorted((a, b) => (a.elo !== b.elo ? a.elo - b.elo : a.id.localeCompare(b.id))),
+);
+const availableForLadder = computed(() => {
+  const taken = new Set([...field.value, ...ladder.value.map((r) => r.id)]);
+  return engineIds.value.filter((id) => !taken.has(id));
+});
+
+function autoFillLadder(): void {
+  ladder.value = autoLadder(engines.list, ratingsMap.value, new Set(field.value));
+  ladderTouched.value = false;
+}
+function addLadderRung(): void {
+  const id = addRungId.value.trim();
+  const elo = Number(addRungElo.value);
+  if (!id || !engineIds.value.includes(id) || !Number.isFinite(elo)) return;
+  if (ladder.value.some((r) => r.id === id)) return;
+  ladder.value = [...ladder.value, { id, elo: Math.round(elo), source: 'custom' }];
+  ladderTouched.value = true;
+  addRungId.value = '';
+}
+function setRungElo(id: string, raw: string): void {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return;
+  ladder.value = ladder.value.map((r) =>
+    r.id === id ? { ...r, elo: Math.round(n), source: 'custom' } : r,
+  );
+  ladderTouched.value = true;
+}
+function removeLadderRung(id: string): void {
+  ladder.value = ladder.value.filter((r) => r.id !== id);
+  ladderTouched.value = true;
+}
+
+watch(
+  [kind, () => engines.list.length, () => ratings.defaultList.rows.length, field],
+  () => {
+    if (kind.value === 'placement' && !ladderTouched.value) {
+      ladder.value = autoLadder(engines.list, ratingsMap.value, new Set(field.value));
+    }
+  },
+  { deep: true },
+);
+watch([kind, () => field.value.length, meLosses], () => {
+  if (kind.value === 'multielim' && !meMaxRoundsEdited.value) {
+    meMaxRounds.value = defaultMultiElimRounds(field.value.length, Math.max(1, meLosses.value));
+  }
+});
+watch(addRungId, (id) => {
+  const e = engineMap.value.get(id);
+  const refElo = e ? referenceEloOf(e, ratingsMap.value) : null;
+  if (refElo) addRungElo.value = refElo.elo;
+});
 
 /** the bounds a match's SPRT offers; the first is the default */
 const SPRT_PRESETS = [
@@ -111,7 +190,11 @@ watch(control, () => {
 
 // ── what the form makes ────────────────────────────────────────────────────
 const entrants = computed(() =>
-  kind.value === 'match' ? [tested.value, base.value] : field.value,
+  kind.value === 'match'
+    ? [tested.value, base.value]
+    : kind.value === 'placement'
+      ? [...field.value, ...sortedLadder.value.map((r) => r.id)]
+      : field.value,
 );
 const KIND_NAMES: Record<Format['kind'], string> = {
   match: 'Match',
@@ -119,6 +202,8 @@ const KIND_NAMES: Record<Format['kind'], string> = {
   gauntlet: 'Gauntlet',
   swiss: 'Swiss',
   knockout: 'Knockout',
+  placement: 'Placement',
+  multielim: 'Multi-elim',
 };
 const KIND_OPTIONS = (Object.keys(KIND_NAMES) as Format['kind'][]).map((k) => ({
   value: k,
@@ -142,11 +227,22 @@ const sprtChoice = computed<string>({
     if (p) [elo0.value, elo1.value] = [p.elo0, p.elo1];
   },
 });
-const defaultName = computed(() =>
-  kind.value === 'match'
-    ? `${tested.value} vs ${base.value}`
-    : `${KIND_NAMES[kind.value].replace(/^./, (c) => c.toUpperCase())} of ${field.value.length}`,
-);
+const defaultName = computed(() => {
+  if (kind.value === 'match') return `${tested.value} vs ${base.value}`;
+  if (kind.value === 'placement')
+    return field.value.length === 1
+      ? `Placement of ${field.value[0]}`
+      : `Placement of ${field.value.length}`;
+  return `${KIND_NAMES[kind.value].replace(/^./, (c) => c.toUpperCase())} of ${field.value.length}`;
+});
+const hintOf = (id: string): number | null => {
+  const m = engineMap.value.get(id)?.meta?.ratings?.find((r) => Number.isFinite(r.elo));
+  return m ? Math.round(m.elo) : null;
+};
+const familyFor = (id: string): string => {
+  const e = engineMap.value.get(id);
+  return e ? familyOf(e) : id.replace(/[-_ ]v?\d[\w.]*$/, '') || id;
+};
 const format = computed<Format>(() => {
   switch (kind.value) {
     case 'match':
@@ -172,6 +268,24 @@ const format = computed<Format>(() => {
       };
     case 'swiss':
       return { kind: 'swiss', rounds: posInt(rounds.value) ? rounds.value : 0 };
+    case 'placement':
+      return {
+        kind: 'placement',
+        candidates: field.value.length,
+        rungElos: sortedLadder.value.map((r) => r.elo),
+        hints: field.value.map(hintOf),
+        probePairs: posInt(probePairs.value) ? probePairs.value : 0,
+        settlePairs: posInt(settlePairs.value) ? settlePairs.value : 0,
+        settleOpponents: posInt(settleOpponents.value) ? settleOpponents.value : 0,
+        families: entrants.value.map(familyFor),
+      };
+    case 'multielim':
+      return {
+        kind: 'multielim',
+        pairs: posInt(mePairs.value) ? mePairs.value : 0,
+        losses: posInt(meLosses.value) ? meLosses.value : 0,
+        maxRounds: posInt(meMaxRounds.value) ? meMaxRounds.value : 0,
+      };
     default:
       return { kind: 'knockout', pairs: posInt(matchPairs.value) ? matchPairs.value : 0 };
   }
@@ -181,6 +295,12 @@ const totalGames = computed(() =>
 );
 /** the rounds a Swiss needs for one engine to be alone on top */
 const settling = computed(() => Math.max(1, Math.ceil(Math.log2(Math.max(2, field.value.length)))));
+const meAutoRounds = computed(() =>
+  defaultMultiElimRounds(
+    field.value.length,
+    Math.max(1, posInt(meLosses.value) ? meLosses.value : 3),
+  ),
+);
 const seedCount = computed(() =>
   kind.value === 'gauntlet'
     ? posInt(seeds.value)
@@ -238,6 +358,17 @@ function reset(): void {
   seeds.value = 1;
   rounds.value = 5;
   matchPairs.value = 1;
+  probePairs.value = 2;
+  settlePairs.value = 4;
+  settleOpponents.value = 4;
+  ladder.value = [];
+  ladderTouched.value = false;
+  addRungId.value = '';
+  addRungElo.value = 2000;
+  meLosses.value = 3;
+  mePairs.value = 2;
+  meMaxRounds.value = 6;
+  meMaxRoundsEdited.value = false;
   control.value = '10+0.1';
   book.value = books.pulled.has('8moves_v3.pgn') ? '8moves_v3.pgn' : '';
   adjudicationChoice.value = 'standard';
@@ -257,11 +388,28 @@ function load(s: Setup): void {
     customBounds.value = sprtPreset.value === 'custom';
     pairs.value = f.pairs;
     pairsEdited.value = true;
+  } else if (f.kind === 'placement') {
+    field.value = s.entrants.slice(0, f.candidates);
+    ladder.value = s.entrants.slice(f.candidates).map((id, k) => ({
+      id,
+      elo: f.rungElos[k] ?? 0,
+      source: 'custom',
+    }));
+    ladderTouched.value = true;
+    probePairs.value = f.probePairs;
+    settlePairs.value = f.settlePairs;
+    settleOpponents.value = f.settleOpponents;
   } else field.value = [...s.entrants];
   if (f.kind === 'roundrobin' || f.kind === 'gauntlet') cycles.value = f.cycles;
   if (f.kind === 'gauntlet') seeds.value = f.seeds;
   if (f.kind === 'swiss') rounds.value = f.rounds;
   if (f.kind === 'knockout') matchPairs.value = f.pairs;
+  if (f.kind === 'multielim') {
+    meLosses.value = f.losses;
+    mePairs.value = f.pairs;
+    meMaxRounds.value = f.maxRounds;
+    meMaxRoundsEdited.value = true;
+  }
   control.value = s.control;
   book.value = s.book;
   adjudicationChoice.value = !s.adjudication ? 'none' : s.adjudication.resign ? 'standard' : 'draw';
@@ -384,13 +532,32 @@ const formatSummary = computed(() => {
   if (f.kind === 'swiss') return `Swiss, ${f.rounds} rounds`;
   if (f.kind === 'knockout') return `knockout, ${f.pairs} pair${f.pairs > 1 ? 's' : ''} a match`;
   if (f.kind === 'gauntlet') return `gauntlet, ${f.seeds} seed${f.seeds > 1 ? 's' : ''}`;
+  if (f.kind === 'placement') return `placement, ${f.candidates} vs ${f.rungElos.length} rungs`;
+  if (f.kind === 'multielim')
+    return `multi-elim, ${f.losses}L, ${f.pairs} pair${f.pairs > 1 ? 's' : ''}/round`;
   return `round robin${f.cycles > 1 ? ` ×${f.cycles}` : ''}`;
 });
 const gamesBound = computed(() =>
-  kind.value === 'match' && useSprt.value ? 'at most' : kind.value === 'knockout' ? 'at least' : '',
+  (kind.value === 'match' && useSprt.value) ||
+  kind.value === 'placement' ||
+  kind.value === 'multielim'
+    ? 'at most'
+    : kind.value === 'knockout'
+      ? 'at least'
+      : '',
 );
 const blocked = computed(() => {
-  if (entrants.value.length < 2) return 'Select at least two engines.';
+  if (kind.value === 'placement') {
+    if (field.value.length < 1) return 'Select at least one candidate engine.';
+    if (sortedLadder.value.length < 2) return 'Add at least two rated ladder rungs.';
+    const candSet = new Set(field.value);
+    const clash = sortedLadder.value.find((r) => candSet.has(r.id));
+    if (clash) return `${clash.id} cannot be both a candidate and a ladder rung.`;
+    if (sortedLadder.value.some((r) => !finiteNum(r.elo)))
+      return 'Enter a finite Elo for every rung.';
+  } else if (entrants.value.length < 2) {
+    return 'Select at least two engines.';
+  }
   const gone = entrants.value.filter((e) => e && !engineIds.value.includes(e));
   if (gone.length > 0) return `Missing engine: ${gone.join(', ')}.`;
   if (!controlOk.value) return 'Invalid time control.';
@@ -411,6 +578,14 @@ const blocked = computed(() => {
     if (!posInt(cycles.value)) return 'Cycles must be a whole number ≥ 1.';
   } else if (kind.value === 'swiss') {
     if (!posInt(rounds.value)) return 'Rounds must be a whole number ≥ 1.';
+  } else if (kind.value === 'placement') {
+    if (!posInt(probePairs.value)) return 'Probe pairs must be a whole number ≥ 1.';
+    if (!posInt(settlePairs.value)) return 'Settling pairs must be a whole number ≥ 1.';
+    if (!posInt(settleOpponents.value)) return 'Settling opponents must be a whole number ≥ 1.';
+  } else if (kind.value === 'multielim') {
+    if (!posInt(meLosses.value)) return 'Elimination losses must be a whole number ≥ 1.';
+    if (!posInt(mePairs.value)) return 'Pairs per round must be a whole number ≥ 1.';
+    if (!posInt(meMaxRounds.value)) return 'Max rounds must be a whole number ≥ 1.';
   } else if (!posInt(matchPairs.value)) {
     return 'Pairs per match must be a whole number ≥ 1.';
   }
@@ -493,8 +668,12 @@ const terse = 'text-dense text-dim';
           </div>
           <div v-else :class="row">
             <span :class="label"
-              >Field
-              <HelpTip v-if="seedCount > 0">
+              >{{ kind === 'placement' ? 'Candidates' : 'Field' }}
+              <HelpTip v-if="kind === 'placement'">
+                Unrated engines to place against the rated ladder below. Any calibrated rating in an
+                engine's metadata hints its first probe rung.
+              </HelpTip>
+              <HelpTip v-else-if="seedCount > 0">
                 Order sets <b>seeding</b> (drag or use ↑ ↓).
                 <template v-if="kind === 'gauntlet'">
                   The first {{ seeds }} play every other engine; others do not meet.
@@ -509,6 +688,195 @@ const terse = 'text-dense text-dim';
               :seeds="seedCount"
             />
           </div>
+
+          <template v-if="kind === 'placement'">
+            <div :class="row">
+              <span :class="label"
+                >Ladder
+                <HelpTip>
+                  Sorted rated reference engines. Phase 1 bisects rungs until the candidate splits
+                  one, then Phase 2 settles against the nearest non-family rungs.
+                </HelpTip></span
+              >
+              <div class="min-w-0 rounded-md border border-line bg-panel2">
+                <div class="flex flex-wrap items-center gap-1.5 border-b border-row px-2 py-1.5">
+                  <span class="num text-dense text-dim"
+                    ><b class="font-semibold text-text">{{ sortedLadder.length }}</b> rungs</span
+                  >
+                  <span class="flex-1" />
+                  <button
+                    type="button"
+                    class="btn-sm"
+                    title="Select up to 12 evenly spaced rated engines from Ratings or metadata"
+                    @click="autoFillLadder"
+                  >
+                    Auto-fill
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-sm"
+                    :disabled="sortedLadder.length === 0"
+                    @click="
+                      ladder = [];
+                      ladderTouched = true;
+                    "
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div class="max-h-44 overflow-auto">
+                  <div
+                    v-for="r in sortedLadder"
+                    :key="r.id"
+                    class="num grid grid-cols-[minmax(0,1fr)_5rem_auto_1.5rem] items-center gap-1.5 border-b border-row px-2 py-1 text-dense last:border-b-0"
+                  >
+                    <span class="truncate" :title="r.id">{{ r.id }}</span>
+                    <input
+                      :value="r.elo"
+                      type="number"
+                      class="field-sm num no-spin w-full text-right"
+                      :aria-label="`Elo for ${r.id}`"
+                      @change="setRungElo(r.id, ($event.target as HTMLInputElement).value)"
+                    />
+                    <span class="text-label text-faint">{{ r.source }}</span>
+                    <button
+                      type="button"
+                      class="px-0.5 text-dense text-faint hover:text-text"
+                      title="Remove rung"
+                      @click="removeLadderRung(r.id)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div v-if="sortedLadder.length === 0" class="px-2 py-2.5 text-dense text-faint">
+                    No rated engines found yet. Add at least two rungs below with estimated Elos.
+                  </div>
+                </div>
+                <div
+                  class="flex flex-wrap items-center gap-1.5 border-t border-row bg-panel px-2 py-1.5"
+                >
+                  <EngineCombo
+                    v-model="addRungId"
+                    :engines="availableForLadder"
+                    placeholder="Pick rung engine…"
+                  />
+                  <input
+                    v-model.number="addRungElo"
+                    type="number"
+                    placeholder="Elo"
+                    aria-label="New rung Elo"
+                    class="field-sm num no-spin w-20 text-right"
+                  />
+                  <button
+                    type="button"
+                    class="btn-sm"
+                    :disabled="!addRungId || !finiteNum(addRungElo)"
+                    @click="addLadderRung"
+                  >
+                    Add rung
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div :class="row">
+              <span :class="label"
+                >Probe
+                <HelpTip>
+                  Pairs per Phase-1 rung. Scores ≥ 75% step up, ≤ 25% step down, and splits enter
+                  Phase 2 immediately.
+                </HelpTip></span
+              >
+              <span class="flex flex-wrap items-center gap-2">
+                <input
+                  v-model.number="probePairs"
+                  type="number"
+                  min="1"
+                  class="field num no-spin w-20 text-right"
+                />
+                <span :class="terse"
+                  >pairs/rung ({{ posInt(probePairs) ? probePairs * 2 : 0 }} games)</span
+                >
+              </span>
+            </div>
+            <div :class="row">
+              <span :class="label"
+                >Settle
+                <HelpTip>
+                  Phase-2 opponents nearest the Phase-1 estimate (half below, half above, skipping
+                  same-family engines), topped up to this many pairs without replaying Phase-1
+                  probes.
+                </HelpTip></span
+              >
+              <span class="flex flex-wrap items-center gap-2">
+                <input
+                  v-model.number="settleOpponents"
+                  type="number"
+                  min="1"
+                  class="field num no-spin w-20 text-right"
+                />
+                <span :class="terse">opponents ×</span>
+                <input
+                  v-model.number="settlePairs"
+                  type="number"
+                  min="1"
+                  class="field num no-spin w-20 text-right"
+                />
+                <span :class="terse">pairs each</span>
+              </span>
+            </div>
+          </template>
+
+          <template v-if="kind === 'multielim'">
+            <div :class="row">
+              <span :class="label"
+                >Losses
+                <HelpTip>
+                  Match losses that exit an engine into its band. Tied round matches score ½ win and
+                  ½ loss so rounds never stall on tiebreaks.
+                </HelpTip></span
+              >
+              <span class="flex items-center gap-2">
+                <input
+                  v-model.number="meLosses"
+                  type="number"
+                  min="1"
+                  class="field num no-spin w-20 text-right"
+                />
+                <span :class="terse">to exit</span>
+              </span>
+            </div>
+            <div :class="row">
+              <span :class="label">Per round</span>
+              <span class="flex items-center gap-2">
+                <input
+                  v-model.number="mePairs"
+                  type="number"
+                  min="1"
+                  class="field num no-spin w-20 text-right"
+                />
+                <span :class="terse"
+                  >pairs/match ({{ posInt(mePairs) ? mePairs * 2 : 0 }} games)</span
+                >
+              </span>
+            </div>
+            <div :class="row">
+              <span :class="label">Max rounds</span>
+              <span class="flex items-center gap-2">
+                <input
+                  v-model.number="meMaxRounds"
+                  type="number"
+                  min="1"
+                  class="field num no-spin w-20 text-right"
+                  @input="meMaxRoundsEdited = true"
+                />
+                <span :class="terse">{{
+                  field.length >= 2
+                    ? `auto: ${meAutoRounds} for ${field.length} engines`
+                    : 'auto from field size'
+                }}</span>
+              </span>
+            </div>
+          </template>
 
           <template v-if="kind === 'match'">
             <div :class="row">
@@ -718,7 +1086,13 @@ const terse = 'text-dense text-dim';
           <dd>{{ formatSummary }}</dd>
           <dt class="text-dim">Engines</dt>
           <dd class="num break-words">
-            {{ kind === 'match' ? `${tested} vs ${base}` : `${field.length} selected` }}
+            {{
+              kind === 'match'
+                ? `${tested} vs ${base}`
+                : kind === 'placement'
+                  ? `${field.length} vs ${sortedLadder.length} rungs`
+                  : `${field.length} selected`
+            }}
           </dd>
           <dt class="text-dim">Time</dt>
           <dd class="num">{{ control }}</dd>

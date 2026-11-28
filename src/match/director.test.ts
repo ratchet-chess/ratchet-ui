@@ -4,6 +4,11 @@ import {
   bracketOrder,
   directorOf,
   knockoutGamesLeft,
+  multiElimGamesLeft,
+  multiElimRound,
+  multiElimTable,
+  placementGamesLeft,
+  placementStatus,
   swissRound,
   TIEBREAK_PAIRS,
 } from './director.ts';
@@ -254,5 +259,168 @@ describe('a fixed schedule of one game per opening', () => {
     const swiss = directorOf({ kind: 'swiss', rounds: 2 }, 2, false);
     // one game of the round's pair is not the pair finished
     expect(swiss.next([first], gamesOf(first, '1-0', '1-0').slice(0, 1))).toBe('wait');
+  });
+});
+
+describe('placement', () => {
+  const rungElos = [1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300];
+  const baseFormat = (
+    overrides: Partial<Extract<Format, { kind: 'placement' }>> = {},
+  ): Extract<Format, { kind: 'placement' }> => ({
+    kind: 'placement',
+    candidates: 1,
+    rungElos,
+    hints: [null],
+    probePairs: 2,
+    settlePairs: 4,
+    settleOpponents: 4,
+    ...overrides,
+  });
+
+  it('bisects rungs until an in-band split, then settles on nearest 4 without replaying probe pairs', () => {
+    // candidate true strength ~2700: beats <=2400, draws 2700, loses >=3000
+    const format = baseFormat();
+    const { pairs, games } = playOut(format, 1 + rungElos.length, (p) => {
+      const oppElo = rungElos[p.b - 1] ?? 0;
+      if (oppElo < 2700) return ['1-0', '0-1']; // candidate wins both
+      if (oppElo > 2700) return ['0-1', '1-0']; // candidate loses both
+      return ['1/2-1/2', '1/2-1/2'];
+    });
+    const [status] = placementStatus(format, 1 + rungElos.length, pairs, games);
+    expect(status?.phase).toBe('done');
+    // Step 0 probes mid=3 (2100) -> 4/4 -> lo=4; step 1 probes mid=5 (2700) -> 2/4 -> stops Phase 1!
+    expect(status?.probes.map((pr) => pr.rungElo)).toEqual([2100, 2700]);
+    // Phase 2 picks 2 below (2400, 2700) and 2 above (3000, 3300), topping 2700 from 2 -> 4 pairs
+    expect(status?.settling.map((s) => s.rungElo)).toEqual([2400, 2700, 3000, 3300]);
+    expect(status?.settling.every((s) => s.done === 4)).toBe(true);
+    // Total pairs: 2 (2100 probe) + 4*4 (settling, reusing 2700's 2 probe pairs) = 18 pairs = 36 games
+    expect(pairs.length).toBe(18);
+    expect(games.length).toBe(36);
+    expect(status?.estimate).toBeCloseTo(2700, -1);
+    expect(placementGamesLeft(format, 1 + rungElos.length, pairs, games)).toBe(0);
+  });
+
+  it('uses a starting hint on step 0 to jump straight to the nearest rung', () => {
+    const format = baseFormat({ hints: [3050] });
+    const director = directorOf(format, 1 + rungElos.length);
+    // 3000 is rung index 6 -> entrant index 7
+    expect(director.next([], [])).toEqual({ a: 0, b: 7, round: 0 });
+  });
+
+  it('skips same-family ladder opponents and falls back when the entire ladder shares the family', () => {
+    const format = baseFormat({
+      rungElos: [2000, 2400, 2700, 3000],
+      settleOpponents: 2,
+      families: ['Stash', 'Alpha', 'Stash', 'Beta', 'Stash'],
+    });
+    const { pairs, games } = playOut(format, 5, () => ['1/2-1/2', '1/2-1/2']);
+    // Only entrants 1 (Alpha, 2000) and 3 (Beta, 2700) are eligible
+    const opponents = new Set(pairs.map((p) => p.b));
+    expect([...opponents].toSorted((a, b) => a - b)).toEqual([1, 3]);
+    expect(placementStatus(format, 5, pairs, games)[0]?.phase).toBe('done');
+
+    // Fallback when every ladder engine is Stash
+    const allSame = baseFormat({
+      rungElos: [2000, 2500],
+      settleOpponents: 2,
+      families: ['Stash', 'Stash', 'Stash'],
+    });
+    const res = playOut(allSame, 3, () => ['1/2-1/2', '1/2-1/2']);
+    expect(res.pairs.length).toBeGreaterThan(0);
+    expect(placementStatus(allSame, 3, res.pairs, res.games)[0]?.phase).toBe('done');
+  });
+
+  it('keeps Phase-2 settling opponents frozen even if Phase-2 results swing sharply', () => {
+    const format = baseFormat();
+    const director = directorOf(format, 1 + rungElos.length);
+    const pairs: PairRecord[] = [];
+    const games: GameRecord[] = [];
+    // Finish Phase 1 with split at 2700 -> settling = [2400, 2700, 3000, 3300]
+    let locked: number[] = [];
+    const seenSettling: number[][] = [];
+    for (let guard = 0; guard < 100; guard++) {
+      const next = director.next(pairs, games);
+      if (next === 'done') break;
+      if (next === 'wait') throw new Error('unexpected wait');
+      const p: PairRecord = { pair: pairs.length, ...next, opening: '' };
+      pairs.push(p);
+      const statusBefore = placementStatus(format, 1 + rungElos.length, pairs, games)[0];
+      if (statusBefore?.phase === 'settling') {
+        if (locked.length === 0) locked = statusBefore.settling.map((s) => s.rungElo);
+        // Deliberately lose every Phase-2 game!
+        games.push(...gamesOf(p, '0-1', '1-0'));
+        const after = placementStatus(format, 1 + rungElos.length, pairs, games)[0];
+        seenSettling.push(after?.settling.map((s) => s.rungElo) ?? []);
+      } else {
+        const oppElo = rungElos[p.b - 1] ?? 0;
+        const [r1, r2]: [Result, Result] = oppElo < 2700 ? ['1-0', '0-1'] : ['1/2-1/2', '1/2-1/2'];
+        games.push(...gamesOf(p, r1, r2));
+      }
+    }
+    expect(locked).toEqual([2400, 2700, 3000, 3300]);
+    expect(seenSettling.length).toBeGreaterThan(0);
+    expect(seenSettling.every((s) => s.join(',') === locked.join(','))).toBe(true);
+  });
+
+  it('probes multiple candidates concurrently while an earlier candidate waits on in-flight games', () => {
+    const format = baseFormat({ candidates: 2, hints: [null, null], probePairs: 2 });
+    const director = directorOf(format, 2 + rungElos.length);
+    const pairs: PairRecord[] = [];
+    // Issue candidate 0's 2 probe pairs (still unfinished)
+    for (let i = 0; i < 2; i++) {
+      const m = director.next(pairs, []);
+      expect(m).toEqual({ a: 0, b: 5, round: 0 });
+      if (m !== 'wait' && m !== 'done') pairs.push({ pair: pairs.length, ...m, opening: '' });
+    }
+    // Candidate 0 is waiting, so director immediately probes candidate 1!
+    expect(director.next(pairs, [])).toEqual({ a: 1, b: 5, round: 0 });
+  });
+});
+
+describe('multi-elim', () => {
+  it('scores tied matches as half a win and half a loss, eliminating after 2*k consecutive ties', () => {
+    const format: Format = { kind: 'multielim', pairs: 2, losses: 2, maxRounds: 6 };
+    const { pairs, games } = playOut(format, 4, () => ['1/2-1/2', '1/2-1/2']);
+    // Every round adds 0.5 loss -> 4 rounds reaches 2.0 losses for everyone and stops early!
+    const table = multiElimTable(4, 2, 2, 6, pairs, games);
+    expect(table.done).toBe(true);
+    expect(table.activeCount).toBe(0);
+    expect(
+      table.rows.every((r) => r.matchLosses === 2 && r.matchWins === 2 && r.matchDraws === 4),
+    ).toBe(true);
+    expect(pairs.length).toBe(4 * 2 * 2); // 4 rounds * 2 matches * 2 pairs
+    expect(multiElimGamesLeft(4, 2, 2, 6, pairs, games)).toBe(0);
+  });
+
+  it('drops eliminated engines out of later rounds and pairs survivors inside equal loss buckets', () => {
+    // Lower entrant index always wins -> entrant 0 stays 0L, bottom engines exit at round 2 (3L)
+    const format: Format = { kind: 'multielim', pairs: 1, losses: 3, maxRounds: 6 };
+    const { pairs, games } = playOut(format, 16, (p) =>
+      p.a < p.b ? ['1-0', '0-1'] : ['0-1', '1-0'],
+    );
+    const table = multiElimTable(16, 1, 3, 6, pairs, games);
+    expect(table.done).toBe(true);
+    // Engines eliminated in round 2 played only 3 matches (6 games), never appearing in rounds 3..5
+    const outEarly = table.rows.filter((r) => r.eliminatedRound === 2);
+    expect(outEarly.length).toBeGreaterThan(0);
+    for (const r of outEarly) {
+      expect(r.games).toBe(6);
+      expect(pairs.some((p) => p.round > 2 && (p.a === r.entrant || p.b === r.entrant))).toBe(
+        false,
+      );
+    }
+    // Strongest engine (0) finishes undefeated on top
+    expect(table.rows[0]?.entrant).toBe(0);
+    expect(table.rows[0]?.matchLosses).toBe(0);
+    // Far fewer pairs than a full 6-round Swiss of 16 (48 pairs)
+    expect(pairs.length).toBeLessThan(48);
+  });
+
+  it('awards an odd active field bye to the lowest-ranked active engine without a prior bye', () => {
+    const r0 = multiElimRound(5, 2, 3, [], []);
+    const byes = r0.filter((p) => p.b === BYE);
+    expect(byes).toEqual([{ a: 4, b: BYE, round: 0 }]);
+    // Two non-bye matches * 2 pairs each + 1 bye = 5 pairings
+    expect(r0.length).toBe(5);
   });
 });

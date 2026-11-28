@@ -3,6 +3,7 @@ import type { ServedEngine } from '../../engine/manifest.ts';
 import type { RatingList, Row } from '../../ratings/list.ts';
 import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
 import {
+  autoLadder,
   familiesOf,
   familyOf,
   filterEngines,
@@ -10,6 +11,7 @@ import {
   kindCountsOf,
   kindOf,
   ratingsByEngine,
+  referenceEloOf,
   sortEngines,
   sortFieldIds,
   type PickerFilter,
@@ -253,5 +255,44 @@ describe('formatPickerElo', () => {
       errorText: '',
       unrated: true,
     });
+  });
+});
+
+describe('autoLadder and referenceEloOf', () => {
+  const ratings = ratingsByEngine(LIST);
+  const withMeta: ServedEngine = {
+    ...STASH9,
+    meta: {
+      kind: 'adapted',
+      buildBasis: 'adapted-from-code',
+      date: '2020-02-27',
+      year: 2020,
+      originalAuthors: ['Author'],
+      sources: [],
+      blurb: 'blurb',
+      features: [],
+      ratings: [{ label: 'CCRL Blitz', elo: 1271, error: 24, protocol: '2m+1' }],
+    },
+  };
+
+  it('prefers anchored pool-0 local ratings and falls back to calibrated metadata', () => {
+    expect(referenceEloOf(SF10, ratings)).toEqual({ elo: 3509, source: 'local' });
+    expect(referenceEloOf(withMeta, ratings)).toEqual({ elo: 1271, source: 'meta' });
+    // Bounded (floor) and secondary-pool ratings are skipped in favor of un-bounded / meta
+    expect(referenceEloOf(SF11, ratings)).toBeNull();
+    expect(referenceEloOf(CHESS46, ratings)).toBeNull();
+  });
+
+  it('picks evenly spaced ascending rungs and excludes candidates', () => {
+    const rungs = autoLadder(
+      [SF10, withMeta, STASH15, RATCHET],
+      ratings,
+      new Set(['ratchetHCE-0.4.0']),
+      2,
+    );
+    expect(rungs).toEqual([
+      { id: 'stash-9.0.1', elo: 1271, source: 'meta' },
+      { id: 'stockfish-10', elo: 3509, source: 'local' },
+    ]);
   });
 });

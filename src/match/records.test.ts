@@ -38,6 +38,26 @@ describe('records', () => {
     expect(configOf(JSON.stringify(c))).toEqual(c);
     const k = { ...c, format: { kind: 'knockout', pairs: 2 } } as const;
     expect(configOf(JSON.stringify(k))).toEqual(k);
+    const pl: TournamentConfig = {
+      ...c,
+      entrants: ['new-1', 'r1', 'r2', 'r3', 'r4'],
+      format: {
+        kind: 'placement',
+        candidates: 1,
+        rungElos: [1500, 2000, 2500, 3000],
+        hints: [2200],
+        probePairs: 2,
+        settlePairs: 4,
+        settleOpponents: 4,
+        families: ['New', 'R1', 'R2', 'R3', 'R4'],
+      },
+    };
+    expect(configOf(JSON.stringify(pl))).toEqual(pl);
+    const me: TournamentConfig = {
+      ...c,
+      format: { kind: 'multielim', pairs: 2, losses: 3, maxRounds: 6 },
+    };
+    expect(configOf(JSON.stringify(me))).toEqual(me);
   });
 
   it('skips a line cut short, and keeps the rest', () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { bergerRounds, schedule, gamesPerPair, plannedGames } from './format.ts';
+import {
+  bergerRounds,
+  defaultMultiElimRounds,
+  gamesPerPair,
+  plannedGames,
+  schedule,
+} from './format.ts';
 
 /** each unordered match, as "x-y" with x < y */
 const key = (x: number, y: number) => (x < y ? `${x}-${y}` : `${y}-${x}`);
@@ -81,5 +87,21 @@ describe('one game per opening', () => {
     expect(gamesPerPair({ kind: 'swiss', rounds: 3 }, false)).toBe(2);
     expect(gamesPerPair({ kind: 'knockout', pairs: 1 }, false)).toBe(2);
     expect(gamesPerPair({ kind: 'match', pairs: 1, sprt: null }, false)).toBe(1);
+    const pl: Parameters<typeof plannedGames>[0] = {
+      kind: 'placement',
+      candidates: 2,
+      rungElos: [1200, 1600, 2000, 2400, 2800, 3200],
+      hints: [null, 2400],
+      probePairs: 2,
+      settlePairs: 4,
+      settleOpponents: 4,
+    };
+    expect(gamesPerPair(pl, false)).toBe(2);
+    expect(plannedGames(pl, 8, false)).toBe(2 * (4 * 4 + 2 * 2) * 2);
+    const me = { kind: 'multielim', pairs: 2, losses: 3, maxRounds: 6 } as const;
+    expect(gamesPerPair(me, false)).toBe(2);
+    expect(plannedGames(me, 16, false)).toBe(6 * 8 * 2 * 2);
+    expect(defaultMultiElimRounds(16, 3)).toBe(6);
+    expect(defaultMultiElimRounds(200, 3)).toBe(10);
   });
 });

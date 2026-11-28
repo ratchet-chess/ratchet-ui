@@ -5,7 +5,7 @@ import type { MatchStats, Standing } from './summary.ts';
 export type Tiebreak = 'buchholz' | 'sb';
 
 export function tiebreaks(format: Format): Tiebreak[] {
-  if (format.kind === 'swiss') return ['buchholz', 'sb'];
+  if (format.kind === 'swiss' || format.kind === 'multielim') return ['buchholz', 'sb'];
   if (format.kind === 'roundrobin' || format.kind === 'gauntlet') return ['sb'];
   return [];
 }

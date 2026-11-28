@@ -3,7 +3,7 @@
  * archive, the notices that want a look, what the queue waits for, each run's end by its pace, and
  * the threads the running ones ask for.
  */
-import { bracket } from '../../match/director.ts';
+import { bracket, multiElimTable, placementStatus } from '../../match/director.ts';
 import { analyzeDrift, driftLines, type DriftReport } from '../../match/drift.ts';
 import { gamesPerPair } from '../../match/format.ts';
 import { problemOf, type Problem } from '../../match/referee.ts';
@@ -134,6 +134,33 @@ export function standingText(i: Item): string {
       .toSorted((a, b) => a.entrant - b.entrant)
       .map((r) => `${label(i, r.entrant)} ${((100 * r.points) / r.games).toFixed(1)}%`)
       .join(' · ');
+  }
+  if (f.kind === 'placement') {
+    const cands = placementStatus(f, i.config.entrants.length, i.state.pairs, i.state.games);
+    if (cands.length === 1) {
+      const c = cands[0];
+      if (!c || c.estimate === null) return '';
+      const mark = c.bound === 'floor' ? '>' : c.bound === 'ceiling' ? '<' : '~';
+      return `${label(i, c.entrant)} ${mark}${count(Math.round(c.estimate))}`;
+    }
+    const done = cands.filter((c) => c.phase === 'done').length;
+    return `${done}/${cands.length} placed`;
+  }
+  if (f.kind === 'multielim') {
+    const me = multiElimTable(
+      i.config.entrants.length,
+      f.pairs,
+      f.losses,
+      f.maxRounds,
+      i.state.pairs,
+      i.state.games,
+    );
+    const top = me.rows[0];
+    if (me.done && top) {
+      return `top ${label(i, top.entrant)} · ${half(top.matchWins)}–${half(top.matchLosses)}`;
+    }
+    const out = me.rows.length - me.activeCount;
+    return `Round ${me.round + 1} · ${me.activeCount} active${out > 0 ? `, ${out} out` : ''}`;
   }
   const top = s.standings[0];
   if (!top) return '';
@@ -298,7 +325,12 @@ export function etaOf(i: Item, now: number): Eta | null {
   return {
     ms: left * perGame,
     perGame,
-    bound: f.kind === 'match' && f.sprt ? 'at most' : f.kind === 'knockout' ? 'at least' : 'about',
+    bound:
+      (f.kind === 'match' && f.sprt) || f.kind === 'placement' || f.kind === 'multielim'
+        ? 'at most'
+        : f.kind === 'knockout'
+          ? 'at least'
+          : 'about',
   };
 }
 

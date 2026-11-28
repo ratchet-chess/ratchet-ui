@@ -22,7 +22,32 @@ export type Format =
   /** `rounds` rounds of a pair each, between engines of about equal points, without a rematch where one can be avoided */
   | { kind: 'swiss'; rounds: number }
   /** a seeded bracket; each match plays `pairs` pairs, then one more pair at a time while tied */
-  | { kind: 'knockout'; pairs: number };
+  | { kind: 'knockout'; pairs: number }
+  /**
+   * adaptive rung placement: the first `candidates` engines bisect the remaining sorted rated
+   * ladder (`rungElos`, ascending) with `probePairs` per rung, then settle against
+   * `settleOpponents` nearest non-family rungs up to `settlePairs` total pairs each
+   */
+  | {
+      kind: 'placement';
+      candidates: number;
+      rungElos: number[];
+      hints: (number | null)[];
+      probePairs: number;
+      settlePairs: number;
+      settleOpponents: number;
+      families?: string[];
+    }
+  /**
+   * loss-bucket multi-elimination qualifier: active engines (`losses` below the cap) pair inside
+   * equal loss buckets for `pairs` pairs a round; tied round matches score half a win and half a
+   * loss; stops at `maxRounds` or fewer than two active engines
+   */
+  | { kind: 'multielim'; pairs: number; losses: number; maxRounds: number };
+
+/** default round cap for a multi-elim field of `entrants` with elimination cap `losses` */
+export const defaultMultiElimRounds = (entrants: number, losses: number): number =>
+  Math.max(losses, Math.ceil(Math.log2(Math.max(2, entrants))) + Math.max(1, losses) - 1);
 
 /** the formats whose whole schedule is known before any game */
 export type FixedFormat = Extract<Format, { kind: 'match' | 'roundrobin' | 'gauntlet' }>;
@@ -93,8 +118,8 @@ export function bergerRounds(n: number): [number, number][][] {
 }
 
 /**
- * The games a format plays for a field of `entrants`: all of them, the most for an SPRT, and the
- * fewest for a knockout, whose tied matches play more.
+ * The games a format plays for a field of `entrants`: all of them, the most for an SPRT, placement,
+ * or multi-elim, and the fewest for a knockout, whose tied matches play more.
  */
 export function plannedGames(format: Format, entrants: number, paired = true): number {
   const n = entrants;
@@ -103,6 +128,17 @@ export function plannedGames(format: Format, entrants: number, paired = true): n
   if (format.kind === 'roundrobin') return ((n * (n - 1)) / 2) * format.cycles * per;
   if (format.kind === 'swiss') return format.rounds * Math.floor(n / 2) * per;
   if (format.kind === 'knockout') return Math.max(0, n - 1) * format.pairs * per;
+  if (format.kind === 'placement') {
+    const ladder = Math.max(0, n - format.candidates);
+    if (format.candidates < 1 || ladder < 1) return 0;
+    const settle = Math.min(ladder, format.settleOpponents);
+    const maxProbes = Math.ceil(Math.log2(ladder + 1));
+    const extraProbes = Math.min(Math.max(0, ladder - settle), maxProbes);
+    const maxPairs =
+      settle * Math.max(format.probePairs, format.settlePairs) + extraProbes * format.probePairs;
+    return format.candidates * maxPairs * per;
+  }
+  if (format.kind === 'multielim') return format.maxRounds * Math.floor(n / 2) * format.pairs * per;
   const s = Math.min(format.seeds, n - 1);
   return s * (n - s) * format.cycles * per;
 }

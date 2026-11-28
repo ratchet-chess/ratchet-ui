@@ -1,5 +1,5 @@
 /** How Tourneys writes a tournament for a reader: shared by the list, the setup and a tournament's page. */
-import { knockoutGamesLeft } from '../../match/director.ts';
+import { knockoutGamesLeft, multiElimGamesLeft, placementGamesLeft } from '../../match/director.ts';
 import { gamesPerPair, plannedGames, type Format } from '../../match/format.ts';
 import type { Item } from '../../stores/tournaments.ts';
 import { count } from '../../ui/format.ts';
@@ -38,6 +38,12 @@ export function formatText(f: Format, paired = true): string {
   if (f.kind === 'roundrobin') return `round robin, ${plural(f.cycles, 'cycle')}`;
   if (f.kind === 'swiss') return `Swiss, ${plural(f.rounds, 'round')}`;
   if (f.kind === 'knockout') return `knockout, ${plural(f.pairs, 'pair')} a match, more while tied`;
+  if (f.kind === 'placement')
+    return `placement, ${plural(f.candidates, 'candidate')} vs ${plural(f.rungElos.length, 'rung')}`;
+  if (f.kind === 'multielim') {
+    const losses = f.losses === 1 ? '1 loss' : `${f.losses} losses`;
+    return `multi-elim, ${losses}, ${plural(f.pairs, 'pair')} a round, up to ${plural(f.maxRounds, 'round')}`;
+  }
   return `gauntlet, ${plural(f.seeds, 'seed')}, ${plural(f.cycles, 'cycle')}`;
 }
 
@@ -47,6 +53,9 @@ export function formatShort(f: Format): string {
   if (f.kind === 'roundrobin') return f.cycles > 1 ? `round robin ×${f.cycles}` : 'round robin';
   if (f.kind === 'swiss') return `Swiss, ${plural(f.rounds, 'round')}`;
   if (f.kind === 'knockout') return 'knockout';
+  if (f.kind === 'placement')
+    return f.candidates > 1 ? `placement, ${f.candidates} engines` : 'placement';
+  if (f.kind === 'multielim') return `multi-elim, ${f.losses}L`;
   return f.seeds > 1 ? `gauntlet, ${f.seeds} seeds` : 'gauntlet';
 }
 
@@ -55,19 +64,27 @@ export const roundName = (r: number, total: number): string =>
   r === total - 1 ? 'final' : r === total - 2 ? 'semifinals' : `round ${r + 1}`;
 
 /**
- * the games a tournament plays: all of them, the most for an SPRT; for a knockout, the games played
- * and the fewest still to come, which grows as tied matches play on
+ * the games a tournament plays: all of them, the most for an SPRT, placement, or multi-elim; for a
+ * knockout, the games played and the fewest still to come, which grows as tied matches play on
  */
 export function planned(i: Item): number {
   const f = i.config.format;
-  if (f.kind !== 'knockout') return plannedGames(f, i.config.entrants.length, i.config.paired);
   const { pairs, games } = i.state;
-  return games.length + knockoutGamesLeft(i.config.entrants.length, f.pairs, pairs, games);
+  if (f.kind === 'knockout')
+    return games.length + knockoutGamesLeft(i.config.entrants.length, f.pairs, pairs, games);
+  if (f.kind === 'placement')
+    return games.length + placementGamesLeft(f, i.config.entrants.length, pairs, games);
+  if (f.kind === 'multielim')
+    return (
+      games.length +
+      multiElimGamesLeft(i.config.entrants.length, f.pairs, f.losses, f.maxRounds, pairs, games)
+    );
+  return plannedGames(f, i.config.entrants.length, i.config.paired);
 }
 
 /**
  * games played over games planned; a knockout plays at least its planned games, and a finished
- * tournament shows the games it played, as an SPRT ends before its most
+ * tournament shows the games it played, as an SPRT, placement, or multi-elim may end sooner
  */
 export function progress(i: Item): string {
   const n = count(i.state.games.length);
@@ -86,10 +103,15 @@ export function progressShort(i: Item): string {
     : `${n}/${count(planned(i))}`;
 }
 
-/** the games a tournament plays, marked when it may play fewer (an SPRT) or more (a knockout) */
+/** the games a tournament plays, marked when it may play fewer or more */
 export function plannedText(i: Item): string {
   const f = i.config.format;
-  const bound = f.kind === 'match' && f.sprt ? '≤ ' : f.kind === 'knockout' ? '≥ ' : '';
+  const bound =
+    (f.kind === 'match' && f.sprt) || f.kind === 'placement' || f.kind === 'multielim'
+      ? '≤ '
+      : f.kind === 'knockout'
+        ? '≥ '
+        : '';
   return `${bound}${count(planned(i))}`;
 }
 

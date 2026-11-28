@@ -15,7 +15,7 @@ import PentaCounts from '../../components/PentaCounts.vue';
 import Segmented from '../../components/Segmented.vue';
 import StatCard from '../../components/StatCard.vue';
 import Tabs from '../../components/Tabs.vue';
-import { bracket } from '../../match/director.ts';
+import { bracket, multiElimTable, placementStatus } from '../../match/director.ts';
 import { analyzeDrift, driftLines } from '../../match/drift.ts';
 import { BYE, gameNumber, gamesPerPair, plannedGames } from '../../match/format.ts';
 import { matchText, score, standingsText, TIEBREAK_NAMES, tiebreaks } from '../../match/report.ts';
@@ -83,6 +83,29 @@ const bracketRounds = computed(() => {
   if (i.config.format.kind !== 'knockout') return [];
   return bracket(i.config.entrants.length, i.config.format.pairs, i.state.pairs, i.state.games);
 });
+/** per-candidate state for a placement tournament */
+const placementRows = computed(() => {
+  const i = props.item;
+  if (i.config.format.kind !== 'placement') return [];
+  return placementStatus(i.config.format, i.config.entrants.length, i.state.pairs, i.state.games);
+});
+/** loss-bucket standings for a multi-elim qualifier */
+const multiElim = computed(() => {
+  const i = props.item;
+  if (i.config.format.kind !== 'multielim') return null;
+  const f = i.config.format;
+  return multiElimTable(
+    i.config.entrants.length,
+    f.pairs,
+    f.losses,
+    f.maxRounds,
+    i.state.pairs,
+    i.state.games,
+  );
+});
+const standingByEntrant = computed(
+  () => new Map(props.item.state.summary.standings.map((r) => [r.entrant, r])),
+);
 /** a tournament this tab may play on or delete: not done, and not played by a tab */
 const idle = (i: Item) => !tournaments.running(i.config.id) && !i.elsewhere;
 
@@ -231,7 +254,13 @@ const scheduleRows = computed(() => {
 /** pairs a fixed schedule has yet to issue; null where the director pairs from results */
 const unissued = computed(() => {
   const f = props.item.config.format;
-  if (f.kind === 'swiss' || f.kind === 'knockout') return null;
+  if (
+    f.kind === 'swiss' ||
+    f.kind === 'knockout' ||
+    f.kind === 'placement' ||
+    f.kind === 'multielim'
+  )
+    return null;
   const total =
     plannedGames(f, props.item.config.entrants.length, props.item.config.paired) / per.value;
   return Math.max(0, total - props.item.state.pairs.length);
@@ -718,6 +747,158 @@ async function copy(): Promise<void> {
             </div>
           </Panel>
         </template>
+
+        <!-- ── placement results ─────────────────────────────────────────── -->
+        <Panel
+          v-else-if="item.config.format.kind === 'placement'"
+          title="Placement"
+          :note="`${placementRows.filter((c) => c.phase === 'done').length}/${placementRows.length} placed · ${item.config.format.rungElos.length} rungs`"
+        >
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-dense">
+              <thead>
+                <tr class="text-left text-small text-dim">
+                  <th class="th">candidate</th>
+                  <th class="th">phase</th>
+                  <th class="th text-right">Elo</th>
+                  <th class="th text-right">games</th>
+                  <th class="th text-right">score</th>
+                  <th class="th">probes</th>
+                  <th class="th">settling</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="c in placementRows"
+                  :key="c.entrant"
+                  class="border-b border-row last:border-0"
+                >
+                  <td class="max-w-44 truncate px-2 py-1" :title="label(item, c.entrant)">
+                    {{ label(item, c.entrant) }}
+                  </td>
+                  <td class="px-2 py-1 whitespace-nowrap">
+                    <span
+                      class="tag"
+                      :class="
+                        c.phase === 'done'
+                          ? 'tone-good'
+                          : c.phase === 'settling'
+                            ? 'tone-accent'
+                            : 'tone-dim'
+                      "
+                      >{{ sentence(c.phase) }}</span
+                    >
+                  </td>
+                  <td class="num px-2 py-1 text-right whitespace-nowrap">
+                    <template v-if="c.estimate !== null">
+                      {{ c.bound === 'floor' ? '>' : c.bound === 'ceiling' ? '<' : ''
+                      }}{{ count(Math.round(c.estimate)) }}
+                    </template>
+                    <template v-else>—</template>
+                  </td>
+                  <td class="num px-2 py-1 text-right whitespace-nowrap">{{ c.games }}</td>
+                  <td class="num px-2 py-1 text-right whitespace-nowrap">
+                    {{ c.games > 0 ? `${((100 * c.points) / c.games).toFixed(1)}%` : '—' }}
+                  </td>
+                  <td class="num px-2 py-1 text-small text-dim">
+                    <template v-if="c.probes.length > 0">
+                      {{
+                        c.probes
+                          .map((pr) => `${count(pr.rungElo)} (${halves(pr.points)}/${pr.done * 2})`)
+                          .join(' → ')
+                      }}
+                    </template>
+                    <template v-else>—</template>
+                  </td>
+                  <td class="num px-2 py-1 text-small text-dim">
+                    <template v-if="c.settling.length > 0">
+                      {{
+                        c.settling
+                          .map((s) => `${count(s.rungElo)} ${halves(s.points)}/${s.done * 2}`)
+                          .join(' · ')
+                      }}
+                    </template>
+                    <template v-else>—</template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <!-- ── multi-elim qualifier standings ────────────────────────────── -->
+        <Panel
+          v-else-if="item.config.format.kind === 'multielim' && multiElim"
+          title="Multi-elim"
+          :note="
+            multiElim.done
+              ? `${multiElim.activeCount} survived · ${multiElim.rows.length - multiElim.activeCount} out`
+              : `Round ${multiElim.round + 1} · ${multiElim.activeCount} active · ${multiElim.rows.length - multiElim.activeCount} out`
+          "
+        >
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-dense">
+              <thead>
+                <tr class="text-left text-small text-dim">
+                  <th class="th">#</th>
+                  <th class="th">engine</th>
+                  <th class="th">status</th>
+                  <th class="th text-right">match W–L</th>
+                  <th class="th text-right">games</th>
+                  <th class="th text-right">points</th>
+                  <th class="th text-right">score</th>
+                  <th class="th text-right">Elo vs field</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(r, n) in multiElim.rows"
+                  :key="r.entrant"
+                  class="border-b border-row last:border-0"
+                >
+                  <td class="num px-2 py-1 text-faint">{{ n + 1 }}</td>
+                  <td class="max-w-52 truncate px-2 py-1" :title="label(item, r.entrant)">
+                    {{ label(item, r.entrant) }}
+                  </td>
+                  <td class="px-2 py-1 whitespace-nowrap">
+                    <span
+                      class="tag"
+                      :class="
+                        r.status === 'survived'
+                          ? 'tone-good'
+                          : r.status === 'active'
+                            ? 'tone-accent'
+                            : 'tone-dim'
+                      "
+                    >
+                      {{
+                        r.status === 'eliminated'
+                          ? `Out R${(r.eliminatedRound ?? 0) + 1}`
+                          : sentence(r.status)
+                      }}
+                    </span>
+                  </td>
+                  <td class="num px-2 py-1 text-right whitespace-nowrap">
+                    {{ halves(r.matchWins) }}–{{ halves(r.matchLosses) }}
+                    <span v-if="r.byes > 0" class="text-label text-faint">({{ r.byes }}b)</span>
+                  </td>
+                  <td class="num px-2 py-1 text-right">{{ r.games }}</td>
+                  <td class="num px-2 py-1 text-right">{{ halves(r.gamePoints) }}</td>
+                  <td class="num px-2 py-1 text-right">
+                    {{ r.games > 0 ? `${((100 * r.gamePoints) / r.games).toFixed(1)}%` : '—' }}
+                  </td>
+                  <td class="num px-2 py-1 text-right">
+                    {{
+                      standingByEntrant.get(r.entrant)?.elo != null
+                        ? signed(standingByEntrant.get(r.entrant)!.elo!, 0)
+                        : '—'
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </Panel>
 
         <!-- ── standings ──────────────────────────────────────────────────── -->
         <Panel v-else title="Standings">

@@ -44,6 +44,46 @@ function formatOf(x: unknown): Format {
   if (kind === 'gauntlet') return { kind, seeds: int(r, 'seeds'), cycles: int(r, 'cycles') };
   if (kind === 'swiss') return { kind, rounds: int(r, 'rounds') };
   if (kind === 'knockout') return { kind, pairs: int(r, 'pairs') };
+  if (kind === 'placement') {
+    const rawRungs = r.rungElos;
+    if (
+      !Array.isArray(rawRungs) ||
+      !rawRungs.every((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    )
+      throw new Error('rungElos is not a list of numbers');
+    const rawHints = r.hints;
+    if (
+      !Array.isArray(rawHints) ||
+      !rawHints.every(
+        (v): v is number | null => v === null || (typeof v === 'number' && Number.isFinite(v)),
+      )
+    )
+      throw new Error('hints is not a list of numbers or nulls');
+    const rawFamilies = r.families;
+    if (
+      rawFamilies !== undefined &&
+      (!Array.isArray(rawFamilies) || !rawFamilies.every((v): v is string => typeof v === 'string'))
+    )
+      throw new Error('families is not a list of strings');
+    return {
+      kind,
+      candidates: int(r, 'candidates'),
+      rungElos: rawRungs,
+      hints: rawHints,
+      probePairs: int(r, 'probePairs'),
+      settlePairs: int(r, 'settlePairs'),
+      settleOpponents: int(r, 'settleOpponents'),
+      ...(rawFamilies ? { families: rawFamilies } : {}),
+    };
+  }
+  if (kind === 'multielim') {
+    return {
+      kind,
+      pairs: int(r, 'pairs'),
+      losses: int(r, 'losses'),
+      maxRounds: int(r, 'maxRounds'),
+    };
+  }
   throw new Error(`the format ${kind} is not known`);
 }
 
