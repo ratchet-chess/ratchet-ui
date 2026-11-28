@@ -415,4 +415,73 @@ describe('syncing', () => {
       'write user-engines/list.json',
     ]);
   });
+
+  it('includes leagues in layout, re-ids only metadata on keep-both, and removes deleted league folders whole', async () => {
+    expect(inLayout('leagues/l1/config.json', false)).toBe(true);
+    expect(inLayout('leagues/l1/seasons.json', false)).toBe(true);
+    expect(inLayout('leagues/l1/extra.txt', false)).toBe(false);
+
+    const makeLeague = (id: string, name: string, targetSize: number) => ({
+      [`leagues/${id}/config.json`]: JSON.stringify({
+        id,
+        name,
+        created: '2026-11-28T00:00:00Z',
+        targetSize,
+        cycles: 1,
+        seam: { kind: 'playoff', count: 2, pairs: 4 },
+        transition: 'promo-rel',
+        movers: 2,
+        latestPerFamily: false,
+        control: '10+0.1',
+        bookRules: [{ minElo: null, book: '' }],
+        adjudication: null,
+        concurrency: 4,
+        paired: true,
+      }),
+      [`leagues/${id}/seasons.json`]: JSON.stringify([
+        {
+          number: 1,
+          created: '2026-11-28T00:00:00Z',
+          divisions: [
+            {
+              index: 0,
+              name: 'Division 1',
+              tournamentId: 't-div1',
+              entrants: ['a', 'b'],
+              tags: {},
+              book: '',
+              eloMin: 2000,
+              eloMax: 2100,
+            },
+          ],
+          playoffs: [],
+          placements: [],
+        },
+      ]),
+    });
+
+    const here = await contentsOf(files(makeLeague('amateur', 'Amateur Series', 16)));
+    const there = await contentsOf(files(makeLeague('amateur', 'Amateur Series', 12)));
+    expect(here.items.get('league:amateur')?.facts).toBe('1 season · 1 division');
+
+    const rows = await rowsOf(here, there);
+    expect(rows[0]?.relation).toBe('diverged');
+    const choices = new Map<string, Choice>([['league:amateur', 'both']]);
+    const result = await mergeOf(rows, choices, here, there, () => 'amateur-copy');
+    const written = result.ops
+      .filter((o): o is { write: string; data: Blob } => 'write' in o)
+      .map((o) => o.write)
+      .toSorted();
+    expect(written).toEqual([
+      'leagues/amateur-copy/config.json',
+      'leagues/amateur-copy/seasons.json',
+    ]);
+
+    const synced = await syncOf(
+      new Map(),
+      files(makeLeague('amateur', 'Amateur Series', 16)),
+      false,
+    );
+    expect(synced).toEqual([{ remove: 'leagues/amateur' }]);
+  });
 });

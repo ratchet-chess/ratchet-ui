@@ -17,6 +17,7 @@ const empty = computed(() =>
 );
 
 const KIND: Record<Row['kind'], string> = {
+  league: 'League',
   tournament: 'Tournament',
   collection: 'Games',
   book: 'Book',
@@ -64,6 +65,7 @@ const freshText = computed(() => {
   const n = new Map<Row['kind'], number>();
   for (const r of fresh.value) n.set(r.kind, (n.get(r.kind) ?? 0) + 1);
   const noun = {
+    league: 'league',
     tournament: 'tournament',
     collection: 'collection',
     book: 'book',

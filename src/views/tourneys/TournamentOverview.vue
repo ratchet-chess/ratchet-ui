@@ -15,6 +15,13 @@ import ProgressBar from '../../components/ProgressBar.vue';
 import Tabs from '../../components/Tabs.vue';
 import FinishedRow from './FinishedRow.vue';
 import { useServed } from './served.ts';
+import { planPlayoffs } from '../../match/league.ts';
+import {
+  seasonProgress,
+  standingsNamesOf,
+  useLeagues,
+  type LeagueItem,
+} from '../../stores/leagues.ts';
 import { lacking } from '../../stores/queue.ts';
 import { useTournaments, type Item } from '../../stores/tournaments.ts';
 import {
@@ -44,6 +51,7 @@ import {
 } from './show.ts';
 
 const tournaments = useTournaments();
+const leagues = useLeagues();
 const route = useRoute();
 const router = useRouter();
 
@@ -56,18 +64,23 @@ onBeforeUnmount(() => clearInterval(ticker));
 const clock = () => Math.max(now.value, Date.now());
 
 const query = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] : '');
-const TABS: { key: Group | ''; name: string }[] = [
+type OverviewTab = Group | 'leagues' | '';
+const TABS: { key: OverviewTab; name: string }[] = [
   { key: '', name: 'All' },
+  { key: 'leagues', name: 'Leagues' },
   { key: 'running', name: 'Running' },
   { key: 'queued', name: 'Queued' },
   { key: 'stopped', name: 'Stopped' },
   { key: 'finished', name: 'Finished' },
 ];
-const tab = computed({
+const tab = computed<OverviewTab>({
   get: () => TABS.find((t) => t.key === query('show'))?.key ?? '',
   set: (key) => go({ show: key }),
 });
 const shows = (g: Group) => tab.value === '' || tab.value === g;
+const showLeagues = computed(
+  () => tab.value === 'leagues' || (tab.value === '' && leagues.items.length > 0),
+);
 function go(q: Record<string, string>): void {
   const next = Object.fromEntries(Object.entries(q).filter(([, v]) => v !== ''));
   void router.replace({ query: next });
@@ -88,9 +101,42 @@ const byGroup = computed(() => {
 const tabs = computed(() =>
   TABS.map((t) => ({
     ...t,
-    count: t.key === '' ? items.value.length : byGroup.value[t.key].length,
+    count:
+      t.key === ''
+        ? items.value.length
+        : t.key === 'leagues'
+          ? leagues.items.length
+          : byGroup.value[t.key].length,
   })),
 );
+
+const tournamentById = computed(() => new Map(items.value.map((i) => [i.config.id, i])));
+const leagueSummaries = computed(() =>
+  leagues.items.map((l) => {
+    const latest = l.seasons.at(-1);
+    const prog = seasonProgress(l.config, latest, tournamentById.value);
+    const uniqueEngines = new Set(latest?.divisions.flatMap((d) => d.entrants) ?? []).size;
+    return { league: l, season: latest, progress: prog, engines: uniqueEngines };
+  }),
+);
+const queuingPlayoffs = ref('');
+async function quickQueuePlayoffs(l: LeagueItem): Promise<void> {
+  const latest = l.seasons.at(-1);
+  if (!latest || queuingPlayoffs.value) return;
+  const standingsByDiv = new Map<number, readonly string[]>();
+  for (const d of latest.divisions) {
+    const t = d.tournamentId ? tournamentById.value.get(d.tournamentId) : undefined;
+    if (t && t.state.summary.standings.length > 0) standingsByDiv.set(d.index, standingsNamesOf(t));
+  }
+  const plans = planPlayoffs(latest, standingsByDiv, l.config);
+  if (plans.length === 0) return;
+  queuingPlayoffs.value = l.config.id;
+  try {
+    await leagues.queuePlayoffs(l.config.id, latest.number, plans);
+  } finally {
+    queuingPlayoffs.value = '';
+  }
+}
 
 const served = useServed();
 /** the notices of the tab's group; the browser's own on All */
@@ -202,12 +248,103 @@ const icon = 'btn-sm w-[21px] px-0';
   >
     <Tabs v-model="tab" :tabs="tabs" />
 
-    <Panel v-if="items.length === 0">
-      <div class="px-3 py-3 text-dim">No tournaments yet. Click New… to start one.</div>
+    <Panel v-if="items.length === 0 && leagues.items.length === 0">
+      <div class="px-3 py-3 text-dim">
+        No tournaments or leagues yet. Click New… or New league… to start one.
+      </div>
     </Panel>
 
     <Panel v-if="notices.length > 0" title="Notices" :note="String(notices.length)">
       <NoticeList :notices="notices" />
+    </Panel>
+
+    <!-- ── leagues (Variant A: collapsed cards on All + Leagues tab) ────── -->
+    <Panel
+      v-if="showLeagues"
+      title="Leagues"
+      :note="
+        leagueSummaries.length > 0 ? `${count(leagueSummaries.length)} · click to open` : undefined
+      "
+    >
+      <div
+        v-for="{ league, season, progress: prog, engines: engCount } in leagueSummaries"
+        :key="league.config.id"
+        class="row px-3 py-2"
+        @click="router.push(`/tournaments/leagues/${league.config.id}`)"
+      >
+        <div class="flex flex-wrap items-baseline gap-2">
+          <span class="min-w-0 truncate font-medium">{{ league.config.name }}</span>
+          <span
+            class="tag"
+            :class="
+              prog.playoffsReady
+                ? 'tone-accent'
+                : prog.finished
+                  ? 'tone-good'
+                  : prog.running
+                    ? 'tone-accent'
+                    : 'tone-dim'
+            "
+          >
+            Season {{ season?.number ?? 1 }} ·
+            {{
+              prog.draft
+                ? 'Draft'
+                : prog.playoffsReady
+                  ? 'Playoffs ready'
+                  : prog.finished
+                    ? 'Done'
+                    : prog.running
+                      ? 'Running'
+                      : 'Queued'
+            }}
+          </span>
+          <span class="flex-1" />
+          <button
+            v-if="prog.playoffsReady"
+            type="button"
+            class="btn-primary py-0.5 text-small"
+            :disabled="queuingPlayoffs === league.config.id"
+            @click.stop="quickQueuePlayoffs(league)"
+          >
+            {{ queuingPlayoffs === league.config.id ? 'Queueing…' : 'Queue playoffs' }}
+          </button>
+          <span v-else class="num text-small text-dim">
+            {{ count(prog.divisionsDone) }}/{{ count(prog.divisionsTotal) }} divisions
+          </span>
+        </div>
+        <ProgressBar
+          v-if="!prog.draft && prog.gamesPlanned > 0"
+          class="mt-1.5"
+          :parts="[
+            {
+              share: Math.min(100, (100 * prog.gamesPlayed) / Math.max(1, prog.gamesPlanned)),
+              tone: prog.finished ? 'good' : 'accent',
+            },
+          ]"
+        />
+        <div :class="rowLine">
+          <span class="min-w-0 truncate">
+            {{ count(prog.divisionsTotal) }}
+            {{ prog.divisionsTotal === 1 ? 'division' : 'divisions' }} ·
+            {{ count(engCount) }} engines · {{ league.config.control }} ·
+            {{
+              league.config.seam.kind === 'playoff'
+                ? 'Boundary playoffs'
+                : league.config.seam.kind === 'overlap'
+                  ? `Overlap (${league.config.seam.count})`
+                  : 'No seam'
+            }}
+          </span>
+          <span class="flex-1" />
+          <span v-if="!prog.draft" class="shrink-0">
+            {{ count(prog.gamesPlayed) }}/{{ count(prog.gamesPlanned) }} games
+          </span>
+        </div>
+      </div>
+      <div v-if="leagueSummaries.length === 0" class="px-3 py-2 text-dim">
+        No leagues yet. Click New league… to slice a field into divisions.
+      </div>
     </Panel>
 
     <!-- ── running ─────────────────────────────────────────────────────── -->

@@ -1,0 +1,319 @@
+import { describe, expect, it } from 'vitest';
+import {
+  bookForBand,
+  divisionTournamentConfig,
+  filterLatestPerFamily,
+  leagueConfigOf,
+  milderBook,
+  planNextSeason,
+  planPlayoffs,
+  playoffTournamentConfig,
+  seasonsOf,
+  sliceDivisions,
+  type BookRule,
+  type LeagueConfig,
+  type LeagueEntry,
+  type SeasonRecord,
+} from './league.ts';
+
+const RULES: BookRule[] = [
+  { minElo: 3000, book: 'avt-fringe-2026.epd' },
+  { minElo: 2400, book: 'avt_iccf_8m.epd' },
+  { minElo: null, book: '8moves_v3.pgn' },
+];
+
+const entry = (id: string, elo: number | null, family?: string, version?: string): LeagueEntry => ({
+  id,
+  family: family ?? id.replace(/-\d.*$/, ''),
+  elo,
+  version: version ?? id,
+});
+
+const baseConfig = (overrides: Partial<LeagueConfig> = {}): LeagueConfig => ({
+  id: 'amateur-series',
+  name: 'Amateur Series',
+  created: '2026-11-28T00:00:00Z',
+  targetSize: 4,
+  cycles: 1,
+  seam: { kind: 'playoff', count: 1, pairs: 2 },
+  transition: 'promo-rel',
+  movers: 1,
+  latestPerFamily: false,
+  control: '10+0.1',
+  bookRules: RULES,
+  adjudication: null,
+  concurrency: 4,
+  paired: true,
+  ...overrides,
+});
+
+describe('filterLatestPerFamily', () => {
+  it('keeps only the latest natural version per family', () => {
+    const out = filterLatestPerFamily([
+      entry('stash-9.0.1', 2500, 'Stash', '9.0.1'),
+      entry('stash-37.0', 3100, 'Stash', '37.0'),
+      entry('stash-10.2', 2600, 'Stash', '10.2'),
+      entry('ratchet-0.3.12', 2100, 'Ratchet', '0.3.12'),
+      entry('ratchet-0.3.14', 2200, 'Ratchet', '0.3.14'),
+    ]);
+    expect(out.map((e) => e.id).toSorted()).toEqual(['ratchet-0.3.14', 'stash-37.0']);
+  });
+});
+
+describe('book rules and milderBook', () => {
+  it('assigns opening books by top Elo band and picks the milder adjacent book for playoffs', () => {
+    expect(bookForBand(3400, RULES)).toBe('avt-fringe-2026.epd');
+    expect(bookForBand(2800, RULES)).toBe('avt_iccf_8m.epd');
+    expect(bookForBand(2100, RULES)).toBe('8moves_v3.pgn');
+    expect(bookForBand(null, RULES)).toBe('8moves_v3.pgn');
+    expect(milderBook('avt-fringe-2026.epd', 'avt_iccf_8m.epd', RULES)).toBe('avt_iccf_8m.epd');
+    expect(milderBook('avt_iccf_8m.epd', '8moves_v3.pgn', RULES)).toBe('8moves_v3.pgn');
+    expect(milderBook('avt-fringe-2026.epd', '', RULES)).toBe('');
+  });
+});
+
+describe('sliceDivisions', () => {
+  it('slices by target headcount, sorts by Elo descending, assigns books, and flags warnings', () => {
+    const entries: LeagueEntry[] = [
+      entry('sf-19', 3600, 'Stockfish'),
+      entry('virid-20', 3500, 'Viridithas'),
+      entry('berserk-14', 3400, 'Berserk'),
+      entry('caissa-2', 3300, 'Caissa'),
+      entry('stash-37', 2900, 'Stash'),
+      entry('stash-35', 2800, 'Stash'),
+      entry('ratchet-14', 2200, 'Ratchet'),
+      entry('unrated-x', null, 'Unrated'),
+    ];
+    const divs = sliceDivisions(entries, baseConfig({ targetSize: 4 }));
+    expect(divs).toHaveLength(2);
+    expect(divs[0]?.entrants).toEqual(['sf-19', 'virid-20', 'berserk-14', 'caissa-2']);
+    expect(divs[0]?.book).toBe('avt-fringe-2026.epd');
+    expect(divs[0]?.warnings).toEqual([]);
+    expect(divs[1]?.entrants).toEqual(['stash-37', 'stash-35', 'ratchet-14', 'unrated-x']);
+    expect(divs[1]?.book).toBe('avt_iccf_8m.epd');
+    expect(divs[1]?.warnings).toEqual([
+      { kind: 'wide-span', span: 700 },
+      { kind: 'same-family', family: 'Stash', engines: ['stash-37', 'stash-35'] },
+    ]);
+  });
+
+  it('duplicates bottom seam engines into the next division in overlap mode', () => {
+    const entries = Array.from({ length: 8 }, (_, i) => entry(`e${i}`, 3200 - i * 100));
+    const divs = sliceDivisions(
+      entries,
+      baseConfig({ targetSize: 4, seam: { kind: 'overlap', count: 2, pairs: 2 } }),
+    );
+    expect(divs[0]?.entrants).toEqual(['e0', 'e1', 'e2', 'e3']);
+    expect(divs[1]?.entrants).toEqual(['e2', 'e3', 'e4', 'e5', 'e6', 'e7']);
+  });
+});
+
+describe('planPlayoffs', () => {
+  it('pairs bottom m of upper division vs top m of lower division with the milder book', () => {
+    const season: SeasonRecord = {
+      number: 1,
+      created: '2026-11-28T00:00:00Z',
+      divisions: [
+        {
+          index: 0,
+          name: 'Division 1',
+          tournamentId: 't1',
+          entrants: ['a1', 'a2', 'a3', 'a4'],
+          tags: {},
+          book: 'avt-fringe-2026.epd',
+          eloMin: 3100,
+          eloMax: 3500,
+        },
+        {
+          index: 1,
+          name: 'Division 2',
+          tournamentId: 't2',
+          entrants: ['b1', 'b2', 'b3', 'b4'],
+          tags: {},
+          book: 'avt_iccf_8m.epd',
+          eloMin: 2500,
+          eloMax: 2900,
+        },
+      ],
+      playoffs: [],
+      placements: [],
+    };
+    const standings = new Map<number, readonly string[]>([
+      [0, ['a2', 'a1', 'a4', 'a3']],
+      [1, ['b3', 'b1', 'b2', 'b4']],
+    ]);
+    const plans = planPlayoffs(
+      season,
+      standings,
+      baseConfig({ seam: { kind: 'playoff', count: 2, pairs: 4 } }),
+    );
+    expect(plans).toEqual([
+      {
+        upperDivision: 0,
+        lowerDivision: 1,
+        upperEntrants: ['a4', 'a3'],
+        lowerEntrants: ['b3', 'b1'],
+        book: 'avt_iccf_8m.epd',
+      },
+    ]);
+  });
+});
+
+describe('planNextSeason', () => {
+  const prevSeason: SeasonRecord = {
+    number: 1,
+    created: '2026-11-28T00:00:00Z',
+    divisions: [
+      {
+        index: 0,
+        name: 'Division 1',
+        tournamentId: 't1',
+        entrants: ['a1', 'a2', 'a3', 'a4'],
+        tags: {},
+        book: 'avt-fringe-2026.epd',
+        eloMin: 3100,
+        eloMax: 3500,
+      },
+      {
+        index: 1,
+        name: 'Division 2',
+        tournamentId: 't2',
+        entrants: ['b1', 'b2', 'b3', 'b4'],
+        tags: {},
+        book: 'avt_iccf_8m.epd',
+        eloMin: 2500,
+        eloMax: 2900,
+      },
+    ],
+    playoffs: [
+      {
+        upperDivision: 0,
+        lowerDivision: 1,
+        tournamentId: 'po1',
+        upperEntrants: ['a4'],
+        lowerEntrants: ['b1'],
+        book: 'avt_iccf_8m.epd',
+      },
+    ],
+    placements: [],
+  };
+  const allById = new Map<string, LeagueEntry>([
+    ['a1', entry('a1', 3500)],
+    ['a2', entry('a2', 3400)],
+    ['a3', entry('a3', 3250)],
+    ['a4', entry('a4', 3100)],
+    ['b1', entry('b1', 2950)],
+    ['b2', entry('b2', 2800)],
+    ['b3', entry('b3', 2650)],
+    ['b4', entry('b4', 2500)],
+  ]);
+
+  it('promotes and relegates by playoff results and cascades newcomers downward', () => {
+    const next = planNextSeason({
+      prevSeason,
+      standingsByDivision: new Map([
+        [0, ['a1', 'a2', 'a3', 'a4']],
+        [1, ['b1', 'b2', 'b3', 'b4']],
+      ]),
+      // b1 beats a4 in the playoff!
+      playoffStandings: new Map([[0, ['b1', 'a4']]]),
+      ratingsById: new Map(),
+      newcomers: [entry('rookie-top', 3450, 'Rookie')],
+      retired: new Set(),
+      allById,
+      config: baseConfig({ targetSize: 4, transition: 'promo-rel' }),
+    });
+    // Rookie enters Div 1 -> Div 1 has 5 engines, so lowest (b1 just promoted at end) cascades or stays?
+    // Verify Div 1 stays at targetSize=4, rookie-top is 'new', a4 is 'relegated' into Div 2
+    expect(next[0]?.entrants).toHaveLength(4);
+    expect(next[0]?.entrants).toContain('rookie-top');
+    expect(next[0]?.tags['rookie-top']).toBe('new');
+    expect(next[1]?.entrants).toContain('a4');
+    expect(next[1]?.tags.a4).toBe('relegated');
+  });
+
+  it('re-slices all active engines by updated Elo in reslice mode', () => {
+    const next = planNextSeason({
+      prevSeason,
+      standingsByDivision: new Map(),
+      playoffStandings: new Map(),
+      ratingsById: new Map([
+        ['b4', 3600], // huge leap!
+        ['a4', 2400],
+      ]),
+      newcomers: [entry('new-mid', 3000)],
+      retired: new Set(['b3']),
+      allById,
+      config: baseConfig({ targetSize: 4, transition: 'reslice' }),
+    });
+    expect(next[0]?.entrants[0]).toBe('b4');
+    expect(next[1]?.entrants).toContain('a4');
+    expect(next.flatMap((d) => d.entrants)).not.toContain('b3');
+    expect(next.flatMap((d) => d.entrants)).toContain('new-mid');
+  });
+});
+
+describe('record parsing and tournament config builders', () => {
+  it('round-trips LeagueConfig and SeasonRecord JSON and builds linked tournament configs', () => {
+    const cfg = baseConfig();
+    expect(leagueConfigOf(JSON.stringify(cfg))).toEqual(cfg);
+    const seasons: SeasonRecord[] = [
+      {
+        number: 1,
+        created: '2026-11-28T00:00:00Z',
+        divisions: [
+          {
+            index: 0,
+            name: 'Division 1',
+            tournamentId: 't-div1',
+            entrants: ['a', 'b'],
+            tags: { a: 'new' },
+            book: '8moves_v3.pgn',
+            eloMin: 2000,
+            eloMax: 2200,
+          },
+        ],
+        playoffs: [],
+        placements: [],
+      },
+    ];
+    expect(seasonsOf(JSON.stringify(seasons))).toEqual(seasons);
+
+    const divCfg = divisionTournamentConfig(
+      cfg,
+      1,
+      {
+        index: 0,
+        name: 'Division 1',
+        entrants: ['a', 'b'],
+        tags: {},
+        book: '8moves_v3.pgn',
+        eloMin: 2000,
+        eloMax: 2200,
+        warnings: [],
+      },
+      'div-id',
+      '2026-11-28T00:00:00Z',
+      123,
+    );
+    expect(divCfg.league).toEqual({ id: cfg.id, season: 1, role: 'division', division: 0 });
+    expect(divCfg.format).toEqual({ kind: 'roundrobin', cycles: 1 });
+
+    const poCfg = playoffTournamentConfig(
+      cfg,
+      1,
+      {
+        upperDivision: 0,
+        lowerDivision: 1,
+        upperEntrants: ['a'],
+        lowerEntrants: ['b'],
+        book: '8moves_v3.pgn',
+      },
+      'po-id',
+      '2026-11-28T00:00:00Z',
+      456,
+    );
+    expect(poCfg.league).toEqual({ id: cfg.id, season: 1, role: 'playoff', division: 0 });
+    expect(poCfg.format).toEqual({ kind: 'gauntlet', seeds: 1, cycles: 2 });
+  });
+});

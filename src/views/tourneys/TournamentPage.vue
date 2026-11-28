@@ -408,6 +408,13 @@ async function copy(): Promise<void> {
       </button>
       <h2 class="text-title font-semibold">{{ item.config.name }}</h2>
       <span class="tag" :class="statusClass(statusText(item))">{{ statusText(item) }}</span>
+      <RouterLink
+        v-if="item.config.league"
+        :to="`/tournaments/leagues/${item.config.league.id}`"
+        class="tag tone-accent hover:underline"
+      >
+        League · S{{ item.config.league.season }}
+      </RouterLink>
       <span class="flex-1" />
       <span v-if="notice" class="text-dense text-dim">{{ notice }}</span>
       <button

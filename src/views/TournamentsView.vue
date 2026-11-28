@@ -5,8 +5,11 @@ import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
 import ProgressBar from '../components/ProgressBar.vue';
 import { useBooks } from '../stores/books.ts';
+import { useLeagues } from '../stores/leagues.ts';
 import { useTournaments, type Item } from '../stores/tournaments.ts';
 import { archived, groupOf, type Group } from './tourneys/overview.ts';
+import LeaguePage from './tourneys/LeaguePage.vue';
+import LeagueSetup from './tourneys/LeagueSetup.vue';
 import TournamentOverview from './tourneys/TournamentOverview.vue';
 import TournamentPage from './tourneys/TournamentPage.vue';
 import TournamentSetup from './tourneys/TournamentSetup.vue';
@@ -20,12 +23,20 @@ import {
 } from './tourneys/show.ts';
 
 const tournaments = useTournaments();
+const leagues = useLeagues();
 const books = useBooks();
 const route = useRoute();
 const router = useRouter();
 
-onMounted(() => Promise.all([tournaments.load(), books.load()]));
+onMounted(() => Promise.all([tournaments.load(), leagues.load(), books.load()]));
 
+const leagueMode = computed(() =>
+  route.meta['league'] === 'new' ? 'new' : route.meta['league'] === 'detail' ? 'detail' : '',
+);
+const leagueId = computed(() =>
+  typeof route.params['leagueId'] === 'string' ? route.params['leagueId'] : '',
+);
+const activeLeague = computed(() => leagues.items.find((l) => l.config.id === leagueId.value));
 const selected = computed(() => (typeof route.params['id'] === 'string' ? route.params['id'] : ''));
 const creating = computed(() => selected.value === 'new');
 /** whether the Live split-pane is open on the selected tournament (folds the wide list away) */
@@ -116,11 +127,25 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
     >
       Resume all
     </button>
+    <RouterLink to="/tournaments/leagues/new" class="btn">New league…</RouterLink>
     <RouterLink to="/tournaments/new" class="btn" @click="fresh++">New…</RouterLink>
   </PageHeader>
   <div v-if="tournaments.error" class="mb-3 text-bad">{{ tournaments.error }}</div>
+  <div v-if="leagues.error" class="mb-3 text-bad">{{ leagues.error }}</div>
 
-  <TournamentOverview v-if="!selected" />
+  <LeagueSetup v-if="leagueMode === 'new'" />
+  <LeaguePage
+    v-else-if="leagueMode === 'detail' && activeLeague"
+    :key="activeLeague.config.id"
+    :league="activeLeague"
+  />
+  <Panel v-else-if="leagueMode === 'detail'">
+    <div class="px-3 py-3 text-dim">
+      League not found.
+      <RouterLink to="/tournaments" class="text-accent">Back to Tourneys</RouterLink>
+    </div>
+  </Panel>
+  <TournamentOverview v-else-if="!selected" />
   <div
     v-else
     class="relative grid gap-3.5"

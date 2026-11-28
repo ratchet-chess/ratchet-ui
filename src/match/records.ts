@@ -1,5 +1,5 @@
 import type { Adjudication } from './adjudicate.ts';
-import type { Format, Sprt, TournamentConfig } from './format.ts';
+import type { Format, LeagueRef, Sprt, TournamentConfig } from './format.ts';
 import type { GameRecord, PairRecord, Result } from './summary.ts';
 
 /**
@@ -102,12 +102,29 @@ function adjudicationOf(x: unknown): Adjudication | null {
   };
 }
 
+function leagueRefOf(x: unknown): LeagueRef | undefined {
+  if (x === undefined || x === null) return undefined;
+  const r = rec(x, 'league');
+  const role = str(r, 'role');
+  if (role !== 'division' && role !== 'playoff' && role !== 'placement') {
+    throw new Error(`league role ${role} is not known`);
+  }
+  const division = r.division === undefined ? undefined : int(r, 'division');
+  return {
+    id: str(r, 'id'),
+    season: int(r, 'season'),
+    role,
+    ...(division !== undefined ? { division } : {}),
+  };
+}
+
 export function configOf(text: string): TournamentConfig {
   const r = rec(JSON.parse(text), 'config');
   const entrants = r.entrants;
   if (!Array.isArray(entrants) || !entrants.every((e) => typeof e === 'string')) {
     throw new Error('entrants is not a list of engine ids');
   }
+  const league = leagueRefOf(r.league);
   return {
     id: str(r, 'id'),
     name: str(r, 'name'),
@@ -121,6 +138,7 @@ export function configOf(text: string): TournamentConfig {
     seed: int(r, 'seed'),
     // a config saved before one game per opening was offered played pairs
     paired: r.paired === undefined ? true : r.paired === true,
+    ...(league ? { league } : {}),
   };
 }
 

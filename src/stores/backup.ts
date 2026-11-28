@@ -7,6 +7,7 @@ import {
   inLayout,
   keyOf,
   layoutOf,
+  LEAGUES,
   mergeOf,
   rowsOf,
   SETTINGS,
@@ -31,6 +32,7 @@ import { unzipAll, zipStored } from '../storage/zip.ts';
 import { useBooks, USER, USER_LIST } from './books.ts';
 import { useEngines, USER_ENGINES, USER_ENGINES_LIST } from './engines.ts';
 import { useGames } from './games.ts';
+import { useLeagues } from './leagues.ts';
 import { settingsFileOf, useSettings } from './settings.ts';
 import { useTournaments } from './tournaments.ts';
 
@@ -99,6 +101,7 @@ export const useBackup = defineStore('backup', () => {
   const books = useBooks();
   const engines = useEngines();
   const tournaments = useTournaments();
+  const leagues = useLeagues();
 
   // ── persistent storage ────────────────────────────────────────────────────
 
@@ -354,9 +357,13 @@ export const useBackup = defineStore('backup', () => {
     } finally {
       merging = false;
       await Promise.all(held.map((id) => tournaments.unlock(id)));
-      await Promise.all([games.load(), books.load(), engines.load(), tournaments.load()]).catch(
-        () => undefined,
-      );
+      await Promise.all([
+        games.load(),
+        books.load(),
+        engines.load(),
+        tournaments.load(),
+        leagues.load(),
+      ]).catch(() => undefined);
       busy.value = '';
       // a return inside the try still reaches the copy; a flush held off by the merge starts again
       if (shouldSync) await sync();
@@ -523,7 +530,7 @@ export const useBackup = defineStore('backup', () => {
     const parts = path.split('/');
     const followed =
       inLayout(path, settings.backupBooks, settings.backupEngines) ||
-      (parts.length === 2 && parts[0] === TOURNAMENTS) ||
+      (parts.length === 2 && (parts[0] === TOURNAMENTS || parts[0] === LEAGUES)) ||
       path === SETTINGS;
     if (!followed) return;
     dirty.add(path);

@@ -66,6 +66,14 @@ export interface Pairing {
   round: number;
 }
 
+/** Optional back-reference linking a division, playoff, or placement tournament to its League. */
+export interface LeagueRef {
+  id: string;
+  season: number;
+  role: 'division' | 'playoff' | 'placement';
+  division?: number;
+}
+
 /** A whole tournament's setup, as it is saved. */
 export interface TournamentConfig {
   id: string;
@@ -90,6 +98,8 @@ export interface TournamentConfig {
    * always play pairs. A config saved without it played pairs.
    */
   paired: boolean;
+  /** set when this tournament was created as part of a League season */
+  league?: LeagueRef;
 }
 
 /**

@@ -21,6 +21,12 @@ export const router = createRouter({
     { path: '/engines', component: EnginesView },
     { path: '/play', component: PlayView },
     { path: '/books', component: BooksView },
+    { path: '/tournaments/leagues/new', component: TournamentsView, meta: { league: 'new' } },
+    {
+      path: '/tournaments/leagues/:leagueId',
+      component: TournamentsView,
+      meta: { league: 'detail' },
+    },
     { path: '/tournaments/:id?', component: TournamentsView },
     { path: '/games/:id?/:game?', component: GamesView },
     { path: '/settings', component: SettingsView },

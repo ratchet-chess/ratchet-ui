@@ -4,6 +4,7 @@
  * of theirs, the settings), compared with this browser's, and merged by the user's choices.
  * Pulled books are left out: a pull makes them again.
  */
+import { leagueConfigOf, seasonsOf } from '../match/league.ts';
 import { configOf } from '../match/records.ts';
 import { isUserBook, USER, USER_LIST, type UserBook } from '../stores/books.ts';
 import {
@@ -23,7 +24,9 @@ export type Files = Map<string, Blob>;
 
 export const SETTINGS = 'settings.json';
 export const TOURNAMENTS = 'tournaments';
+export const LEAGUES = 'leagues';
 const TOURNAMENT_FILES = new Set(['config.json', 'pairs.jsonl', 'games.jsonl', 'end.json', QUEUED]);
+const LEAGUE_FILES = new Set(['config.json', 'seasons.json']);
 /** a collection's id for a tournament's games, as the tournaments store names it */
 const T_PREFIX = 't-';
 
@@ -41,17 +44,19 @@ export function inLayout(path: string, books: boolean, engines = false): boolean
   if (p.length === 2 && p[0] === USER_ENGINES) return engines && isName(p[1]);
   if (p.length === 3 && p[0] === TOURNAMENTS)
     return isName(p[1]) && TOURNAMENT_FILES.has(p[2] ?? '');
+  if (p.length === 3 && p[0] === LEAGUES) return isName(p[1]) && LEAGUE_FILES.has(p[2] ?? '');
   return false;
 }
 
 /** whether a path is a folder that holds layout files; a walk of a picked folder enters no other */
 export function inLayoutFolder(path: string, books: boolean, engines = false): boolean {
   const p = path.split('/');
-  if (p.length === 2) return p[0] === TOURNAMENTS && isName(p[1]);
+  if (p.length === 2) return (p[0] === TOURNAMENTS || p[0] === LEAGUES) && isName(p[1]);
   return (
     p.length === 1 &&
     (p[0] === GAMES ||
       p[0] === TOURNAMENTS ||
+      p[0] === LEAGUES ||
       (books && p[0] === USER) ||
       (engines && p[0] === USER_ENGINES))
   );
@@ -80,7 +85,7 @@ export function layoutOf(files: Files): Files {
 
 // ── items ───────────────────────────────────────────────────────────────────
 
-export type Kind = 'tournament' | 'collection' | 'book' | 'engine' | 'settings';
+export type Kind = 'league' | 'tournament' | 'collection' | 'book' | 'engine' | 'settings';
 
 /** one thing a person knows by name, with the files that make it */
 export interface Item {
@@ -152,6 +157,35 @@ export async function contentsOf(files: Files): Promise<Contents> {
         settings: s,
         facts: `${counted(s.templates.length, 'template')} · ${counted(s.controls.length, 'control')}`,
       });
+    }
+  }
+
+  const leagues = new Map<string, Files>();
+  for (const [p, b] of files) {
+    const [head, id, file] = p.split('/');
+    if (head !== LEAGUES || !id || !file) continue;
+    const l = leagues.get(id) ?? new Map<string, Blob>();
+    l.set(p, b);
+    leagues.set(id, l);
+  }
+  for (const [id, l] of leagues) {
+    const config = l.get(`${LEAGUES}/${id}/config.json`);
+    const seasonsBlob = l.get(`${LEAGUES}/${id}/seasons.json`);
+    try {
+      const c = leagueConfigOf(config ? await config.text() : '');
+      if (c.id !== id) throw new Error(`its config names it ${c.id}`);
+      const seasons = seasonsBlob ? seasonsOf(await seasonsBlob.text()) : [];
+      const latest = seasons.at(-1);
+      const divNote = latest ? ` · ${counted(latest.divisions.length, 'division')}` : '';
+      items.set(keyOf('league', id), {
+        kind: 'league',
+        id,
+        name: c.name,
+        files: l,
+        facts: `${counted(seasons.length, 'season')}${divNote}`,
+      });
+    } catch (e) {
+      skipped.push(`${LEAGUES}/${id}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -413,7 +447,7 @@ export async function rowsOf(here: Contents, there: Contents): Promise<Row[]> {
     const relation: Relation = !h ? 'new' : !t ? 'only here' : await relationOf(h, t);
     out.push({ key, kind: any.kind, name: any.name, here: h, there: t, relation });
   }
-  const order: Kind[] = ['settings', 'tournament', 'collection', 'book', 'engine'];
+  const order: Kind[] = ['settings', 'league', 'tournament', 'collection', 'book', 'engine'];
   return out.toSorted((a, b) =>
     a.kind === b.kind
       ? a.name.localeCompare(b.name)
@@ -476,6 +510,23 @@ async function renamed(
 ): Promise<Item> {
   const name = freeName(item.name, (n) => usedNames.has(n));
   usedNames.add(name);
+  if (item.kind === 'league') {
+    // Re-id only the league metadata; referenced tournaments stay independent backup items
+    const id = fresh(name);
+    const files: Files = new Map();
+    for (const [p, b] of item.files) {
+      if (p.endsWith('/config.json')) {
+        const config: unknown = JSON.parse(await b.text());
+        files.set(
+          `${LEAGUES}/${id}/config.json`,
+          new Blob([JSON.stringify(Object.assign({}, config, { id, name }), null, 1)]),
+        );
+      } else {
+        files.set(`${LEAGUES}/${id}/${p.split('/')[2] ?? ''}`, b);
+      }
+    }
+    return { ...item, id, name, files };
+  }
   if (item.kind === 'tournament') {
     const id = fresh(name);
     const files: Files = new Map();
@@ -524,14 +575,16 @@ async function renamed(
 
 /** the folder or files that hold an item, to delete before its replacement is written */
 const removalsOf = (item: Item): Op[] =>
-  item.kind === 'tournament'
-    ? [
-        { remove: `${TOURNAMENTS}/${item.id}` },
-        ...[...item.files.keys()]
-          .filter((p) => p.startsWith(`${GAMES}/`))
-          .map((p) => ({ remove: p })),
-      ]
-    : [...item.files.keys()].map((p) => ({ remove: p }));
+  item.kind === 'league'
+    ? [{ remove: `${LEAGUES}/${item.id}` }]
+    : item.kind === 'tournament'
+      ? [
+          { remove: `${TOURNAMENTS}/${item.id}` },
+          ...[...item.files.keys()]
+            .filter((p) => p.startsWith(`${GAMES}/`))
+            .map((p) => ({ remove: p })),
+        ]
+      : [...item.files.keys()].map((p) => ({ remove: p }));
 
 /** index entries to add or replace, by id, and ids to drop */
 export interface IndexChange<T> {
@@ -625,7 +678,7 @@ export async function syncOf(
     if (!inLayout(p, books, engines) || from.has(p)) continue;
     const parts = p.split('/');
     const folder = parts.slice(0, 2).join('/');
-    if (parts[0] === TOURNAMENTS && !kept.has(folder)) gone.add(folder);
+    if ((parts[0] === TOURNAMENTS || parts[0] === LEAGUES) && !kept.has(folder)) gone.add(folder);
     else ops.push({ remove: p });
   }
   return [...ops, ...[...gone].map((remove) => ({ remove }))];
