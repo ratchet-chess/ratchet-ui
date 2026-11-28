@@ -28,6 +28,7 @@ import { useRatings } from '../../stores/ratings.ts';
 import { count } from '../../ui/format.ts';
 import ControlPicker from './ControlPicker.vue';
 import EnginePicker from './EnginePicker.vue';
+import NodesControlNotice from './NodesControlNotice.vue';
 import { familyOf, ratingsByEngine, referenceEloOf } from './picker.ts';
 
 const engines = useEngines();
@@ -449,7 +450,13 @@ const terse = 'text-dense text-dim';
           <div :class="sectionTitle">How each game is played</div>
           <div :class="row">
             <span :class="label">Time</span>
-            <ControlPicker v-model="control" />
+            <div class="min-w-0">
+              <ControlPicker v-model="control" />
+              <NodesControlNotice
+                :control="control"
+                :entrants="effectiveEntries.map((e) => e.id)"
+              />
+            </div>
           </div>
           <div :class="row">
             <span :class="label">Pairing</span>

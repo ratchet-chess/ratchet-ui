@@ -1,3 +1,4 @@
+import { engineCapabilities, type EngineInspection } from '../../engine/cache.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import type { RatingList, Row } from '../../ratings/list.ts';
 import { boundMark } from '../../ratings/report.ts';
@@ -9,6 +10,7 @@ import { count, signed } from '../../ui/format.ts';
  */
 
 export type EngineKindFilter = 'own' | 'adapted' | 'release' | 'browser';
+export type CapabilityFilter = 'go-nodes' | 'nps' | 'chess960' | 'inspected';
 export type RatedFilter = 'any' | 'rated' | 'unrated';
 export type PickerSortKey = 'name' | 'elo';
 
@@ -24,6 +26,8 @@ export interface PickerFilter {
   families: ReadonlySet<string>;
   /** empty selects every kind */
   kinds: ReadonlySet<EngineKindFilter>;
+  /** empty ignores capabilities; non-empty requires every selected capability */
+  capabilities?: ReadonlySet<CapabilityFilter>;
   rated: RatedFilter;
   eloMin: string;
   eloMax: string;
@@ -49,6 +53,47 @@ export const KIND_FILTERS: readonly { key: EngineKindFilter; label: string }[] =
   { key: 'release', label: 'Historical release' },
   { key: 'browser', label: 'In browser' },
 ];
+
+export const CAPABILITY_FILTERS: readonly { key: CapabilityFilter; label: string }[] = [
+  { key: 'go-nodes', label: 'Supports go nodes' },
+  { key: 'nps', label: 'Reports NPS' },
+  { key: 'chess960', label: 'Chess960' },
+  { key: 'inspected', label: 'Inspected' },
+];
+
+function matchesCapability(insp: EngineInspection | undefined, cap: CapabilityFilter): boolean {
+  const c = engineCapabilities(insp);
+  switch (cap) {
+    case 'go-nodes':
+      return c.goNodes === 'pass';
+    case 'nps':
+      return c.reportsNps === true;
+    case 'chess960':
+      return c.chess960;
+    case 'inspected':
+      return c.inspected;
+  }
+}
+
+/** engine count per capability filter derived from cached inspections */
+export function capabilityCountsOf(
+  engines: readonly ServedEngine[],
+  inspections: ReadonlyMap<string, EngineInspection>,
+): Record<CapabilityFilter, number> {
+  const counts: Record<CapabilityFilter, number> = {
+    'go-nodes': 0,
+    nps: 0,
+    chess960: 0,
+    inspected: 0,
+  };
+  for (const e of engines) {
+    const insp = inspections.get(e.id);
+    for (const f of CAPABILITY_FILTERS) {
+      if (matchesCapability(insp, f.key)) counts[f.key]++;
+    }
+  }
+  return counts;
+}
 
 /** fallback family from an engine id without its trailing version, as `ratchet` for `ratchet-0.3.14` */
 const programOf = (id: string) => id.replace(/[-_ ]v?\d[\w.]*$/, '') || id;
@@ -97,22 +142,30 @@ function parseBound(raw: string | number): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** filters `engines` by name, family, kind, rated status, and Elo range */
+/** filters `engines` by name, family, kind, capabilities, rated status, and Elo range */
 export function filterEngines(
   engines: readonly ServedEngine[],
   ratings: ReadonlyMap<string, PickerRating>,
   filter: PickerFilter,
+  inspections?: ReadonlyMap<string, EngineInspection>,
 ): ServedEngine[] {
   const q = filter.query.trim().toLowerCase();
   const min = parseBound(filter.eloMin);
   const max = parseBound(filter.eloMax);
   const hasEloBound = min !== null || max !== null;
+  const caps = filter.capabilities;
 
   return engines.filter((e) => {
     if (q && !e.id.toLowerCase().includes(q) && !familyOf(e).toLowerCase().includes(q))
       return false;
     if (!filter.familiesAll && !filter.families.has(familyOf(e))) return false;
     if (filter.kinds.size > 0 && !filter.kinds.has(kindOf(e))) return false;
+    if (caps && caps.size > 0) {
+      const insp = inspections?.get(e.id);
+      for (const cap of caps) {
+        if (!matchesCapability(insp, cap)) return false;
+      }
+    }
     const rating = ratings.get(e.id);
     if (filter.rated === 'rated' && !rating) return false;
     if (filter.rated === 'unrated' && rating) return false;

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Trash2, Upload } from '@lucide/vue';
+import { Search, Square, Trash2, Upload } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
 import {
   cloneWasiReport,
   executeWasiCheck,
+  hasFullInspection,
   loadEngineCache,
   persistEngineProbe,
   persistEngineWasi,
@@ -118,8 +119,16 @@ watch(
 
 // ── inspection, speed and WASI checks ───────────────────────────────────────
 
+const uninspected = computed(() =>
+  engines.list.filter((e) => !hasFullInspection(inspections.get(e.id))),
+);
+
 async function inspectEngine(e: ServedEngine): Promise<void> {
   await engines.inspect(e, true);
+}
+
+function inspectAll(): void {
+  void engines.inspectMany(uninspected.value);
 }
 
 async function runProbe(e: ServedEngine, suite: ProbeSuite, depth: number): Promise<void> {
@@ -396,7 +405,9 @@ function uploadVerdict(state: WasiCheckReport['state']): { text: string; tone: s
   }
 }
 
-function listHint(id: string): string {
+function listHint(id: string): { text: string; tone: string } | null {
+  const insp = inspections.get(id);
+  if (insp?.state === 'loading') return { text: 'inspecting…', tone: 'text-accent' };
   const p = probes.get(id);
   if (p?.state === 'done') {
     let nodes = 0;
@@ -407,12 +418,19 @@ function listHint(id: string): string {
         ms += r.elapsedMs;
       }
     }
-    if (ms > 0) return `${thousands(Math.round((nodes * 1000) / ms))} nps`;
+    if (ms > 0)
+      return { text: `${thousands(Math.round((nodes * 1000) / ms))} nps`, tone: 'text-good' };
+  }
+  if (insp?.state === 'failed') return { text: 'failed', tone: 'text-bad' };
+  if (insp?.state === 'done') {
+    if (insp.clockProbe?.status === 'fail') return { text: 'clock fail', tone: 'text-bad' };
+    if (insp.nodesProbe?.status === 'fail') return { text: 'no go nodes', tone: 'text-warn' };
   }
   const w = wasiReports.get(id);
-  if (w?.state === 'pass') return 'WASI ok';
-  if (inspections.get(id)?.state === 'done') return 'inspected';
-  return '';
+  if (w?.state === 'pass') return { text: 'WASI ok', tone: 'text-good' };
+  if (hasFullInspection(insp)) return { text: 'inspected', tone: 'text-good' };
+  if (insp?.state === 'done') return { text: 'UCI only', tone: 'text-dim' };
+  return null;
 }
 
 /** a .wasm dropped anywhere on the page triggers Upload and check instead of browser navigation */
@@ -466,7 +484,7 @@ onUnmounted(() => {
     <!-- ── the list ────────────────────────────────────────────────────── -->
     <div class="min-w-0">
       <Panel title="Engines" :note="`${filtered.length} of ${engines.list.length}`">
-        <div class="border-b border-row px-2.5 py-2">
+        <div class="flex flex-col gap-2 border-b border-row px-2.5 py-2">
           <input
             v-model="query"
             type="search"
@@ -474,6 +492,35 @@ onUnmounted(() => {
             placeholder="Filter engines…"
             aria-label="Filter engines"
           />
+          <div
+            v-if="engines.list.length > 0"
+            class="flex items-center justify-between gap-2 text-small"
+          >
+            <template v-if="engines.batchInspect.running">
+              <span class="num truncate text-dim">
+                Inspecting {{ engines.batchInspect.done }}/{{ engines.batchInspect.total }}…
+              </span>
+              <button type="button" class="btn-sm shrink-0" @click="engines.stopBatchInspect()">
+                <Square :size="11" /> Stop
+              </button>
+            </template>
+            <template v-else-if="uninspected.length > 0">
+              <span class="num truncate text-dim">
+                {{ engines.list.length - uninspected.length }}/{{ engines.list.length }} inspected
+              </span>
+              <button
+                type="button"
+                class="btn-sm shrink-0"
+                title="Run UCI handshake, timed search, and go nodes checks for every uninspected build"
+                @click="inspectAll"
+              >
+                <Search :size="12" /> Inspect all ({{ uninspected.length }})
+              </button>
+            </template>
+            <template v-else>
+              <span class="num text-good">All {{ engines.list.length }} inspected</span>
+            </template>
+          </div>
         </div>
         <div class="max-h-[540px] overflow-y-auto">
           <template v-if="filteredUser.length > 0">
@@ -499,8 +546,12 @@ onUnmounted(() => {
                 <span class="min-w-0 flex-1 truncate text-dense font-medium text-text">{{
                   e.id
                 }}</span>
-                <span v-if="listHint(e.id)" class="num shrink-0 text-label text-good">
-                  {{ listHint(e.id) }}
+                <span
+                  v-if="listHint(e.id)"
+                  class="num shrink-0 text-label"
+                  :class="listHint(e.id)?.tone"
+                >
+                  {{ listHint(e.id)?.text }}
                 </span>
               </div>
               <div class="mt-0.5 flex items-center gap-2 text-label text-dim">
@@ -541,8 +592,12 @@ onUnmounted(() => {
               <span class="min-w-0 flex-1 truncate text-dense font-medium text-text">{{
                 e.id
               }}</span>
-              <span v-if="listHint(e.id)" class="num shrink-0 text-label text-good">
-                {{ listHint(e.id) }}
+              <span
+                v-if="listHint(e.id)"
+                class="num shrink-0 text-label"
+                :class="listHint(e.id)?.tone"
+              >
+                {{ listHint(e.id)?.text }}
               </span>
             </div>
             <div class="mt-0.5 flex items-center gap-2 text-label text-dim">

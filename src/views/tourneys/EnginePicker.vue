@@ -8,8 +8,11 @@
 import { computed, ref, watch } from 'vue';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import type { RatingList } from '../../ratings/list.ts';
+import { useEngines } from '../../stores/engines.ts';
 import {
+  CAPABILITY_FILTERS,
   KIND_FILTERS,
+  capabilityCountsOf,
   familiesOf,
   filterEngines,
   formatPickerElo,
@@ -17,6 +20,7 @@ import {
   ratingsByEngine,
   sortEngines,
   sortFieldIds,
+  type CapabilityFilter,
   type EngineKindFilter,
   type PickerSort,
   type PickerSortKey,
@@ -42,11 +46,13 @@ watch(model, (m) => {
 watch(field, (f) => (model.value = [...f]));
 
 // ── filters and sorting ────────────────────────────────────────────────────
+const engineStore = useEngines();
 const query = ref('');
 const familiesAll = ref(true);
 const familiesSelected = ref(new Set<string>());
 const familyQuery = ref('');
 const kinds = ref(new Set<EngineKindFilter>());
+const capabilities = ref(new Set<CapabilityFilter>());
 const rated = ref<RatedFilter>('any');
 const eloMin = ref('');
 const eloMax = ref('');
@@ -59,13 +65,19 @@ const rightSort = ref<PickerSort | null>(null);
 const ratingsMap = computed(() => ratingsByEngine(props.ratings));
 const families = computed(() => familiesOf(props.engines));
 const kindCounts = computed(() => kindCountsOf(props.engines));
+const capabilityCounts = computed(() => capabilityCountsOf(props.engines, engineStore.inspections));
 
 const shownFamilies = computed(() => {
   const q = familyQuery.value.trim().toLowerCase();
   return q ? families.value.filter(([f]) => f.toLowerCase().includes(q)) : families.value;
 });
 
-const moreCount = computed(() => (kinds.value.size > 0 ? 1 : 0) + (rated.value !== 'any' ? 1 : 0));
+const moreCount = computed(
+  () =>
+    (kinds.value.size > 0 ? 1 : 0) +
+    (capabilities.value.size > 0 ? 1 : 0) +
+    (rated.value !== 'any' ? 1 : 0),
+);
 const hasActiveFilters = computed(
   () =>
     !familiesAll.value ||
@@ -75,15 +87,21 @@ const hasActiveFilters = computed(
 );
 
 const filtered = computed(() =>
-  filterEngines(props.engines, ratingsMap.value, {
-    query: query.value,
-    familiesAll: familiesAll.value,
-    families: familiesSelected.value,
-    kinds: kinds.value,
-    rated: rated.value,
-    eloMin: eloMin.value,
-    eloMax: eloMax.value,
-  }),
+  filterEngines(
+    props.engines,
+    ratingsMap.value,
+    {
+      query: query.value,
+      familiesAll: familiesAll.value,
+      families: familiesSelected.value,
+      kinds: kinds.value,
+      capabilities: capabilities.value,
+      rated: rated.value,
+      eloMin: eloMin.value,
+      eloMax: eloMax.value,
+    },
+    engineStore.inspections,
+  ),
 );
 const shown = computed(() => sortEngines(filtered.value, ratingsMap.value, leftSort.value));
 
@@ -125,11 +143,19 @@ function toggleKind(k: EngineKindFilter, on: boolean): void {
   kinds.value = next;
 }
 
+function toggleCapability(c: CapabilityFilter, on: boolean): void {
+  const next = new Set(capabilities.value);
+  if (on) next.add(c);
+  else next.delete(c);
+  capabilities.value = next;
+}
+
 function resetFilters(): void {
   familiesAll.value = true;
   familiesSelected.value = new Set();
   familyQuery.value = '';
   kinds.value = new Set();
+  capabilities.value = new Set();
   rated.value = 'any';
   eloMin.value = '';
   eloMax.value = '';
@@ -353,6 +379,22 @@ const sortBtn =
                   />
                   <span class="truncate">{{ k.label }}</span>
                   <span class="num text-small text-faint">{{ kindCounts[k.key] }}</span>
+                </label>
+                <span class="my-1 border-t border-row" />
+                <span class="subhead block px-2.5 pt-1 pb-0.5">Capabilities</span>
+                <label
+                  v-for="c in CAPABILITY_FILTERS"
+                  :key="c.key"
+                  class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                >
+                  <input
+                    type="checkbox"
+                    class="accent-accent"
+                    :checked="capabilities.has(c.key)"
+                    @change="toggleCapability(c.key, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="truncate">{{ c.label }}</span>
+                  <span class="num text-small text-faint">{{ capabilityCounts[c.key] }}</span>
                 </label>
                 <span class="my-1 border-t border-row" />
                 <span class="subhead block px-2.5 pt-1 pb-0.5">Rating</span>

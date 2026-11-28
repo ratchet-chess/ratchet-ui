@@ -1,5 +1,6 @@
 import type { Info } from './info.ts';
 import type { ProbeSuite, UciOption } from './options.ts';
+import { count, thousands } from '../ui/format.ts';
 import {
   inspectModule,
   runChecks,
@@ -14,14 +15,196 @@ import {
 } from '../../vendor/uci-over-wasi/check-browser.ts';
 import type { Feature, Profile } from '../../vendor/uci-over-wasi/wasi.ts';
 
-/** Cached UCI handshake result for one served engine. */
+/** Target node count for the `go nodes` capability probe during UCI inspection. */
+export const NODES_PROBE_TARGET = 10_000;
+/** Upper node ceiling for `go nodes`: catches engines that ignore the node limit without false-failing coarse pollers. */
+export const NODES_PROBE_CAP = 250_000;
+/** Timeout in ms for each capability probe (`go movetime` and `go nodes`). */
+export const CAPABILITY_PROBE_TIMEOUT_MS = 4_000;
+/** Target movetime in ms for the brief timed-search probe during UCI inspection. */
+export const CLOCK_PROBE_MS = 100;
+
+export type ProbeCheckStatus = 'pass' | 'fail';
+
+/** Result of probing `go nodes <target>` during UCI inspection. */
+export interface NodesProbe {
+  status: ProbeCheckStatus;
+  move: string;
+  nodes: number | null;
+  elapsedMs: number;
+  detail: string;
+}
+
+/** Result of probing a brief timed search (`go movetime`) during UCI inspection. */
+export interface ClockProbe {
+  status: ProbeCheckStatus;
+  move: string;
+  /** True when the engine emitted at least one positive `info ... nps` value. */
+  reportsNps: boolean;
+  nps: number | null;
+  elapsedMs: number;
+  detail: string;
+}
+
+/** Cached UCI handshake and capability probes for one engine build. */
 export interface EngineInspection {
   state: 'loading' | 'done' | 'failed';
   idName: string;
   idAuthor: string;
   startMs: number | null;
   options: UciOption[];
+  nodesProbe?: NodesProbe;
+  clockProbe?: ClockProbe;
   error: string;
+}
+
+/** Summarized engine capabilities derived from a completed `EngineInspection`. */
+export interface EngineCapabilities {
+  inspected: boolean;
+  chess960: boolean;
+  goNodes: 'pass' | 'fail' | 'unknown';
+  clock: 'pass' | 'fail' | 'unknown';
+  reportsNps: boolean | null;
+}
+
+const UCI_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/i;
+
+/** True when `move` is a syntactically valid UCI coordinate move (not `0000` or `(none)`). */
+export const isValidBestMove = (move: string): boolean => UCI_MOVE.test(move.trim());
+
+/** True when `insp` completed both the UCI handshake and its capability probes. */
+export const hasFullInspection = (insp: EngineInspection | undefined): boolean =>
+  insp?.state === 'done' && insp.nodesProbe !== undefined && insp.clockProbe !== undefined;
+
+/** Case-insensitive check for a declared UCI option on `insp`. */
+export const hasUciOption = (insp: EngineInspection | undefined, name: string): boolean => {
+  if (insp?.state !== 'done') return false;
+  const target = name.toLowerCase();
+  return insp.options.some((o) => o.name.toLowerCase() === target);
+};
+
+/** Derives capability flags from a cached or live `EngineInspection`. */
+export function engineCapabilities(insp: EngineInspection | undefined): EngineCapabilities {
+  if (insp?.state !== 'done') {
+    return {
+      inspected: false,
+      chess960: false,
+      goNodes: 'unknown',
+      clock: 'unknown',
+      reportsNps: null,
+    };
+  }
+  return {
+    inspected: true,
+    chess960: hasUciOption(insp, 'UCI_Chess960'),
+    goNodes: insp.nodesProbe ? insp.nodesProbe.status : 'unknown',
+    clock: insp.clockProbe ? insp.clockProbe.status : 'unknown',
+    reportsNps: insp.clockProbe ? insp.clockProbe.reportsNps : null,
+  };
+}
+
+/** Evaluates a `go nodes` probe attempt against timeout, bestmove validity, and node sanity cap. */
+export function evaluateNodesProbe(input: {
+  move: string | null;
+  nodes: number | null;
+  elapsedMs: number;
+  timedOut?: boolean;
+  error?: string;
+}): NodesProbe {
+  const elapsedMs = Math.max(0, Math.round(input.elapsedMs));
+  if (input.timedOut) {
+    return {
+      status: 'fail',
+      move: '',
+      nodes: input.nodes,
+      elapsedMs,
+      detail: `Timed out after ${Math.round(CAPABILITY_PROBE_TIMEOUT_MS / 1000)} s`,
+    };
+  }
+  if (input.error) {
+    return { status: 'fail', move: '', nodes: input.nodes, elapsedMs, detail: input.error };
+  }
+  const move = (input.move ?? '').trim();
+  if (!isValidBestMove(move)) {
+    return {
+      status: 'fail',
+      move,
+      nodes: input.nodes,
+      elapsedMs,
+      detail: `Invalid bestmove (${move || 'empty'})`,
+    };
+  }
+  if (input.nodes !== null && input.nodes > NODES_PROBE_CAP) {
+    return {
+      status: 'fail',
+      move,
+      nodes: input.nodes,
+      elapsedMs,
+      detail: `Searched ${count(input.nodes)} nodes (cap ${count(NODES_PROBE_CAP)})`,
+    };
+  }
+  const nodesText =
+    input.nodes !== null ? `${count(input.nodes)} nodes` : `${move} (no node count)`;
+  return {
+    status: 'pass',
+    move,
+    nodes: input.nodes,
+    elapsedMs,
+    detail: `${nodesText} in ${elapsedMs} ms`,
+  };
+}
+
+/** Evaluates a brief timed-search probe for bestmove validity and `info nps` reporting. */
+export function evaluateClockProbe(input: {
+  move: string | null;
+  nps: number | null;
+  elapsedMs: number;
+  timedOut?: boolean;
+  error?: string;
+}): ClockProbe {
+  const elapsedMs = Math.max(0, Math.round(input.elapsedMs));
+  const validNps = input.nps !== null && input.nps > 0 ? Math.round(input.nps) : null;
+  const reportsNps = validNps !== null;
+  if (input.timedOut) {
+    return {
+      status: 'fail',
+      move: '',
+      reportsNps,
+      nps: validNps,
+      elapsedMs,
+      detail: `Timed out after ${Math.round(CAPABILITY_PROBE_TIMEOUT_MS / 1000)} s`,
+    };
+  }
+  if (input.error) {
+    return {
+      status: 'fail',
+      move: '',
+      reportsNps,
+      nps: validNps,
+      elapsedMs,
+      detail: input.error,
+    };
+  }
+  const move = (input.move ?? '').trim();
+  if (!isValidBestMove(move)) {
+    return {
+      status: 'fail',
+      move,
+      reportsNps,
+      nps: validNps,
+      elapsedMs,
+      detail: `Invalid bestmove (${move || 'empty'})`,
+    };
+  }
+  const npsText = reportsNps ? `${thousands(validNps)} nps` : 'no info nps';
+  return {
+    status: 'pass',
+    move,
+    reportsNps,
+    nps: validNps,
+    elapsedMs,
+    detail: `${move} in ${elapsedMs} ms · ${npsText}`,
+  };
 }
 
 /** One position's row inside a speed probe run. */
@@ -135,6 +318,29 @@ function isWasiIdentity(x: unknown): x is { name: string; author: string } {
   return isRecord(x) && isString(x.name) && isString(x.author);
 }
 
+function isNodesProbe(x: unknown): x is NodesProbe {
+  return (
+    isRecord(x) &&
+    (x.status === 'pass' || x.status === 'fail') &&
+    isString(x.move) &&
+    isNumOrNull(x.nodes) &&
+    typeof x.elapsedMs === 'number' &&
+    isString(x.detail)
+  );
+}
+
+function isClockProbe(x: unknown): x is ClockProbe {
+  return (
+    isRecord(x) &&
+    (x.status === 'pass' || x.status === 'fail') &&
+    isString(x.move) &&
+    typeof x.reportsNps === 'boolean' &&
+    isNumOrNull(x.nps) &&
+    typeof x.elapsedMs === 'number' &&
+    isString(x.detail)
+  );
+}
+
 function isInspection(x: unknown): x is EngineInspection {
   return (
     isRecord(x) &&
@@ -144,6 +350,8 @@ function isInspection(x: unknown): x is EngineInspection {
     isNumOrNull(x.startMs) &&
     Array.isArray(x.options) &&
     x.options.every(isUciOption) &&
+    (x.nodesProbe === undefined || isNodesProbe(x.nodesProbe)) &&
+    (x.clockProbe === undefined || isClockProbe(x.clockProbe)) &&
     isString(x.error)
   );
 }

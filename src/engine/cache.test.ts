@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  NODES_PROBE_CAP,
+  engineCapabilities,
+  evaluateClockProbe,
+  evaluateNodesProbe,
+  hasFullInspection,
+  isValidBestMove,
   loadEngineCache,
   persistEngineInspection,
   persistEngineProbe,
@@ -112,5 +118,83 @@ describe('engine cache persistence and validation', () => {
 
     const loaded = loadEngineCache();
     expect(loaded.bad).toEqual({ sha256: 'sha-bad' });
+  });
+
+  it('persists and validates nodesProbe and clockProbe while preserving backward compatibility', () => {
+    const full: EngineInspection = {
+      ...sampleInspection,
+      options: [
+        ...sampleInspection.options,
+        { name: 'UCI_Chess960', type: 'check', defaultValue: 'false', range: '' },
+      ],
+      nodesProbe: evaluateNodesProbe({ move: 'e2e4', nodes: 10_412, elapsedMs: 24 }),
+      clockProbe: evaluateClockProbe({ move: 'd2d4', nps: 420_000, elapsedMs: 102 }),
+    };
+    persistEngineInspection('eng-full', 'sha-full', full);
+    persistEngineInspection('eng-legacy', 'sha-legacy', sampleInspection);
+
+    const loaded = loadEngineCache();
+    expect(loaded['eng-full']?.inspection).toEqual(full);
+    expect(loaded['eng-legacy']?.inspection).toEqual(sampleInspection);
+    expect(hasFullInspection(loaded['eng-full']?.inspection)).toBe(true);
+    expect(hasFullInspection(loaded['eng-legacy']?.inspection)).toBe(false);
+    expect(engineCapabilities(loaded['eng-full']?.inspection)).toEqual({
+      inspected: true,
+      chess960: true,
+      goNodes: 'pass',
+      clock: 'pass',
+      reportsNps: true,
+    });
+  });
+
+  it('drops inspections with malformed nodesProbe or clockProbe payloads', () => {
+    fakeStorage.setItem(
+      'ratchet-ui.engine-cache',
+      JSON.stringify({
+        badProbe: {
+          sha256: 'sha-1',
+          inspection: { ...sampleInspection, nodesProbe: { status: 'maybe' } },
+        },
+      }),
+    );
+    expect(loadEngineCache().badProbe).toEqual({ sha256: 'sha-1' });
+  });
+});
+
+describe('capability probe evaluators', () => {
+  it('validates UCI bestmove syntax', () => {
+    expect(isValidBestMove('e2e4')).toBe(true);
+    expect(isValidBestMove('e7e8q')).toBe(true);
+    expect(isValidBestMove('0000')).toBe(false);
+    expect(isValidBestMove('(none)')).toBe(false);
+    expect(isValidBestMove('')).toBe(false);
+  });
+
+  it('evaluates go nodes pass, timeout, invalid move, and node-cap overshoot', () => {
+    expect(evaluateNodesProbe({ move: 'e2e4', nodes: 12_000, elapsedMs: 31 }).status).toBe('pass');
+    expect(evaluateNodesProbe({ move: 'e2e4', nodes: null, elapsedMs: 18 }).status).toBe('pass');
+    expect(
+      evaluateNodesProbe({ move: 'e2e4', nodes: NODES_PROBE_CAP + 1, elapsedMs: 400 }),
+    ).toMatchObject({ status: 'fail' });
+    expect(
+      evaluateNodesProbe({ move: null, nodes: null, elapsedMs: 4000, timedOut: true }),
+    ).toMatchObject({ status: 'fail', detail: 'Timed out after 4 s' });
+    expect(evaluateNodesProbe({ move: '0000', nodes: 100, elapsedMs: 5 }).status).toBe('fail');
+  });
+
+  it('evaluates timed search pass, missing nps, and failure', () => {
+    expect(evaluateClockProbe({ move: 'd2d4', nps: 500_000, elapsedMs: 105 })).toMatchObject({
+      status: 'pass',
+      reportsNps: true,
+      nps: 500_000,
+    });
+    expect(evaluateClockProbe({ move: 'd2d4', nps: null, elapsedMs: 105 })).toMatchObject({
+      status: 'pass',
+      reportsNps: false,
+      nps: null,
+    });
+    expect(
+      evaluateClockProbe({ move: null, nps: null, elapsedMs: 4000, timedOut: true }),
+    ).toMatchObject({ status: 'fail', reportsNps: false });
   });
 });

@@ -3,7 +3,13 @@ import { Check, Copy, Play, RotateCw, Search, Square, Trash2 } from '@lucide/vue
 import { computed, ref, watch } from 'vue';
 import Panel from '../../components/Panel.vue';
 import Segmented from '../../components/Segmented.vue';
-import type { EngineInspection, EngineProbe, WasiCheckReport } from '../../engine/cache.ts';
+import {
+  engineCapabilities,
+  hasFullInspection,
+  type EngineInspection,
+  type EngineProbe,
+  type WasiCheckReport,
+} from '../../engine/cache.ts';
 import type { Info } from '../../engine/info.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import { buildBasisLabel, cpwUrl, kindLabel } from '../../engine/meta.ts';
@@ -91,6 +97,8 @@ async function copySha(): Promise<void> {
 }
 
 const results = computed(() => engineResults(props.engine.id, tournaments.items));
+const caps = computed(() => engineCapabilities(props.inspection));
+const fullInspection = computed(() => hasFullInspection(props.inspection));
 
 const probeBusy = computed(
   () => props.probe?.state === 'starting' || props.probe?.state === 'running',
@@ -282,13 +290,13 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
         v-if="!inspection"
         class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-dense text-dim"
       >
-        <span>Start this engine once to read its identity and UCI options.</span>
+        <span>Start this engine once to read its identity, UCI options, and search probes.</span>
         <button class="btn-sm" @click="emit('inspect', engine)">
           <Search :size="12" /> Inspect
         </button>
       </div>
       <div v-else-if="inspection.state === 'loading'" class="px-3 py-2.5 text-dense text-dim">
-        Loading Worker and reading UCI handshake…
+        Loading Worker, reading UCI options, and running capability probes…
       </div>
       <div
         v-else-if="inspection.state === 'failed'"
@@ -315,6 +323,56 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           <button class="btn-sm ml-auto" @click="emit('inspect', engine)">
             <RotateCw :size="12" /> Re-inspect
           </button>
+        </div>
+
+        <div
+          class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-row bg-panel2 px-3 py-1.5 text-small"
+        >
+          <template v-if="fullInspection">
+            <span
+              v-if="inspection.nodesProbe"
+              class="inline-flex items-center gap-1.5"
+              :title="inspection.nodesProbe.detail"
+            >
+              <span
+                class="tag"
+                :class="inspection.nodesProbe.status === 'pass' ? 'tone-good' : 'tone-warn'"
+              >
+                go nodes · {{ inspection.nodesProbe.status === 'pass' ? 'Pass' : 'Fail' }}
+              </span>
+              <span class="num text-dim">{{ inspection.nodesProbe.detail }}</span>
+            </span>
+            <span
+              v-if="inspection.clockProbe"
+              class="inline-flex items-center gap-1.5"
+              :title="inspection.clockProbe.detail"
+            >
+              <span
+                class="tag"
+                :class="inspection.clockProbe.status === 'pass' ? 'tone-good' : 'tone-bad'"
+              >
+                Clock · {{ inspection.clockProbe.status === 'pass' ? 'Pass' : 'Fail' }}
+              </span>
+              <span class="num text-dim">{{ inspection.clockProbe.detail }}</span>
+            </span>
+            <span
+              v-if="caps.reportsNps !== null"
+              class="tag"
+              :class="caps.reportsNps ? 'tone-good' : 'tone-warn'"
+              :title="
+                caps.reportsNps
+                  ? 'Emits info nps telemetry used by passive speed-drift checks'
+                  : 'No info nps reported during timed search; passive drift detection cannot measure this engine'
+              "
+            >
+              {{ caps.reportsNps ? 'Reports NPS' : 'No NPS' }}
+            </span>
+          </template>
+          <span v-else class="text-dim">
+            Capability probes (<span class="mono">go nodes</span>, timed search) not yet run — click
+            Re-inspect.
+          </span>
+          <span v-if="caps.chess960" class="tag tone-accent">Chess960</span>
         </div>
 
         <div v-if="inspection.options.length === 0" class="px-3 py-2.5 text-dense text-dim">

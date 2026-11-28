@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import {
+  evaluateClockProbe,
+  evaluateNodesProbe,
+  type EngineInspection,
+} from '../../engine/cache.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import type { RatingList, Row } from '../../ratings/list.ts';
 import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
 import {
   autoLadder,
+  capabilityCountsOf,
   familiesOf,
   familyOf,
   filterEngines,
@@ -181,6 +187,65 @@ describe('filterEngines', () => {
         (e) => e.id,
       ),
     ).not.toContain('chess-4.6');
+  });
+
+  it('counts and filters by cached UCI capabilities', () => {
+    const inspections = new Map<string, EngineInspection>([
+      [
+        'stockfish-10',
+        {
+          state: 'done',
+          idName: 'Stockfish 10',
+          idAuthor: 'SF',
+          startMs: 50,
+          options: [{ name: 'UCI_Chess960', type: 'check', defaultValue: 'false', range: '' }],
+          nodesProbe: evaluateNodesProbe({ move: 'e2e4', nodes: 10_200, elapsedMs: 12 }),
+          clockProbe: evaluateClockProbe({ move: 'e2e4', nps: 900_000, elapsedMs: 102 }),
+          error: '',
+        },
+      ],
+      [
+        'stash-9.0.1',
+        {
+          state: 'done',
+          idName: 'Stash',
+          idAuthor: 'St',
+          startMs: 40,
+          options: [],
+          nodesProbe: evaluateNodesProbe({
+            move: null,
+            nodes: null,
+            elapsedMs: 4000,
+            timedOut: true,
+          }),
+          clockProbe: evaluateClockProbe({ move: 'd2d4', nps: null, elapsedMs: 105 }),
+          error: '',
+        },
+      ],
+    ]);
+
+    expect(capabilityCountsOf(ENGINES, inspections)).toEqual({
+      'go-nodes': 1,
+      nps: 1,
+      chess960: 1,
+      inspected: 2,
+    });
+    expect(
+      filterEngines(
+        ENGINES,
+        ratings,
+        emptyFilter({ capabilities: new Set(['go-nodes', 'chess960']) }),
+        inspections,
+      ).map((e) => e.id),
+    ).toEqual(['stockfish-10']);
+    expect(
+      filterEngines(
+        ENGINES,
+        ratings,
+        emptyFilter({ capabilities: new Set(['inspected']) }),
+        inspections,
+      ).map((e) => e.id),
+    ).toEqual(['stockfish-10', 'stash-9.0.1']);
   });
 });
 

@@ -27,6 +27,7 @@ import { useTournaments } from '../../stores/tournaments.ts';
 import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
 import EnginePicker from './EnginePicker.vue';
+import NodesControlNotice from './NodesControlNotice.vue';
 import { groupOf } from './overview.ts';
 import {
   autoLadder,
@@ -1014,7 +1015,10 @@ const terse = 'text-dense text-dim';
                 have a dashed border.
               </HelpTip></span
             >
-            <ControlPicker v-model="control" :concurrency="concurrency" />
+            <div class="min-w-0">
+              <ControlPicker v-model="control" :concurrency="concurrency" />
+              <NodesControlNotice :control="control" :entrants="entrants" />
+            </div>
           </div>
           <div :class="row">
             <span :class="label">Opening</span>

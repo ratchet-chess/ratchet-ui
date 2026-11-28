@@ -1,12 +1,20 @@
 import { defineStore } from 'pinia';
 import { computed, reactive, ref } from 'vue';
 import {
+  CAPABILITY_PROBE_TIMEOUT_MS,
+  CLOCK_PROBE_MS,
+  NODES_PROBE_TARGET,
   cloneWasiReport,
+  evaluateClockProbe,
+  evaluateNodesProbe,
+  hasFullInspection,
   loadEngineCache,
   persistEngineInspection,
   persistEngineWasi,
   removeEngineCache,
+  type ClockProbe,
   type EngineInspection,
+  type NodesProbe,
   type WasiCheckReport,
 } from '../engine/cache.ts';
 import { parseServed, type ServedEngine } from '../engine/manifest.ts';
@@ -35,6 +43,43 @@ export interface UserEngine {
   sha256: string;
   /** ms since the epoch */
   added: number;
+}
+
+/** Live progress for a batch `inspectMany` run across uninspected or selected engines. */
+export interface BatchInspectState {
+  running: boolean;
+  done: number;
+  total: number;
+  passed: number;
+  failed: number;
+  active: string[];
+}
+
+/** Default bounded concurrency for `Inspect all` (avoids RAM spikes across large NNUE builds). */
+export const BATCH_INSPECT_CONCURRENCY = 2;
+
+const STARTUP_TIMEOUT_MS = 30_000;
+
+class ProbeTimeoutError extends Error {
+  constructor() {
+    super('timed out');
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ProbeTimeoutError()), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
 }
 
 /** Browser storage estimate for the origin, in bytes. */
@@ -145,9 +190,18 @@ export const useEngines = defineStore('engines', () => {
     ...user.value.filter((u) => !servedIds.value.has(u.id)).map(toServedEngine),
   ]);
 
-  /** shared UCI handshake cache across Engines and Play, keyed by engine id */
+  /** shared UCI handshake and capability cache across Engines, Play, and Tourneys, keyed by engine id */
   const inspections = reactive(new Map<string, EngineInspection>());
   const liveInspect = new Map<string, UciEngine>();
+  const batchInspect = reactive<BatchInspectState>({
+    running: false,
+    done: 0,
+    total: 0,
+    passed: 0,
+    failed: 0,
+    active: [],
+  });
+  let batchToken = 0;
   /** OPFS-backed `blob:` URLs for visitor engines, keyed by engine id */
   const blobUrls = new Map<string, { sha256: string; url: string }>();
 
@@ -381,20 +435,27 @@ export const useEngines = defineStore('engines', () => {
     });
   }
 
-  /** Records a completed UCI inspection (e.g. from a speed probe) and persists it. */
+  /** Records a completed UCI inspection (e.g. from a speed probe) and persists it, keeping any probes already cached. */
   function recordInspection(e: ServedEngine, insp: EngineInspection): void {
-    const state = reactive({ ...insp });
+    const prev = inspections.get(e.id);
+    const merged: EngineInspection = {
+      ...insp,
+      ...(insp.nodesProbe === undefined && prev?.nodesProbe ? { nodesProbe: prev.nodesProbe } : {}),
+      ...(insp.clockProbe === undefined && prev?.clockProbe ? { clockProbe: prev.clockProbe } : {}),
+    };
+    const state = reactive(merged);
     inspections.set(e.id, state);
     persistEngineInspection(e.id, e.sha256, state);
   }
 
   /**
-   * Starts `e` once to read its UCI identity and option list, caching the result by sha256.
-   * Reuses an existing completed or in-flight inspection unless `force` is true.
+   * Starts `e` once to read its UCI identity, option list, brief timed-search (`go movetime`)
+   * + `info nps` telemetry, and `go nodes` support, caching the result by sha256.
+   * Reuses an existing full or in-flight inspection unless `force` is true.
    */
   async function inspect(e: ServedEngine, force = false): Promise<EngineInspection> {
     const existing = inspections.get(e.id);
-    if (!force && existing && (existing.state === 'done' || existing.state === 'loading')) {
+    if (!force && existing && (existing.state === 'loading' || hasFullInspection(existing))) {
       return existing;
     }
     liveInspect.get(e.id)?.terminate();
@@ -408,21 +469,106 @@ export const useEngines = defineStore('engines', () => {
     });
     inspections.set(e.id, state);
     const t0 = performance.now();
-    const engine = new UciEngine(workerUrl(e));
+    let engine = new UciEngine(workerUrl(e));
     liveInspect.set(e.id, engine);
+    const isCurrent = () => inspections.get(e.id) === state;
+
     try {
-      const id = await engine.identify();
-      await engine.ready();
-      if (inspections.get(e.id) !== state) return state;
+      const id = await withTimeout(engine.identify(), STARTUP_TIMEOUT_MS);
+      await withTimeout(engine.ready(), STARTUP_TIMEOUT_MS);
+      if (!isCurrent()) return state;
       state.idName = id.name;
       state.idAuthor = id.author;
       state.startMs = performance.now() - t0;
       state.options = parseOptionsList(id.options);
+
+      // Probe 1: brief timed search to verify legal bestmove and `info nps` telemetry
+      let clockProbe: ClockProbe;
+      let clockTimedOut = false;
+      {
+        let lastNps: number | null = null;
+        const ct0 = performance.now();
+        try {
+          engine.send('ucinewgame');
+          await withTimeout(engine.ready(), CAPABILITY_PROBE_TIMEOUT_MS);
+          const best = await withTimeout(
+            engine.go('startpos', `movetime ${CLOCK_PROBE_MS}`, (info) => {
+              if (info.nps !== undefined && info.nps > 0) lastNps = info.nps;
+            }),
+            CAPABILITY_PROBE_TIMEOUT_MS,
+          );
+          clockProbe = evaluateClockProbe({
+            move: best.move,
+            nps: lastNps,
+            elapsedMs: performance.now() - ct0,
+          });
+        } catch (err) {
+          clockTimedOut = err instanceof ProbeTimeoutError;
+          clockProbe = evaluateClockProbe({
+            move: null,
+            nps: lastNps,
+            elapsedMs: performance.now() - ct0,
+            timedOut: clockTimedOut,
+            error: clockTimedOut ? undefined : err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      if (!isCurrent()) return state;
+
+      // If the timed probe hung the Worker, respawn a clean Worker before testing `go nodes`
+      if (clockTimedOut) {
+        engine.terminate();
+        engine = new UciEngine(workerUrl(e));
+        liveInspect.set(e.id, engine);
+        await withTimeout(engine.identify(), STARTUP_TIMEOUT_MS);
+        await withTimeout(engine.ready(), STARTUP_TIMEOUT_MS);
+        if (!isCurrent()) return state;
+      }
+
+      // Probe 2: fixed-node search (`go nodes 10000`) to detect engines that ignore node limits
+      let nodesProbe: NodesProbe;
+      {
+        let lastNodes: number | null = null;
+        const nt0 = performance.now();
+        try {
+          engine.send('ucinewgame');
+          await withTimeout(engine.ready(), CAPABILITY_PROBE_TIMEOUT_MS);
+          const best = await withTimeout(
+            engine.go('startpos', `nodes ${NODES_PROBE_TARGET}`, (info) => {
+              if (info.nodes !== undefined) lastNodes = info.nodes;
+            }),
+            CAPABILITY_PROBE_TIMEOUT_MS,
+          );
+          nodesProbe = evaluateNodesProbe({
+            move: best.move,
+            nodes: lastNodes,
+            elapsedMs: performance.now() - nt0,
+          });
+        } catch (err) {
+          const timedOut = err instanceof ProbeTimeoutError;
+          nodesProbe = evaluateNodesProbe({
+            move: null,
+            nodes: lastNodes,
+            elapsedMs: performance.now() - nt0,
+            timedOut,
+            error: timedOut ? undefined : err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      if (!isCurrent()) return state;
+
+      state.clockProbe = clockProbe;
+      state.nodesProbe = nodesProbe;
       state.state = 'done';
       persistEngineInspection(e.id, e.sha256, state);
     } catch (err) {
-      if (inspections.get(e.id) === state) {
-        state.error = err instanceof Error ? err.message : String(err);
+      if (isCurrent()) {
+        state.error =
+          err instanceof ProbeTimeoutError
+            ? `Timed out after ${Math.round(STARTUP_TIMEOUT_MS / 1000)} s`
+            : err instanceof Error
+              ? err.message
+              : String(err);
         state.state = 'failed';
       }
     } finally {
@@ -430,6 +576,78 @@ export const useEngines = defineStore('engines', () => {
       if (liveInspect.get(e.id) === engine) liveInspect.delete(e.id);
     }
     return state;
+  }
+
+  /** Cancels any active batch inspection and terminates its in-flight Workers. */
+  function stopBatchInspect(): void {
+    batchToken++;
+    for (const id of batchInspect.active) {
+      liveInspect.get(id)?.terminate();
+      liveInspect.delete(id);
+      const cur = inspections.get(id);
+      if (cur?.state === 'loading') inspections.delete(id);
+    }
+    batchInspect.running = false;
+    batchInspect.active = [];
+  }
+
+  /**
+   * Inspects `targets` with bounded concurrency (`BATCH_INSPECT_CONCURRENCY`), persisting each
+   * engine to `ratchet-ui.engine-cache` as it finishes so stopping is resumable.
+   */
+  async function inspectMany(
+    targets: readonly ServedEngine[],
+    opts: { force?: boolean; concurrency?: number } = {},
+  ): Promise<void> {
+    const todo = opts.force
+      ? [...targets]
+      : targets.filter((e) => !hasFullInspection(inspections.get(e.id)));
+    if (todo.length === 0) return;
+
+    stopBatchInspect();
+    const myToken = ++batchToken;
+    batchInspect.running = true;
+    batchInspect.done = 0;
+    batchInspect.total = todo.length;
+    batchInspect.passed = 0;
+    batchInspect.failed = 0;
+    batchInspect.active = [];
+
+    let cursor = 0;
+    const width = Math.max(1, Math.min(opts.concurrency ?? BATCH_INSPECT_CONCURRENCY, todo.length));
+
+    const worker = async (): Promise<void> => {
+      while (myToken === batchToken) {
+        const next = todo[cursor++];
+        if (!next) return;
+        batchInspect.active = [...batchInspect.active, next.id];
+        try {
+          const res = await inspect(next, opts.force ?? false);
+          if (myToken !== batchToken) return;
+          batchInspect.done++;
+          if (
+            res.state === 'done' &&
+            res.nodesProbe?.status === 'pass' &&
+            res.clockProbe?.status === 'pass'
+          ) {
+            batchInspect.passed++;
+          } else {
+            batchInspect.failed++;
+          }
+        } finally {
+          batchInspect.active = batchInspect.active.filter((id) => id !== next.id);
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: width }, () => worker()));
+    } finally {
+      if (myToken === batchToken) {
+        batchInspect.running = false;
+        batchInspect.active = [];
+      }
+    }
   }
 
   return {
@@ -441,11 +659,14 @@ export const useEngines = defineStore('engines', () => {
     loaded,
     storage,
     inspections,
+    batchInspect,
     load,
     addUser,
     removeUser,
     mergeList,
     inspect,
+    inspectMany,
+    stopBatchInspect,
     recordInspection,
     workerUrl,
     wasmUrl,
