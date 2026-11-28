@@ -58,8 +58,19 @@ function picked(e: Event): void {
 
 const userBytes = computed(() => books.user.reduce((n, b) => n + b.bytes, 0));
 const userEngineBytes = computed(() => engines.user.reduce((n, e) => n + e.bytes, 0));
+const clearingCache = ref(false);
 const when = (ms: number | null) =>
   ms === null ? 'never' : whenText(new Date(ms).toISOString(), Date.now());
+
+async function clearEngineCache(): Promise<void> {
+  clearingCache.value = true;
+  try {
+    await engines.clearCache();
+    await backup.readStorage();
+  } finally {
+    clearingCache.value = false;
+  }
+}
 
 onMounted(() => {
   void backup.readStorage();
@@ -112,7 +123,9 @@ onMounted(() => {
   </Panel>
 
   <Panel title="Browser storage">
-    <div class="grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-1 px-3 py-2.5 text-dense">
+    <div
+      class="grid grid-cols-[max-content_1fr] items-baseline gap-x-3.5 gap-y-1.5 px-3 py-2.5 text-dense"
+    >
       <span class="text-dim">Used</span>
       <span class="num">
         <template v-if="backup.usage">
@@ -135,12 +148,34 @@ onMounted(() => {
           </HelpTip>
         </template>
       </span>
+      <span class="text-dim">Engine cache</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <span class="num">
+          <template v-if="engines.cachedCount > 0">
+            {{ bytes(engines.cachedBytes) }} · {{ engines.cachedCount }}
+            {{ engines.cachedCount === 1 ? 'engine' : 'engines' }}
+          </template>
+          <template v-else>Empty</template>
+        </span>
+        <button
+          type="button"
+          class="btn-sm"
+          :disabled="clearingCache || engines.cachedCount === 0"
+          @click="clearEngineCache"
+        >
+          {{ clearingCache ? 'Clearing…' : 'Clear engine cache' }}
+        </button>
+        <HelpTip>
+          Served WASI builds cached in browser storage so matches and tournaments do not re-download
+          them. Clearing re-downloads engines on next use.
+        </HelpTip>
+      </span>
     </div>
   </Panel>
 
   <BackupReview v-if="backup.review" :review="backup.review" />
 
-  <Panel title="Backup" note="excludes pulled books">
+  <Panel title="Backup" note="excludes pulled books and engine cache">
     <div
       class="grid grid-cols-[max-content_1fr] items-center gap-x-3.5 gap-y-2 px-3 py-2.5 text-dense"
     >

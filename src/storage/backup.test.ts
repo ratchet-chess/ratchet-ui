@@ -70,6 +70,7 @@ describe('the layout', () => {
     expect(inLayout('tournaments/x/notes.txt', false)).toBe(false);
     expect(inLayout('tournaments/../games.jsonl', false)).toBe(false);
     expect(inLayout('books/8moves_v3.pgn', true)).toBe(false);
+    expect(inLayout('engine-cache/stockfish-10.abcdef012345.wasm', true, true)).toBe(false);
     expect(inLayout('user-books/mine.pgn', false)).toBe(false);
     expect(inLayout('user-books/mine.pgn', true)).toBe(true);
     expect(inLayout('user-engines/my-eng.wasm', true, false)).toBe(false);

@@ -233,6 +233,10 @@ export const useTournaments = defineStore('tournaments', () => {
       run = new Run(config, players, control, item.state, {
         opening: async (pair) =>
           config.book ? books.openingAt(config.book, pick(config.seed, pair)) : undefined,
+        workerUrl: async (entrant) => {
+          const entry = engines.list.find((e) => e.id === entrant.id);
+          return entry ? engines.ensureWorkerUrl(entry) : entrant.workerUrl;
+        },
         savePair: async (p) => {
           await appendText(path, 'pairs.jsonl', `${JSON.stringify(p)}\n`);
         },

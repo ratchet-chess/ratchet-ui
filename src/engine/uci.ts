@@ -27,7 +27,8 @@ export class UciEngine {
 
   constructor(workerUrl: string) {
     this.worker = new Worker(workerUrl);
-    this.worker.onmessage = (e: MessageEvent<string>) => {
+    this.worker.onmessage = (e: MessageEvent<unknown>) => {
+      if (typeof e.data !== 'string') return;
       // the host's report that the build did not load or run; the Worker closes after it
       if (e.data.startsWith('info string error:')) {
         this.fail(new Error(e.data.slice('info string error:'.length).trim()));
@@ -41,6 +42,10 @@ export class UciEngine {
       e.preventDefault();
       const file = workerUrl.slice(workerUrl.lastIndexOf('/') + 1);
       this.fail(new Error(`${file} failed: ${e.message || 'it did not load'}`));
+    };
+    this.worker.onmessageerror = () => {
+      const file = workerUrl.slice(workerUrl.lastIndexOf('/') + 1);
+      this.fail(new Error(`${file} failed: unreadable worker message`));
     };
   }
 

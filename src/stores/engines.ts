@@ -20,7 +20,15 @@ import {
 import { parseServed, type ServedEngine } from '../engine/manifest.ts';
 import { parseOptionsList } from '../engine/options.ts';
 import { UciEngine } from '../engine/uci.ts';
-import { readFile, readText, removeFile, writeStream, writeText } from '../storage/opfs.ts';
+import {
+  files,
+  readFile,
+  readText,
+  removeFile,
+  removeFolder,
+  writeStream,
+  writeText,
+} from '../storage/opfs.ts';
 
 /** where the app serves the engines' files, below its base path */
 const enginesBase = `${import.meta.env.BASE_URL}engines/`;
@@ -28,6 +36,8 @@ const enginesBase = `${import.meta.env.BASE_URL}engines/`;
 /** the OPFS folder of visitor-added WASI engines and their index */
 export const USER_ENGINES = 'user-engines';
 export const USER_ENGINES_LIST = 'list.json';
+/** the OPFS folder of cached served `.wasm` builds (excluded from backups; re-fetched on demand) */
+export const ENGINE_CACHE = 'engine-cache';
 /** `ServedEngine.source` for a visitor's build stored in browser OPFS (distinct from `local`) */
 export const IN_BROWSER_SOURCE = 'in browser';
 
@@ -59,10 +69,73 @@ export interface BatchInspectState {
 export const BATCH_INSPECT_CONCURRENCY = 2;
 
 const STARTUP_TIMEOUT_MS = 30_000;
+/** Inactivity timeout while streaming a served `.wasm` binary into OPFS cache. */
+const CACHE_STALL_TIMEOUT_MS = 30_000;
 
 class ProbeTimeoutError extends Error {
   constructor() {
     super('timed out');
+  }
+}
+
+class DownloadStallError extends Error {
+  constructor(label: string, ms: number, options?: ErrorOptions) {
+    super(`${label}: download stalled after ${Math.round(ms / 1000)} s`, options);
+  }
+}
+
+/** Content-addressed OPFS cache file name for a served engine release. */
+export function cacheFileName(id: string, sha256: string): string {
+  return `${id}.${sha256.slice(0, 12)}.wasm`;
+}
+
+/** Downloads a `.wasm` binary, aborting if no bytes arrive for `stallTimeoutMs`. */
+export async function fetchWasmBytes(
+  url: string,
+  label: string,
+  stallTimeoutMs = CACHE_STALL_TIMEOUT_MS,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resetTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      ac.abort();
+    }, stallTimeoutMs);
+  };
+  resetTimer();
+  try {
+    const res = await fetch(url, { signal: ac.signal });
+    if (!res.ok) throw new Error(`${label}: ${res.status} ${res.statusText}`);
+    if (!res.body) {
+      return new Uint8Array(await res.arrayBuffer());
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        resetTimer();
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return out;
+  } catch (err) {
+    if (ac.signal.aborted) throw new DownloadStallError(label, stallTimeoutMs, { cause: err });
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -204,6 +277,21 @@ export const useEngines = defineStore('engines', () => {
   let batchToken = 0;
   /** OPFS-backed `blob:` URLs for visitor engines, keyed by engine id */
   const blobUrls = new Map<string, { sha256: string; url: string }>();
+  /** OPFS-backed `blob:` URLs for cached served engines, keyed by engine id */
+  const cachedBlobUrls = new Map<string, { sha256: string; url: string }>();
+  /** Size in bytes of each served engine cached in OPFS, keyed by engine id */
+  const cachedSizes = reactive(new Map<string, number>());
+  /** Deduplicated in-flight downloads for served engines, keyed by `<id>:<sha256>` */
+  const inFlightCache = new Map<string, Promise<string>>();
+  /** Bumped by `clearCache` so an in-flight download from before a clear does not repopulate cache */
+  let cacheEpoch = 0;
+
+  const cachedCount = computed(() => cachedSizes.size);
+  const cachedBytes = computed(() => {
+    let total = 0;
+    for (const n of cachedSizes.values()) total += n;
+    return total;
+  });
 
   let servedLoaded = false;
   let loading: Promise<void> | null = null;
@@ -218,17 +306,25 @@ export const useEngines = defineStore('engines', () => {
     return run;
   }
 
-  /** the direct URL of `engine`'s .wasm module (served path or OPFS-backed blob URL) */
-  const wasmUrl = (engine: ServedEngine) =>
-    engine.source === IN_BROWSER_SOURCE
-      ? (blobUrls.get(engine.id)?.url ?? '')
-      : `${enginesBase}${engine.wasm}`;
+  // ── engine URLs and served `.wasm` OPFS cache ────────────────────────────
+
+  /** the direct URL of `engine`'s .wasm module (OPFS-backed blob URL when cached, else served path) */
+  const wasmUrl = (engine: ServedEngine): string => {
+    if (engine.source === IN_BROWSER_SOURCE) return blobUrls.get(engine.id)?.url ?? '';
+    const cached = cachedBlobUrls.get(engine.id);
+    if (cached?.sha256 === engine.sha256) return cached.url;
+    return `${enginesBase}${engine.wasm}`;
+  };
 
   /** the Worker URL that runs `engine` in the host */
-  const workerUrl = (engine: ServedEngine) =>
-    engine.source === IN_BROWSER_SOURCE
-      ? `${enginesBase}${host.value}#${blobUrls.get(engine.id)?.url ?? ''}`
-      : `${enginesBase}${host.value}#${engine.wasm}`;
+  const workerUrl = (engine: ServedEngine): string => {
+    if (engine.source === IN_BROWSER_SOURCE) {
+      return `${enginesBase}${host.value}#${blobUrls.get(engine.id)?.url ?? ''}`;
+    }
+    const cached = cachedBlobUrls.get(engine.id);
+    if (cached?.sha256 === engine.sha256) return `${enginesBase}${host.value}#${cached.url}`;
+    return `${enginesBase}${host.value}#${engine.wasm}`;
+  };
 
   async function estimate(): Promise<void> {
     const e = await (navigator as Partial<Navigator>).storage?.estimate().catch(() => undefined);
@@ -249,6 +345,160 @@ export const useEngines = defineStore('engines', () => {
     URL.revokeObjectURL(prev.url);
     blobUrls.delete(id);
   }
+
+  function setCachedBlobUrl(id: string, sha256: string, file: Blob): string {
+    const prev = cachedBlobUrls.get(id);
+    if (prev?.sha256 === sha256) return prev.url;
+    if (prev) URL.revokeObjectURL(prev.url);
+    const url = URL.createObjectURL(file);
+    cachedBlobUrls.set(id, { sha256, url });
+    return url;
+  }
+
+  function revokeCachedBlobUrl(id: string): void {
+    const prev = cachedBlobUrls.get(id);
+    if (!prev) return;
+    URL.revokeObjectURL(prev.url);
+    cachedBlobUrls.delete(id);
+  }
+
+  /** Reads cached served `.wasm` files from OPFS, binds their `blob:` URLs, and drops stale files. */
+  async function loadCache(): Promise<void> {
+    const epoch = cacheEpoch;
+    try {
+      const byFile = new Map(served.value.map((e) => [cacheFileName(e.id, e.sha256), e] as const));
+      const entries = await files([ENGINE_CACHE]);
+      if (epoch !== cacheEpoch) return;
+      const seen = new Set<string>();
+      for (const name of entries) {
+        const engine = byFile.get(name);
+        if (!engine) {
+          await removeFile([ENGINE_CACHE], name).catch(() => undefined);
+          continue;
+        }
+        const file = await readFile([ENGINE_CACHE], name);
+        if (epoch !== cacheEpoch) return;
+        if (!file || (engine.bytes !== null && engine.bytes > 0 && file.size !== engine.bytes)) {
+          await removeFile([ENGINE_CACHE], name).catch(() => undefined);
+          continue;
+        }
+        seen.add(engine.id);
+        setCachedBlobUrl(engine.id, engine.sha256, file);
+        cachedSizes.set(engine.id, file.size);
+      }
+      for (const id of cachedBlobUrls.keys()) {
+        if (!seen.has(id)) revokeCachedBlobUrl(id);
+      }
+      for (const id of cachedSizes.keys()) {
+        if (!seen.has(id)) cachedSizes.delete(id);
+      }
+    } catch {
+      // OPFS unavailable in restricted contexts; keep served HTTP URLs usable
+    }
+  }
+
+  /**
+   * Ensures `engine`'s `.wasm` is cached in OPFS and returns its disk-backed `blob:` URL.
+   * Deduplicates concurrent downloads per engine hash and falls back to the served URL when OPFS
+   * is unavailable or full.
+   */
+  async function ensureWasmUrl(engine: ServedEngine): Promise<string> {
+    if (engine.source === IN_BROWSER_SOURCE) return blobUrls.get(engine.id)?.url ?? '';
+    const cached = cachedBlobUrls.get(engine.id);
+    if (cached?.sha256 === engine.sha256) return cached.url;
+    const key = `${engine.id}:${engine.sha256}`;
+    const pending = inFlightCache.get(key);
+    if (pending) return pending;
+
+    const fallback = `${enginesBase}${engine.wasm}`;
+    const fileName = cacheFileName(engine.id, engine.sha256);
+    const epoch = cacheEpoch;
+
+    const job = (async (): Promise<string> => {
+      // Another tab may already have written this exact release into OPFS
+      try {
+        const existing = await readFile([ENGINE_CACHE], fileName);
+        if (
+          existing &&
+          (engine.bytes === null || engine.bytes <= 0 || existing.size === engine.bytes)
+        ) {
+          if (epoch !== cacheEpoch) return fallback;
+          const url = setCachedBlobUrl(engine.id, engine.sha256, existing);
+          cachedSizes.set(engine.id, existing.size);
+          return url;
+        }
+      } catch {
+        // OPFS unavailable; continue to fetch below
+      }
+
+      let wasmBytes: Uint8Array<ArrayBuffer>;
+      try {
+        wasmBytes = await fetchWasmBytes(fallback, engine.wasm);
+      } catch (err) {
+        if (!(err instanceof DownloadStallError)) throw err;
+        wasmBytes = await fetchWasmBytes(fallback, engine.wasm);
+      }
+
+      if (engine.sha256) {
+        const got = hex(await crypto.subtle.digest('SHA-256', wasmBytes));
+        if (got !== engine.sha256) {
+          throw new Error(`${engine.wasm} hashes to ${got}, expected ${engine.sha256}`);
+        }
+      }
+
+      if (epoch !== cacheEpoch) return fallback;
+
+      try {
+        const blob = new Blob([wasmBytes], { type: 'application/wasm' });
+        await writeStream([ENGINE_CACHE], fileName, blob.stream());
+        if (epoch !== cacheEpoch) {
+          await removeFile([ENGINE_CACHE], fileName).catch(() => undefined);
+          return fallback;
+        }
+        const file = await readFile([ENGINE_CACHE], fileName);
+        if (!file || file.size !== wasmBytes.byteLength) {
+          await removeFile([ENGINE_CACHE], fileName).catch(() => undefined);
+          return fallback;
+        }
+        const url = setCachedBlobUrl(engine.id, engine.sha256, file);
+        cachedSizes.set(engine.id, file.size);
+        void estimate();
+        return url;
+      } catch {
+        await removeFile([ENGINE_CACHE], fileName).catch(() => undefined);
+        return fallback;
+      }
+    })();
+
+    inFlightCache.set(key, job);
+    try {
+      return await job;
+    } finally {
+      if (inFlightCache.get(key) === job) inFlightCache.delete(key);
+    }
+  }
+
+  /** Ensures `engine`'s `.wasm` is cached in OPFS and returns its Worker URL. */
+  async function ensureWorkerUrl(engine: ServedEngine): Promise<string> {
+    if (engine.source === IN_BROWSER_SOURCE) {
+      return `${enginesBase}${host.value}#${blobUrls.get(engine.id)?.url ?? ''}`;
+    }
+    const wasm = await ensureWasmUrl(engine);
+    const target = wasm === `${enginesBase}${engine.wasm}` ? engine.wasm : wasm;
+    return `${enginesBase}${host.value}#${target}`;
+  }
+
+  /** Removes all cached served `.wasm` builds from OPFS and revokes their `blob:` URLs. */
+  async function clearCache(): Promise<void> {
+    cacheEpoch++;
+    inFlightCache.clear();
+    for (const id of cachedBlobUrls.keys()) revokeCachedBlobUrl(id);
+    cachedSizes.clear();
+    await removeFolder([], ENGINE_CACHE).catch(() => undefined);
+    await estimate();
+  }
+
+  // ── manifest and visitor engines ─────────────────────────────────────────
 
   function hydrateInspections(entries: readonly ServedEngine[]): void {
     const saved = loadEngineCache();
@@ -305,6 +555,7 @@ export const useEngines = defineStore('engines', () => {
         }
       }
       await loadUser();
+      if (servedLoaded) await loadCache();
       loaded.value = servedLoaded || user.value.length > 0;
       hydrateInspections(list.value);
       await estimate();
@@ -435,6 +686,8 @@ export const useEngines = defineStore('engines', () => {
     });
   }
 
+  // ── UCI inspection and capability probes ─────────────────────────────────
+
   /** Records a completed UCI inspection (e.g. from a speed probe) and persists it, keeping any probes already cached. */
   function recordInspection(e: ServedEngine, insp: EngineInspection): void {
     const prev = inspections.get(e.id);
@@ -468,12 +721,15 @@ export const useEngines = defineStore('engines', () => {
       error: '',
     });
     inspections.set(e.id, state);
-    const t0 = performance.now();
-    let engine = new UciEngine(workerUrl(e));
-    liveInspect.set(e.id, engine);
     const isCurrent = () => inspections.get(e.id) === state;
+    let engine: UciEngine | null = null;
 
     try {
+      const url = await ensureWorkerUrl(e);
+      if (!isCurrent()) return state;
+      const t0 = performance.now();
+      engine = new UciEngine(url);
+      liveInspect.set(e.id, engine);
       const id = await withTimeout(engine.identify(), STARTUP_TIMEOUT_MS);
       await withTimeout(engine.ready(), STARTUP_TIMEOUT_MS);
       if (!isCurrent()) return state;
@@ -518,7 +774,9 @@ export const useEngines = defineStore('engines', () => {
       // If the timed probe hung the Worker, respawn a clean Worker before testing `go nodes`
       if (clockTimedOut) {
         engine.terminate();
-        engine = new UciEngine(workerUrl(e));
+        const respawnUrl = await ensureWorkerUrl(e);
+        if (!isCurrent()) return state;
+        engine = new UciEngine(respawnUrl);
         liveInspect.set(e.id, engine);
         await withTimeout(engine.identify(), STARTUP_TIMEOUT_MS);
         await withTimeout(engine.ready(), STARTUP_TIMEOUT_MS);
@@ -572,8 +830,8 @@ export const useEngines = defineStore('engines', () => {
         state.state = 'failed';
       }
     } finally {
-      engine.terminate();
-      if (liveInspect.get(e.id) === engine) liveInspect.delete(e.id);
+      engine?.terminate();
+      if (engine && liveInspect.get(e.id) === engine) liveInspect.delete(e.id);
     }
     return state;
   }
@@ -658,17 +916,22 @@ export const useEngines = defineStore('engines', () => {
     error,
     loaded,
     storage,
+    cachedCount,
+    cachedBytes,
     inspections,
     batchInspect,
     load,
     addUser,
     removeUser,
     mergeList,
+    clearCache,
     inspect,
     inspectMany,
     stopBatchInspect,
     recordInspection,
     workerUrl,
     wasmUrl,
+    ensureWorkerUrl,
+    ensureWasmUrl,
   };
 });

@@ -137,6 +137,20 @@ export async function folders(path: string[]): Promise<string[]> {
   return out;
 }
 
+/** the names of the files in a folder; none when it does not exist */
+export async function files(path: string[]): Promise<string[]> {
+  let d: FileSystemDirectoryHandle;
+  try {
+    d = await folder(path, false);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'NotFoundError') return [];
+    throw e;
+  }
+  const out: string[] = [];
+  for await (const [name, handle] of d.entries()) if (handle.kind === 'file') out.push(name);
+  return out;
+}
+
 /** deletes a file; a file that does not exist is already deleted */
 export function removeFile(path: string[], file: string): Promise<void> {
   return exclusive(async () => {

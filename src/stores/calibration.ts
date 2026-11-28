@@ -91,7 +91,8 @@ export const useCalibration = defineStore('calibration', () => {
 
     const workers: UciEngine[] = [];
     try {
-      const url = engines.workerUrl(engine);
+      const url = await engines.ensureWorkerUrl(engine);
+      if (isStaleRun(mine)) return;
       for (let i = 0; i < copies; i++) {
         const w = new UciEngine(url);
         workers.push(w);

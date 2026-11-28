@@ -405,8 +405,10 @@ export function usePlay() {
         }
         const entry = entryOf(player);
         if (!entry) throw new Error(`Engine "${player.id}" is not available`);
+        const url = await engines.ensureWorkerUrl(entry);
+        if (!isLive()) return;
         const t0 = performance.now();
-        const w = new UciEngine(engines.workerUrl(entry));
+        const w = new UciEngine(url);
         workers[c] = w;
         const id = await w.identify();
         if (!isLive()) return;

@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServedEngine } from '../engine/manifest.ts';
-import { defaultEngine, defaultEngineId, isUserEngine, isValidEngineId } from './engines.ts';
+import {
+  cacheFileName,
+  defaultEngine,
+  defaultEngineId,
+  fetchWasmBytes,
+  isUserEngine,
+  isValidEngineId,
+} from './engines.ts';
 
 describe('engine id helpers', () => {
   it('derives a clean default engine id from a filename', () => {
@@ -79,5 +86,56 @@ describe('engine id helpers', () => {
     ).toBe('ratchetHCE-0.4.0');
     expect(defaultEngine([mk('clovis-iii'), mk('stockfish-10')])?.id).toBe('stockfish-10');
     expect(defaultEngine([])).toBeUndefined();
+  });
+});
+
+describe('served engine cache helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('builds a content-addressed OPFS cache filename from engine id and sha256 prefix', () => {
+    expect(
+      cacheFileName(
+        'viridithas-20.0.0',
+        'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+      ),
+    ).toBe('viridithas-20.0.0.abcdef012345.wasm');
+  });
+
+  it('streams wasm bytes cleanly from fetchWasmBytes', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0, 0x61, 0x73, 0x6d]));
+        controller.enqueue(new Uint8Array([1, 0, 0, 0]));
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(stream, { status: 200 }));
+    const bytes = await fetchWasmBytes('/engines/test.wasm', 'test.wasm', 500);
+    expect([...bytes]).toEqual([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+  });
+
+  it('aborts fetchWasmBytes when a download stream stalls', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    await expect(fetchWasmBytes('/engines/slow.wasm', 'slow.wasm', 20)).rejects.toThrow(
+      /download stalled/,
+    );
+  });
+
+  it('rejects non-ok HTTP responses in fetchWasmBytes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('missing', { status: 404, statusText: 'Not Found' }),
+    );
+    await expect(fetchWasmBytes('/engines/missing.wasm', 'missing.wasm', 500)).rejects.toThrow(
+      'missing.wasm: 404 Not Found',
+    );
   });
 });

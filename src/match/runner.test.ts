@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseControl } from '../chess/clock.ts';
 import { BYE, type TournamentConfig } from './format.ts';
-import { Run, stateOf, unfinished } from './runner.ts';
+import { problemOf } from './referee.ts';
+import { Run, stateOf, unfinished, type RunnerEngine } from './runner.ts';
 import type { GameRecord, PairRecord } from './summary.ts';
 
 const pair = (n: number, b = 1): PairRecord => ({ pair: n, a: 0, b, round: n, opening: '' });
@@ -130,5 +131,168 @@ describe('Run stop and error invariants', () => {
     expect(state.error).toBe('quota exceeded');
     expect(savedEnds).toEqual(['stopped']);
     expect(state.games).toEqual([]);
+  });
+
+  it('retries once when an engine stalls on startup, then plays out the game', async () => {
+    const cfg: TournamentConfig = {
+      ...baseConfig,
+      format: { kind: 'match', pairs: 1, sprt: null },
+      book: '',
+      paired: false,
+    };
+    const tc = parseControl('10+0.1');
+    if (!tc) throw new Error('control');
+    const state = stateOf(cfg, [], []);
+    const resolvedUrls: string[] = [];
+    const terminated: number[] = [];
+    // Fool's mate in 4 plies so the game ends cleanly once both sides start
+    const moves = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
+    let moveIdx = 0;
+    let calls = 0;
+    let doneResolve: (() => void) | undefined;
+    const finished = new Promise<void>((r) => {
+      doneResolve = r;
+    });
+
+    const run = new Run(
+      cfg,
+      [
+        { id: 'a', name: 'Engine A', workerUrl: 'http://raw/a' },
+        { id: 'b', name: 'Engine B', workerUrl: 'http://raw/b' },
+      ],
+      tc,
+      state,
+      {
+        opening: async () => undefined,
+        workerUrl: async (e) => {
+          const url = `blob:cached/${e.id}`;
+          resolvedUrls.push(url);
+          return url;
+        },
+        startTimeoutMs: 25,
+        createEngine: (): RunnerEngine => {
+          const id = ++calls;
+          // First attempt for White hangs forever in identify()
+          if (id === 1) {
+            return {
+              identify: () =>
+                new Promise(() => {
+                  // intentionally never resolves to simulate a hung startup
+                }),
+              send: () => undefined,
+              ready: async () => undefined,
+              go: async () => ({ move: '0000' }),
+              stop: () => undefined,
+              terminate: () => {
+                terminated.push(id);
+              },
+            };
+          }
+          return {
+            identify: async () => ({ name: 'ok', author: '', options: [] }),
+            send: () => undefined,
+            ready: async () => undefined,
+            go: async () => ({ move: moves[moveIdx++] ?? '0000' }),
+            stop: () => undefined,
+            terminate: () => {
+              terminated.push(id);
+            },
+          };
+        },
+        savePair: async () => undefined,
+        saveGame: async () => undefined,
+        saveEnd: async () => {
+          doneResolve?.();
+        },
+      },
+    );
+
+    run.start();
+    await finished;
+
+    expect(calls).toBe(3);
+    expect(terminated).toContain(1);
+    expect(resolvedUrls).toEqual(['blob:cached/a', 'blob:cached/a', 'blob:cached/b']);
+    expect(state.status).toBe('done');
+    expect(state.games).toHaveLength(1);
+    expect(state.games[0]?.result).toBe('0-1');
+    expect(state.games[0]?.reason).toBe('checkmate');
+  });
+
+  it('forfeits the stalled side after one retry instead of hanging live forever', async () => {
+    const cfg: TournamentConfig = {
+      ...baseConfig,
+      format: { kind: 'match', pairs: 1, sprt: null },
+      book: '',
+      paired: false,
+    };
+    const tc = parseControl('10+0.1');
+    if (!tc) throw new Error('control');
+    const state = stateOf(cfg, [], []);
+    let blackAttempts = 0;
+    let terminated = 0;
+    let doneResolve: (() => void) | undefined;
+    const finished = new Promise<void>((r) => {
+      doneResolve = r;
+    });
+
+    const run = new Run(
+      cfg,
+      [
+        { id: 'a', name: 'Engine A', workerUrl: 'blob:a' },
+        { id: 'b', name: 'Engine B', workerUrl: 'blob:b' },
+      ],
+      tc,
+      state,
+      {
+        opening: async () => undefined,
+        startTimeoutMs: 20,
+        createEngine: (url): RunnerEngine => {
+          if (url === 'blob:b') {
+            blackAttempts++;
+            // Both Black attempts hang in ready()
+            return {
+              identify: async () => ({ name: 'b', author: '', options: [] }),
+              send: () => undefined,
+              ready: () =>
+                new Promise(() => {
+                  // intentionally never resolves to simulate a hung ready()
+                }),
+              go: async () => ({ move: '0000' }),
+              stop: () => undefined,
+              terminate: () => {
+                terminated++;
+              },
+            };
+          }
+          return {
+            identify: async () => ({ name: 'a', author: '', options: [] }),
+            send: () => undefined,
+            ready: async () => undefined,
+            go: async () => ({ move: 'e2e4' }),
+            stop: () => undefined,
+            terminate: () => {
+              terminated++;
+            },
+          };
+        },
+        savePair: async () => undefined,
+        saveGame: async () => undefined,
+        saveEnd: async () => {
+          doneResolve?.();
+        },
+      },
+    );
+
+    run.start();
+    await finished;
+
+    expect(blackAttempts).toBe(2);
+    expect(terminated).toBe(3);
+    expect(state.status).toBe('done');
+    expect(state.live).toEqual([]);
+    expect(state.games).toHaveLength(1);
+    expect(state.games[0]?.result).toBe('1-0');
+    expect(problemOf(state.games[0]?.reason ?? '')).toBe('failed');
   });
 });

@@ -9,6 +9,8 @@ import { BYE, gameNumber, gamesPerPair, type TournamentConfig } from './format.t
 import { forfeitReason, playOut, type Side } from './referee.ts';
 import { summarize, type GameRecord, type PairRecord, type Summary } from './summary.ts';
 
+// ── live snapshot types and helpers ────────────────────────────────────────
+
 /** One engine of a tournament. */
 export interface Entrant {
   /** the engine's id; a field may hold one engine twice */
@@ -112,6 +114,30 @@ interface LiveSession {
 
 /** Maximum finished sessions retained in memory so a focused or pinned board survives game end. */
 const RECENT_SESSIONS_CAP = 12;
+/** How long `identify()` or `ready()` may wait before timing out and retrying once. */
+const ENGINE_START_TIMEOUT_MS = 30_000;
+
+class StartTimeoutError extends Error {
+  constructor(name: string, ms: number) {
+    super(`${name} did not start within ${Math.round(ms / 1000)} s`);
+  }
+}
+
+function withStartTimeout<T>(promise: Promise<T>, ms: number, name: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new StartTimeoutError(name, ms)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
 
 function clockBaseMs(tc: TimeControl): number {
   if (tc.kind === 'clock') return tc.baseMs;
@@ -136,6 +162,8 @@ function pvToSan(game: Game, s: SideSearch | null): string[] {
   }
 }
 
+// ── run state and resumption helpers ───────────────────────────────────────
+
 /** The state a page shows; the runner changes it in place, so a reactive copy follows it. */
 export interface RunState {
   status: 'running' | 'stopping' | 'done' | 'stopped';
@@ -146,10 +174,22 @@ export interface RunState {
   error: string;
 }
 
-/** What the runner needs from the app: openings, and where finished work goes. */
+/** Minimal engine Worker surface `Run` drives; matches `UciEngine` and allows test doubles. */
+export type RunnerEngine = Pick<
+  UciEngine,
+  'identify' | 'send' | 'ready' | 'go' | 'stop' | 'terminate'
+>;
+
+/** What the runner needs from the app: openings, engine URLs, and where finished work goes. */
 export interface RunDeps {
   /** the opening of a pair; undefined for the start position */
   opening: (pair: number) => Promise<Opening | undefined>;
+  /** resolves an entrant's Worker URL before each game starts (e.g. from the OPFS engine cache) */
+  workerUrl?: (entrant: Entrant) => Promise<string>;
+  /** overrides Worker construction in tests */
+  createEngine?: (workerUrl: string) => RunnerEngine;
+  /** overrides the per-phase engine startup timeout in tests */
+  startTimeoutMs?: number;
   savePair: (pair: PairRecord) => Promise<void>;
   saveGame: (record: GameRecord, pgn: string) => Promise<void>;
   saveEnd: (status: RunState['status']) => Promise<void>;
@@ -199,6 +239,8 @@ interface Waiting {
   fetched: boolean;
 }
 
+// ── tournament runner ──────────────────────────────────────────────────────
+
 /**
  * Plays a tournament in this browser: the pairs its director issues, up to `concurrency` games at a
  * time, each game with two fresh engine Workers. A match with an SPRT issues no pair once the LLR
@@ -220,7 +262,7 @@ export class Run {
   private filling = false;
   /** false once the run is stopped at once; games in play then end without a result */
   private alive = true;
-  private readonly workers = new Set<UciEngine>();
+  private readonly workers = new Set<RunnerEngine>();
   /** plain non-reactive live sessions; read on demand only when the Live view is open */
   private readonly sessions = new Map<string, LiveSession>();
   /** recently finished sessions kept briefly so a focused or pinned board shows its final state */
@@ -487,24 +529,45 @@ export class Run {
       if (info.pv && info.pv.length > 0) next.pv = info.pv;
       session.search[color] = next;
     };
-    const engines: UciEngine[] = [];
+    const engines: RunnerEngine[] = [];
     /** the side whose engine is starting, which loses the game if it does not start */
     let starting: 'white' | 'black' | null = null;
     let speed: { wnps?: number; bnps?: number } = {};
+    const makeEngine = this.deps.createEngine ?? ((url: string) => new UciEngine(url));
+    const startTimeoutMs = this.deps.startTimeoutMs ?? ENGINE_START_TIMEOUT_MS;
     try {
+      const startOnce = async (e: Entrant): Promise<Side> => {
+        if (this.stopped()) throw new Error('stopped');
+        const url = this.deps.workerUrl ? await this.deps.workerUrl(e) : e.workerUrl;
+        if (this.stopped()) throw new Error('stopped');
+        const engine = makeEngine(url);
+        engines.push(engine);
+        this.workers.add(engine);
+        try {
+          await withStartTimeout(engine.identify(), startTimeoutMs, e.name);
+          if (this.stopped()) throw new Error('stopped');
+          engine.send('ucinewgame');
+          await withStartTimeout(engine.ready(), startTimeoutMs, e.name);
+          if (this.stopped()) throw new Error('stopped');
+          return { engine, name: e.name };
+        } catch (err) {
+          engine.terminate();
+          this.workers.delete(engine);
+          const idx = engines.indexOf(engine);
+          if (idx >= 0) engines.splice(idx, 1);
+          throw err;
+        }
+      };
       const side = async (i: number): Promise<Side> => {
         if (this.stopped()) throw new Error('stopped');
         const e = this.entrants[i];
         if (!e) throw new Error(`no entrant ${i}`);
-        const engine = new UciEngine(e.workerUrl);
-        engines.push(engine);
-        this.workers.add(engine);
-        await engine.identify();
-        if (this.stopped()) throw new Error('stopped');
-        engine.send('ucinewgame');
-        await engine.ready();
-        if (this.stopped()) throw new Error('stopped');
-        return { engine, name: e.name };
+        try {
+          return await startOnce(e);
+        } catch (err) {
+          if (this.stopped() || !(err instanceof StartTimeoutError)) throw err;
+          return await startOnce(e);
+        }
       };
       starting = 'white';
       const whiteSide = await side(white);

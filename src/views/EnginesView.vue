@@ -150,12 +150,17 @@ async function runProbe(e: ServedEngine, suite: ProbeSuite, depth: number): Prom
     error: '',
   });
   probes.set(e.id, state);
-  const t0 = performance.now();
-  const engine = new UciEngine(engines.workerUrl(e));
-  liveProbe.set(e.id, engine);
-  const isCurrent = () => liveProbe.get(e.id) === engine && state.state !== 'stopped';
+  let engine: UciEngine | null = null;
+  const isCurrent = () =>
+    (engine === null ? probes.get(e.id) === state : liveProbe.get(e.id) === engine) &&
+    state.state !== 'stopped';
 
   try {
+    const url = await engines.ensureWorkerUrl(e);
+    if (!isCurrent()) return;
+    const t0 = performance.now();
+    engine = new UciEngine(url);
+    liveProbe.set(e.id, engine);
     const id = await engine.identify();
     await engine.ready();
     if (!isCurrent()) return;
@@ -200,8 +205,8 @@ async function runProbe(e: ServedEngine, suite: ProbeSuite, depth: number): Prom
       state.state = 'failed';
     }
   } finally {
-    engine.terminate();
-    if (liveProbe.get(e.id) === engine) liveProbe.delete(e.id);
+    engine?.terminate();
+    if (engine && liveProbe.get(e.id) === engine) liveProbe.delete(e.id);
   }
 }
 
@@ -218,7 +223,9 @@ async function runServedWasi(e: ServedEngine): Promise<void> {
   liveWasi.set(e.id, ac);
   wasiLoading.add(e.id);
   try {
-    const res = await fetch(engines.wasmUrl(e), { signal: ac.signal });
+    const url = await engines.ensureWasmUrl(e);
+    if (ac.signal.aborted || liveWasi.get(e.id) !== ac) return;
+    const res = await fetch(url, { signal: ac.signal });
     if (!res.ok) throw new Error(`${e.wasm}: ${res.status} ${res.statusText}`);
     const wasm = new Uint8Array(await res.arrayBuffer());
     if (ac.signal.aborted || liveWasi.get(e.id) !== ac) return;
