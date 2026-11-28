@@ -13,7 +13,9 @@
  *
  * `add` checks the downloaded file against the sha256 digest GitHub publishes for the asset, so the
  * pin matches the release as published. A build whose sha256 differs from its pin stops the script
- * before anything is written.
+ * before anything is written. Release `.wasm` files in `public/engines/` and `.meta.json` files in
+ * `node_modules/.cache/ratchet-ui/engines/` are reused without downloading when their sha256
+ * already matches the pin.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -76,8 +78,16 @@ const root = resolve(import.meta.dir, '..');
 const listPath = join(root, 'engines.json');
 const localPath = join(root, 'engines.local.json');
 const outDir = join(root, 'public/engines');
+const metaCacheDir = join(root, 'node_modules/.cache/ratchet-ui/engines');
 const servedPath = join(root, 'public/engines.json');
 const HOST = 'wasi-host.js';
+
+/** reads `path` when it exists and matches `want`, or returns null on a miss or mismatch */
+function readCached(path: string, want: string): Uint8Array | null {
+  if (!existsSync(path)) return null;
+  const bytes = new Uint8Array(readFileSync(path));
+  return sha256(bytes) === want ? bytes : null;
+}
 
 const textOrNull = (x: unknown, what: string, key: string) =>
   at(x, key) === null ? null : text(x, what, key);
@@ -272,29 +282,53 @@ function addLocal(dir: string | undefined): void {
 async function sync(): Promise<void> {
   const served: ServedEngine[] = [];
   const files = new Map<string, Uint8Array>();
+  const cachedWasm = new Set<string>();
+  const metaFiles = new Map<string, Uint8Array>();
+  const cachedMeta = new Set<string>();
+  let downloaded = 0;
+  let reused = 0;
 
   // every build must match its pin before any file is written
   for (const e of readReleases()) {
-    const bytes = await download(e.url);
-    const got = sha256(bytes);
-    if (got !== e.sha256)
-      fail(`${e.id}: ${e.url} hashes to ${got}, and engines.json pins ${e.sha256}`);
-    files.set(`${e.id}.wasm`, bytes);
+    const wasmName = `${e.id}.wasm`;
+    const wasmHit = readCached(join(outDir, wasmName), e.sha256);
+    let bytes: Uint8Array;
+    if (wasmHit) {
+      bytes = wasmHit;
+      cachedWasm.add(wasmName);
+      reused += 1;
+    } else {
+      bytes = await download(e.url);
+      const got = sha256(bytes);
+      if (got !== e.sha256)
+        fail(`${e.id}: ${e.url} hashes to ${got}, and engines.json pins ${e.sha256}`);
+      downloaded += 1;
+    }
+    files.set(wasmName, bytes);
     let meta: EngineMeta | undefined;
     if (e.metaUrl && e.metaSha256) {
-      const metaBytes = await download(e.metaUrl);
-      const metaGot = sha256(metaBytes);
-      if (metaGot !== e.metaSha256) {
-        fail(`${e.id}: ${e.metaUrl} hashes to ${metaGot}, and engines.json pins ${e.metaSha256}`);
+      const metaName = `${e.id}.meta.json`;
+      const metaHit = readCached(join(metaCacheDir, metaName), e.metaSha256);
+      let metaBytes: Uint8Array;
+      if (metaHit) {
+        metaBytes = metaHit;
+        cachedMeta.add(metaName);
+      } else {
+        metaBytes = await download(e.metaUrl);
+        const metaGot = sha256(metaBytes);
+        if (metaGot !== e.metaSha256) {
+          fail(`${e.id}: ${e.metaUrl} hashes to ${metaGot}, and engines.json pins ${e.metaSha256}`);
+        }
       }
-      meta = parseMetaBytes(metaBytes, `${e.id}.meta.json`);
+      meta = parseMetaBytes(metaBytes, metaName);
+      metaFiles.set(metaName, metaBytes);
     }
     const { id, name, version, sha256: pin, license } = e;
     served.push({
       id,
       name,
       version,
-      wasm: `${id}.wasm`,
+      wasm: wasmName,
       bytes: bytes.length,
       sha256: pin,
       source: `${e.repo} ${e.tag}`,
@@ -339,7 +373,20 @@ async function sync(): Promise<void> {
   for (const entry of readdirSync(outDir)) {
     if (entry.endsWith('.wasm') && !files.has(entry)) unlinkSync(join(outDir, entry));
   }
-  for (const [name, bytes] of files) writeFileSync(join(outDir, name), bytes);
+  for (const [name, bytes] of files) {
+    if (!cachedWasm.has(name)) writeFileSync(join(outDir, name), bytes);
+  }
+  if (metaFiles.size > 0 || existsSync(metaCacheDir)) {
+    mkdirSync(metaCacheDir, { recursive: true });
+    for (const entry of readdirSync(metaCacheDir)) {
+      if (entry.endsWith('.meta.json') && !metaFiles.has(entry)) {
+        unlinkSync(join(metaCacheDir, entry));
+      }
+    }
+    for (const [name, bytes] of metaFiles) {
+      if (!cachedMeta.has(name)) writeFileSync(join(metaCacheDir, name), bytes);
+    }
+  }
   const bundle = ['build', 'vendor/uci-over-wasi/browser.ts', '--outfile', join(outDir, HOST)];
   execFileSync('bun', [...bundle, '--format', 'iife', '--target', 'browser'], {
     cwd: root,
@@ -347,7 +394,11 @@ async function sync(): Promise<void> {
   });
   served.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
   writeFileSync(servedPath, `${JSON.stringify({ host: HOST, engines: served }, null, 2)}\n`);
-  console.log(`public/engines/: ${HOST}, ${served.map((e) => e.id).join(', ') || 'no engines'}`);
+  const summary =
+    downloaded > 0 || reused > 0 ? ` (${downloaded} downloaded, ${reused} cached)` : '';
+  console.log(
+    `public/engines/: ${HOST}, ${served.map((e) => e.id).join(', ') || 'no engines'}${summary}`,
+  );
 }
 
 const [command, ...rest] = process.argv.slice(2);
