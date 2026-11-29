@@ -1,10 +1,10 @@
 /**
  * A backup of the app's data, in OPFS's own layout: the files an export zips and the mirror
- * folder holds, read back into items a person knows (a tournament, a collection of games, a book
- * of theirs, the settings), compared with this browser's, and merged by the user's choices.
- * Pulled books are left out: a pull makes them again.
+ * folder holds, read back into items a person knows (a tournament, a collection of games, a local
+ * book, the settings), compared with this browser's, and merged by the user's choices.
+ * Downloaded books are left out: downloading them restores them.
  */
-import { leagueConfigOf, seasonsOf } from '../match/league.ts';
+import { leagueConfigOf, seasonsOf, type SeasonRecord } from '../match/league.ts';
 import { configOf } from '../match/records.ts';
 import { isUserBook, USER, USER_LIST, type UserBook } from '../stores/books.ts';
 import {
@@ -18,6 +18,8 @@ import { GAMES, GAMES_INDEX, isCollection, type Collection } from '../stores/gam
 import { settingsFileOf, unionOf, type SettingsFile } from '../stores/settings.ts';
 import { bytes, count } from '../ui/format.ts';
 import { makeId } from './id.ts';
+
+// ── layout ──────────────────────────────────────────────────────────────────
 
 /** a backup's files, by their path in the layout, such as `tournaments/<id>/config.json` */
 export type Files = Map<string, Blob>;
@@ -366,9 +368,73 @@ const endAt = async (b: Blob | undefined) => {
   return typeof x === 'object' && x !== null && 'at' in x && typeof x.at === 'string' ? x.at : '';
 };
 
+/** whether `later` is `earlier` or strictly progressed from it (queued draft divisions, added playoffs/placements) */
+function isSeasonAheadOrSame(earlier: SeasonRecord, later: SeasonRecord): boolean {
+  if (earlier.number !== later.number || earlier.created !== later.created) return false;
+  if (earlier.divisions.length !== later.divisions.length) return false;
+  for (let i = 0; i < earlier.divisions.length; i++) {
+    const ed = earlier.divisions[i];
+    const ld = later.divisions[i];
+    if (!ed || !ld) return false;
+    if (JSON.stringify(ed) === JSON.stringify(ld)) continue;
+    if (
+      ed.tournamentId !== '' ||
+      ld.tournamentId === '' ||
+      JSON.stringify({ ...ed, tournamentId: '' }) !== JSON.stringify({ ...ld, tournamentId: '' })
+    )
+      return false;
+  }
+  if (earlier.playoffs.length > later.playoffs.length) return false;
+  for (let i = 0; i < earlier.playoffs.length; i++) {
+    if (JSON.stringify(earlier.playoffs[i]) !== JSON.stringify(later.playoffs[i])) return false;
+  }
+  if (earlier.placements.length > later.placements.length) return false;
+  for (let i = 0; i < earlier.placements.length; i++) {
+    if (earlier.placements[i] !== later.placements[i]) return false;
+  }
+  return true;
+}
+
+function seasonsOrder(here: readonly SeasonRecord[], there: readonly SeasonRecord[]): Order {
+  const common = Math.min(here.length, there.length);
+  const orders: Order[] = [];
+  for (let i = 0; i < common; i++) {
+    const h = here[i];
+    const t = there[i];
+    if (!h || !t) return 'diverged';
+    if (JSON.stringify(h) === JSON.stringify(t)) orders.push('same');
+    else if (isSeasonAheadOrSame(t, h)) orders.push('ahead');
+    else if (isSeasonAheadOrSame(h, t)) orders.push('behind');
+    else return 'diverged';
+  }
+  if (here.length !== there.length) orders.push(here.length > there.length ? 'ahead' : 'behind');
+  return combined(orders);
+}
+
 async function relationOf(here: Item, there: Item): Promise<Order> {
   if (here.kind === 'settings')
     return JSON.stringify(here.settings) === JSON.stringify(there.settings) ? 'same' : 'diverged';
+  if (here.kind === 'league' && there.kind === 'league') {
+    const cfgPath = `${LEAGUES}/${here.id}/config.json`;
+    const seaPath = `${LEAGUES}/${here.id}/seasons.json`;
+    const hCfg = here.files.get(cfgPath);
+    const tCfg = there.files.get(cfgPath);
+    if (!hCfg || !tCfg) return 'diverged';
+    try {
+      if (!(await sameFile(hCfg, tCfg))) {
+        const hc = leagueConfigOf(await hCfg.text());
+        const tc = leagueConfigOf(await tCfg.text());
+        if (JSON.stringify(hc) !== JSON.stringify(tc)) return 'diverged';
+      }
+      const hSea = here.files.get(seaPath);
+      const tSea = there.files.get(seaPath);
+      const hs = hSea ? seasonsOf(await hSea.text()) : [];
+      const ts = tSea ? seasonsOf(await tSea.text()) : [];
+      return seasonsOrder(hs, ts);
+    } catch {
+      return 'diverged';
+    }
+  }
   const paths = new Set([...here.files.keys(), ...there.files.keys()]);
   const orders: Order[] = [];
   let end: string | undefined;
@@ -655,10 +721,12 @@ export async function mergeOf(
   return out;
 }
 
+// ── syncing ─────────────────────────────────────────────────────────────────
+
 /**
  * The changes that make a copy of the layout hold just what `from` holds: each file it lacks or
- * holds otherwise written, each it holds that `from` does not deleted, a tournament's folder
- * whole. `books` and `engines` say whether the user's books and in-browser engines are part of it.
+ * holds otherwise written, each it holds that `from` does not deleted, a tournament's or league's
+ * folder whole. `books` and `engines` say whether local books and uploaded engines are part of it.
  */
 export async function syncOf(
   from: Files,

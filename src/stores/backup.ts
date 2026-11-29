@@ -170,11 +170,12 @@ export const useBackup = defineStore('backup', () => {
       if ('write' in op) {
         const parts = op.write.split('/');
         const name = parts.pop() ?? '';
-        await writeStream(parts, name, op.data.stream());
+        await exclusive(() => writeStream(parts, name, op.data.stream()));
       } else {
         const parts = op.remove.split('/');
         const name = parts.pop() ?? '';
-        if (parts.length === 1 && parts[0] === TOURNAMENTS) await removeFolder(parts, name);
+        if (parts.length === 1 && (parts[0] === TOURNAMENTS || parts[0] === LEAGUES))
+          await removeFolder(parts, name);
         else await removeFile(parts, name);
       }
     }
@@ -397,6 +398,8 @@ export const useBackup = defineStore('backup', () => {
 
   const isCurrentMirror = (gen: number, h: FileSystemDirectoryHandle) =>
     gen === mirrorGen && handle === h;
+  const isActiveMirror = (gen: number, h: FileSystemDirectoryHandle) =>
+    isCurrentMirror(gen, h) && mirror.state === 'on';
 
   function failMirror(e: unknown): void {
     if (e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
@@ -484,7 +487,7 @@ export const useBackup = defineStore('backup', () => {
     dirty.clear();
     try {
       await withMirrorLock(async () => {
-        if (!isCurrentMirror(gen, h)) return;
+        if (!isActiveMirror(gen, h)) return;
         const api = storageApi();
         if (!api || typeof api.getDirectory !== 'function') return;
         const root = await api.getDirectory();
@@ -515,10 +518,10 @@ export const useBackup = defineStore('backup', () => {
           }
           return out;
         });
-        if (!isCurrentMirror(gen, h)) return;
+        if (!isActiveMirror(gen, h)) return;
         await applyTo(h, ops);
+        if (isActiveMirror(gen, h)) mirror.at = Date.now();
       });
-      if (isCurrentMirror(gen, h)) mirror.at = Date.now();
     } catch (e) {
       if (!isCurrentMirror(gen, h)) return;
       for (const p of paths) dirty.add(p);

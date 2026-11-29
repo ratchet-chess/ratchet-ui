@@ -5,6 +5,7 @@
  */
 import { computed } from 'vue';
 import { count } from '../ui/format.ts';
+import { clampPage } from '../ui/page.ts';
 
 const props = defineProps<{
   pages: number;
@@ -28,7 +29,7 @@ function onJump(e: Event): void {
   const input = e.target as HTMLInputElement;
   const n = Number.parseInt(input.value, 10);
   if (Number.isFinite(n)) {
-    model.value = Math.min(props.pages - 1, Math.max(0, n - 1));
+    model.value = clampPage(n - 1, props.pages);
   }
   input.value = String(model.value + 1);
 }

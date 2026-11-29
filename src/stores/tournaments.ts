@@ -227,6 +227,14 @@ export const useTournaments = defineStore('tournaments', () => {
       throw new Error('another tab plays this tournament');
     }
     const path = [...TOURNAMENTS, config.id];
+    const pendingSaves = new Set<Promise<void>>();
+    const trackSave = (job: () => Promise<void>): Promise<void> => {
+      const p = job().finally(() => {
+        pendingSaves.delete(p);
+      });
+      pendingSaves.add(p);
+      return p;
+    };
     let run: Run;
     try {
       await removeFile(path, 'end.json');
@@ -237,14 +245,19 @@ export const useTournaments = defineStore('tournaments', () => {
           const entry = engines.list.find((e) => e.id === entrant.id);
           return entry ? engines.ensureWorkerUrl(entry) : entrant.workerUrl;
         },
-        savePair: async (p) => {
-          await appendText(path, 'pairs.jsonl', `${JSON.stringify(p)}\n`);
-        },
-        saveGame: async (record, pgn) => {
-          await appendText(path, 'games.jsonl', `${JSON.stringify(record)}\n`);
-          await games.append(collectionOf(config.id), config.name, 'match', pgn);
-        },
+        savePair: (p) =>
+          trackSave(async () => {
+            await appendText(path, 'pairs.jsonl', `${JSON.stringify(p)}\n`);
+          }),
+        saveGame: (record, pgn) =>
+          trackSave(async () => {
+            // Write the larger PGN record first so a quota failure never leaves games.jsonl ahead of memory
+            await games.append(collectionOf(config.id), config.name, 'match', pgn);
+            await appendText(path, 'games.jsonl', `${JSON.stringify(record)}\n`);
+          }),
         saveEnd: async (status) => {
+          // Wait for any in-flight pair/game writes so a stopped run writes nothing after unlock
+          while (pendingSaves.size > 0) await Promise.allSettled(pendingSaves);
           const at = new Date().toISOString();
           let writeFailed = false;
           try {

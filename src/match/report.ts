@@ -53,7 +53,7 @@ export function standingsText(
   footer: string,
 ): string {
   const breaks = tiebreaks(format);
-  const byes = format.kind === 'swiss';
+  const byes = format.kind === 'swiss' || format.kind === 'multielim';
   const head = [
     '#',
     'engine',

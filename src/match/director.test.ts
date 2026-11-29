@@ -375,9 +375,118 @@ describe('placement', () => {
     // Candidate 0 is waiting, so director immediately probes candidate 1!
     expect(director.next(pairs, [])).toEqual({ a: 1, b: 5, round: 0 });
   });
+
+  it('produces proper floor/ceiling bounds on a single finished game and resumes cleanly mid-phase', () => {
+    const format = baseFormat({
+      rungElos: [2000, 2400],
+      probePairs: 2,
+      settlePairs: 3,
+      settleOpponents: 2,
+    });
+    const p0: PairRecord = { pair: 0, a: 0, b: 1, round: 0, opening: '' };
+    // Single win vs 2000 -> floor bound strictly above 2000 (not clamped to 50% = 2000)
+    const oneWin = placementStatus(format, 3, [p0], gamesOf(p0, '1-0', '1-0').slice(0, 1))[0];
+    expect(oneWin?.bound).toBe('floor');
+    expect(oneWin?.estimate).toBeGreaterThan(2100);
+    // Single loss vs 2000 -> ceiling bound strictly below 2000
+    const oneLoss = placementStatus(format, 3, [p0], gamesOf(p0, '0-1', '0-1').slice(0, 1))[0];
+    expect(oneLoss?.bound).toBe('ceiling');
+    expect(oneLoss?.estimate).toBeLessThan(1900);
+
+    // Resuming from partially-completed probe and mid-settling reaches the exact same final count
+    const director = directorOf(format, 3);
+    const pairs: PairRecord[] = [p0];
+    const games: GameRecord[] = [...gamesOf(p0, '1/2-1/2', '1/2-1/2')];
+    expect(director.next(pairs, games)).toEqual({ a: 0, b: 1, round: 0 });
+    for (let guard = 0; guard < 50; guard++) {
+      const m = director.next(pairs, games);
+      if (m === 'done') break;
+      if (m === 'wait') throw new Error('unexpected wait');
+      const p: PairRecord = { pair: pairs.length, ...m, opening: '' };
+      pairs.push(p);
+      games.push(...gamesOf(p, '1/2-1/2', '1/2-1/2'));
+    }
+    const final = placementStatus(format, 3, pairs, games)[0];
+    expect(final?.phase).toBe('done');
+    expect(final?.bound).toBeNull();
+    expect(placementGamesLeft(format, 3, pairs, games)).toBe(0);
+  });
 });
 
 describe('multi-elim', () => {
+  it('returns done immediately when maxRounds or Swiss rounds is <= 0', () => {
+    expect(directorOf({ kind: 'swiss', rounds: 0 }, 4).next([], [])).toBe('done');
+    expect(
+      directorOf({ kind: 'multielim', pairs: 1, losses: 2, maxRounds: 0 }, 4).next([], []),
+    ).toBe('done');
+    expect(multiElimTable(4, 1, 2, 0, [], []).done).toBe(true);
+    expect(multiElimGamesLeft(4, 1, 2, 0, [], [])).toBe(0);
+  });
+
+  it('never marks a partially-issued mid-round or final round done with zero games left', () => {
+    // 4 entrants, 1 pair/round, maxRounds=2, losses=1:
+    // Mid-round 0: only 1 of 2 matches issued and finished -> not complete, no early elimination
+    const r0 = multiElimRound(4, 1, 1, [], []);
+    const [r0m0] = r0;
+    if (!r0m0) throw new Error('expected round 0 match');
+    const firstPair: PairRecord = { pair: 0, ...r0m0, opening: '' };
+    const firstGames = gamesOf(firstPair, '1-0', '0-1');
+    const midTable = multiElimTable(4, 1, 1, 2, [firstPair], firstGames);
+    expect(midTable.done).toBe(false);
+    expect(midTable.activeCount).toBe(4);
+    expect(midTable.rows.every((r) => r.eliminatedRound === null)).toBe(true);
+    expect(multiElimGamesLeft(4, 1, 1, 2, [firstPair], firstGames)).toBeGreaterThan(0);
+
+    // Final round (round 1 of maxRounds=2, losses=3 so all 4 stay active):
+    // Round 0 complete, round 1 has only 1 of 2 matches issued and finished
+    const r0All: PairRecord[] = r0.map((m, i) => ({ pair: i, ...m, opening: '' }));
+    const r0Games = r0All.flatMap((p) => gamesOf(p, '1-0', '0-1'));
+    const r1 = multiElimRound(4, 1, 3, r0All, r0Games);
+    expect(r1).toHaveLength(2);
+    const [r1m0] = r1;
+    if (!r1m0) throw new Error('expected round 1 match');
+    const r1First: PairRecord = { pair: r0All.length, ...r1m0, opening: '' };
+    const pairsPartialFinal = [...r0All, r1First];
+    const gamesPartialFinal = [...r0Games, ...gamesOf(r1First, '1-0', '0-1')];
+    const finalPartial = multiElimTable(4, 1, 3, 2, pairsPartialFinal, gamesPartialFinal);
+    expect(finalPartial.done).toBe(false);
+    expect(multiElimGamesLeft(4, 1, 3, 2, pairsPartialFinal, gamesPartialFinal)).toBe(2);
+    expect(
+      directorOf({ kind: 'multielim', pairs: 1, losses: 3, maxRounds: 2 }, 4).next(
+        pairsPartialFinal,
+        gamesPartialFinal,
+      ),
+    ).toEqual(r1[1]);
+
+    // Odd active field: 5 entrants, both matches of round 0 finished but bye not yet issued
+    const oddR0 = multiElimRound(5, 1, 2, [], []);
+    const oddMatchesOnly: PairRecord[] = oddR0
+      .filter((m) => m.b !== BYE)
+      .map((m, i) => ({ pair: i, ...m, opening: '' }));
+    const oddGames = oddMatchesOnly.flatMap((p) => gamesOf(p, '1-0', '0-1'));
+    const oddTable = multiElimTable(5, 1, 2, 1, oddMatchesOnly, oddGames);
+    expect(oddTable.done).toBe(false);
+  });
+
+  it('resumes a partially-issued round cleanly when pairsPerRound > 1', () => {
+    const format: Format = { kind: 'multielim', pairs: 2, losses: 2, maxRounds: 2 };
+    const director = directorOf(format, 4);
+    const planned = multiElimRound(4, 2, 2, [], []);
+    expect(planned).toHaveLength(4);
+    const [m0, m1] = planned;
+    if (!m0 || !m1) throw new Error('expected planned pairs');
+    // Issue and finish only the first pair of match 0 (1 of 2 pairs)
+    const p0: PairRecord = { pair: 0, ...m0, opening: '' };
+    const g0 = gamesOf(p0, '1-0', '0-1');
+    expect(multiElimTable(4, 2, 2, 2, [p0], g0).done).toBe(false);
+    expect(director.next([p0], g0)).toEqual(m1);
+    // Finish match 0's second pair; match 1 still unissued
+    const p1: PairRecord = { pair: 1, ...m1, opening: '' };
+    const g1 = [...g0, ...gamesOf(p1, '1-0', '0-1')];
+    expect(multiElimTable(4, 2, 2, 2, [p0, p1], g1).done).toBe(false);
+    expect(director.next([p0, p1], g1)).toEqual(planned[2]);
+  });
+
   it('scores tied matches as half a win and half a loss, eliminating after 2*k consecutive ties', () => {
     const format: Format = { kind: 'multielim', pairs: 2, losses: 2, maxRounds: 6 };
     const { pairs, games } = playOut(format, 4, () => ['1/2-1/2', '1/2-1/2']);

@@ -113,17 +113,47 @@ export const WIDE_SPAN_ELO = 400;
 
 // ── helpers: families & books ───────────────────────────────────────────────
 
+/** Derives a fallback engine family name by stripping a trailing version suffix from `id`. */
+export function fallbackFamily(id: string): string {
+  return id.replace(/[-_ ]v?\d[\w.]*$/, '') || id;
+}
+
+/** Extracts a leading or trailing dotted numeric version tuple plus remainder for natural comparison. */
+function versionKey(raw: string): { nums: number[]; tail: string } | null {
+  const trimmed = raw.trim();
+  const body = /^v?\d/i.test(trimmed)
+    ? trimmed.replace(/^v/i, '')
+    : /[-_ ]v?(\d[\w.-]*)$/.exec(trimmed)?.[1];
+  if (!body) return null;
+  const m = /^(\d+(?:\.\d+)*)(.*)$/.exec(body);
+  if (!m?.[1]) return null;
+  return { nums: m[1].split('.').map(Number), tail: m[2] ?? '' };
+}
+
 /**
- * Keeps only the latest version per engine family, ordering versions naturally (highest first)
- * with higher Elo breaking ties.
+ * Keeps only the latest version per engine family, ordering numeric versions naturally (highest
+ * first) with higher Elo breaking ties.
  */
 export function filterLatestPerFamily(entries: readonly LeagueEntry[]): LeagueEntry[] {
   const best = new Map<string, LeagueEntry>();
   const rank = (a: LeagueEntry, b: LeagueEntry): number => {
-    const va = (a.version ?? a.id).trim();
-    const vb = (b.version ?? b.id).trim();
-    const cmp = vb.localeCompare(va, 'en', { numeric: true });
-    if (cmp !== 0) return cmp;
+    const va = a.version?.trim() || a.id;
+    const vb = b.version?.trim() || b.id;
+    const ka = versionKey(va);
+    const kb = versionKey(vb);
+    if (ka && kb) {
+      const len = Math.max(ka.nums.length, kb.nums.length);
+      for (let i = 0; i < len; i++) {
+        const na = ka.nums[i] ?? 0;
+        const nb = kb.nums[i] ?? 0;
+        if (na !== nb) return nb - na;
+      }
+      const tailCmp = kb.tail.localeCompare(ka.tail, 'en', { numeric: true });
+      if (tailCmp !== 0) return tailCmp;
+    } else {
+      const cmp = vb.localeCompare(va, 'en', { numeric: true });
+      if (cmp !== 0) return cmp;
+    }
     const ea = a.elo ?? -Infinity;
     const eb = b.elo ?? -Infinity;
     if (ea !== eb) return eb - ea;
@@ -287,6 +317,16 @@ function makeDivisionPlan(
 
 // ── slicing ─────────────────────────────────────────────────────────────────
 
+function applyOverlap(chunks: readonly string[][], seam: LeagueConfig['seam']): string[][] {
+  return chunks.map((chunk, d) => {
+    if (seam.kind !== 'overlap' || d === 0 || seam.count <= 0) return chunk;
+    const prev = chunks[d - 1] ?? [];
+    const overlapCount = Math.min(seam.count, Math.max(1, prev.length - 1));
+    const bridge = prev.slice(-overlapCount).filter((id) => !chunk.includes(id));
+    return [...bridge, ...chunk];
+  });
+}
+
 /**
  * Slices `entries` into balanced divisions around `config.targetSize`, strongest first. Applies
  * overlap seam duplication when `config.seam.kind === 'overlap'`.
@@ -328,15 +368,7 @@ export function sliceDivisions(
     cursor += size;
   }
 
-  const finalChunks = chunks.map((chunk, d) => {
-    if (config.seam.kind !== 'overlap' || d === 0 || config.seam.count <= 0) return chunk;
-    const prev = chunks[d - 1] ?? [];
-    const overlapCount = Math.min(config.seam.count, Math.max(1, prev.length - 1));
-    const bridge = prev.slice(-overlapCount).filter((id) => !chunk.includes(id));
-    return [...bridge, ...chunk];
-  });
-
-  return finalChunks.map((entrants, index) =>
+  return applyOverlap(chunks, config.seam).map((entrants, index) =>
     makeDivisionPlan(index, entrants, tags, byId, config.bookRules),
   );
 }
@@ -407,7 +439,7 @@ function entryWithUpdatedElo(
   const rated = ratingsById.get(id);
   return {
     id,
-    family: base?.family ?? id.replace(/[-_ ]v?\d[\w.]*$/, ''),
+    family: base?.family ?? fallbackFamily(id),
     elo: rated ?? base?.elo ?? null,
     version: base?.version,
   };
@@ -452,14 +484,15 @@ export function planNextSeason(input: NextSeasonInput): DivisionPlan[] {
   }
 
   // ── promo-rel mode ────────────────────────────────────────────────────────
-  const tags: Record<string, EntrantTag> = {};
   const assigned = new Set<string>();
-  const divs: string[][] = prevSeason.divisions.map((div) => {
+  const prevDivIndex = new Map<string, number>();
+  const divs: string[][] = prevSeason.divisions.map((div, dIdx) => {
     const order = standingsByDivision.get(div.index) ?? div.entrants;
     const list: string[] = [];
     for (const id of order) {
       if (retired.has(id) || assigned.has(id)) continue;
       assigned.add(id);
+      prevDivIndex.set(id, dIdx);
       list.push(id);
     }
     return list;
@@ -509,6 +542,7 @@ export function planNextSeason(input: NextSeasonInput): DivisionPlan[] {
     }
   }
 
+  const promoted = new Set<string>();
   for (const s of swaps) {
     const upper = divs[s.upperIdx];
     const lower = divs[s.lowerIdx];
@@ -517,16 +551,15 @@ export function planNextSeason(input: NextSeasonInput): DivisionPlan[] {
     const movingUp = new Set(s.toUpper);
     divs[s.upperIdx] = [...upper.filter((id) => !movingDown.has(id)), ...s.toUpper];
     divs[s.lowerIdx] = [...s.toLower, ...lower.filter((id) => !movingUp.has(id))];
-    for (const id of s.toUpper) tags[id] = 'promoted';
-    for (const id of s.toLower) tags[id] = 'relegated';
+    for (const id of s.toUpper) promoted.add(id);
   }
 
   // Insert newcomers into the division matching their Elo, then cascade overflow downward
+  const newcomerIds = new Set(activeNewcomers.map((n) => n.id));
   const sortedNewcomers = activeNewcomers.toSorted(
     (a, b) => (b.elo ?? -Infinity) - (a.elo ?? -Infinity),
   );
   for (const n of sortedNewcomers) {
-    tags[n.id] = 'new';
     let targetDiv = divs.length - 1;
     if (n.elo !== null && Number.isFinite(n.elo)) {
       for (let d = 0; d < divs.length; d++) {
@@ -558,31 +591,66 @@ export function planNextSeason(input: NextSeasonInput): DivisionPlan[] {
     const next = divs[d + 1];
     if (!cur || !next) continue;
     while (cur.length > targetSize) {
-      const pushed = cur.pop();
+      // Prefer pushing non-promoted incumbents before newly promoted engines or newcomers
+      let popIdx = cur.length - 1;
+      while (
+        popIdx >= 0 &&
+        (promoted.has(cur[popIdx] ?? '') || newcomerIds.has(cur[popIdx] ?? ''))
+      ) {
+        popIdx--;
+      }
+      if (popIdx < 0) popIdx = cur.length - 1;
+      const [pushed] = cur.splice(popIdx, 1);
       if (!pushed) break;
       next.unshift(pushed);
-      if (!tags[pushed]) tags[pushed] = 'relegated';
     }
   }
-  // If bottom division grew far beyond targetSize, split off a new bottom division
-  const last = divs.at(-1);
-  if (last && last.length >= targetSize + Math.max(2, Math.ceil(targetSize / 2))) {
-    const splitAt = Math.ceil(last.length / 2);
-    divs[divs.length - 1] = last.slice(0, splitAt);
-    divs.push(last.slice(splitAt));
+  // While bottom division exceeds the split threshold, peel off divisions around targetSize
+  const splitThreshold = targetSize + Math.max(2, Math.ceil(targetSize / 2));
+  while ((divs.at(-1)?.length ?? 0) >= splitThreshold) {
+    const tail = divs.pop() ?? [];
+    const cut = tail.length >= targetSize * 2 ? targetSize : Math.ceil(tail.length / 2);
+    divs.push(tail.slice(0, cut), tail.slice(cut));
   }
 
-  // Remove any empty divisions (e.g. if all engines retired)
-  const nonEmpty = divs.filter((d) => d.length >= 2);
-  const withOverlap = nonEmpty.map((chunk, d) => {
-    if (config.seam.kind !== 'overlap' || d === 0 || config.seam.count <= 0) return chunk;
-    const prev = nonEmpty[d - 1] ?? [];
-    const overlapCount = Math.min(config.seam.count, Math.max(1, prev.length - 1));
-    const bridge = prev.slice(-overlapCount).filter((id) => !chunk.includes(id));
-    return [...bridge, ...chunk];
-  });
+  // Merge any 1-engine division into an adjacent division so no active engine is silently dropped
+  const merged = divs.filter((d) => d.length > 0);
+  for (let i = 0; i < merged.length;) {
+    const cur = merged[i];
+    if (!cur || cur.length >= 2 || merged.length < 2) {
+      i++;
+      continue;
+    }
+    const prev = i > 0 ? merged[i - 1] : undefined;
+    const next = i + 1 < merged.length ? merged[i + 1] : undefined;
+    if (prev && (!next || prev.length <= next.length)) {
+      prev.push(...cur);
+      merged.splice(i, 1);
+    } else if (next) {
+      next.unshift(...cur);
+      merged.splice(i, 1);
+    } else {
+      i++;
+    }
+  }
+  const nonEmpty = merged.filter((d) => d.length >= 2);
 
-  return withOverlap.map((entrants, index) =>
+  // Derive promotion/relegation tags from actual division deltas after overflow, splits, and merges
+  const tags: Record<string, EntrantTag> = {};
+  for (let d = 0; d < nonEmpty.length; d++) {
+    for (const id of nonEmpty[d] ?? []) {
+      if (newcomerIds.has(id)) {
+        tags[id] = 'new';
+        continue;
+      }
+      const prev = prevDivIndex.get(id);
+      if (prev === undefined) continue;
+      if (d < prev) tags[id] = 'promoted';
+      else if (d > prev) tags[id] = 'relegated';
+    }
+  }
+
+  return applyOverlap(nonEmpty, config.seam).map((entrants, index) =>
     makeDivisionPlan(index, entrants, tags, entryMap, config.bookRules),
   );
 }

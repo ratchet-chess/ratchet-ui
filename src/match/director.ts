@@ -51,8 +51,80 @@ const cmp = (...ds: number[]) => ds.find((d) => d !== 0) ?? 0;
 
 // ── Swiss ──────────────────────────────────────────────────────────────────
 
-/** the most pairings tried before a Swiss round gives up avoiding rematches */
+/** the most pairings tried before a round gives up avoiding rematches */
 const SEARCH_BUDGET = 100_000;
+
+/**
+ * Backtracking Dutch-style matcher shared by Swiss and multi-elim: pairs `ordered` without
+ * rematches when possible, pairing upper half against lower half inside each equal group and
+ * minimizing group gap otherwise, falling back to rematches when the budget runs out.
+ */
+function matchDutch(
+  ordered: readonly number[],
+  metBefore: ReadonlySet<string>,
+  sameGroup: (a: number, b: number) => boolean,
+  compareGap: (p: number, a: number, b: number) => number,
+): [number, number][] {
+  let budget = SEARCH_BUDGET;
+  const search = (left: readonly number[], rematch: boolean): [number, number][] | null => {
+    const [p, ...rest] = left;
+    if (p === undefined) return [];
+    if (--budget < 0) return null;
+    let groupLen = 1;
+    while (groupLen < left.length && sameGroup(p, left[groupLen] ?? -1)) groupLen++;
+    const half = Math.floor(groupLen / 2);
+    const scored = rest.map((q, k) => {
+      const idx = k + 1;
+      return { q, place: idx < groupLen ? Math.abs(idx - half) : idx };
+    });
+    const candidates = scored
+      .toSorted((x, y) => cmp(compareGap(p, x.q, y.q), x.place - y.place))
+      .map((c) => c.q);
+    for (const q of candidates) {
+      if (!rematch && metBefore.has(met(p, q))) continue;
+      const tail = search(
+        rest.filter((x) => x !== q),
+        rematch,
+      );
+      if (tail) return [[p, q], ...tail];
+      if (budget < 0) return null;
+    }
+    return null;
+  };
+  let pairs = search(ordered, false);
+  if (!pairs) {
+    budget = SEARCH_BUDGET;
+    pairs = search(ordered, true) ?? [];
+  }
+  return pairs;
+}
+
+/** Shared director wrapper for round-by-round formats (Swiss, multi-elim). */
+function roundDirector(
+  maxRounds: number,
+  pairRound: (prior: readonly PairRecord[], games: readonly GameRecord[]) => Pairing[],
+): Director {
+  return {
+    next(pairs, games) {
+      if (maxRounds <= 0) return 'done';
+      const played = gamesByPair(games);
+      const finished = (p: PairRecord) => p.b === BYE || (played.get(p.pair)?.length ?? 0) === 2;
+      const round = pairs.reduce((r, p) => Math.max(r, p.round), 0);
+      if (pairs.length > 0) {
+        const current = pairs.filter((p) => p.round === round);
+        const pairing = pairRound(
+          pairs.filter((p) => p.round < round),
+          games,
+        );
+        const issue = pairing[current.length];
+        if (issue) return issue;
+        if (!current.every(finished)) return 'wait';
+      }
+      if (pairs.length > 0 && round + 1 >= maxRounds) return 'done';
+      return pairRound(pairs, games)[0] ?? 'done';
+    },
+  };
+}
 
 /**
  * The pairs of the next Swiss round, from the rounds before it: engines ranked by points, then by
@@ -92,65 +164,17 @@ export function swissRound(
     out.push({ a: bye, b: BYE, round });
   }
 
-  let budget = SEARCH_BUDGET;
-  const pair = (left: number[], rematch: boolean): [number, number][] | null => {
-    const [p, ...rest] = left;
-    if (p === undefined) return [];
-    if (--budget < 0) return null;
-    // `left` stays sorted by descending points, so equal-point engines form a contiguous prefix
-    const pPts = pts(p);
-    let groupLen = 1;
-    while (groupLen < left.length && pts(left[groupLen] ?? -1) === pPts) groupLen++;
-    const half = Math.floor(groupLen / 2);
-    const scored = rest.map((q, k) => {
-      const idx = k + 1;
-      const g = Math.abs(pPts - pts(q));
-      const place = idx < groupLen ? Math.abs(idx - half) : idx;
-      return { q, g, place };
-    });
-    const candidates = scored
-      .toSorted((x, y) => (x.g === y.g ? x.place - y.place : x.g - y.g))
-      .map((c) => c.q);
-    for (const q of candidates) {
-      if (!rematch && metBefore.has(met(p, q))) continue;
-      const tail = pair(
-        rest.filter((x) => x !== q),
-        rematch,
-      );
-      if (tail) return [[p, q], ...tail];
-      if (budget < 0) return null;
-    }
-    return null;
-  };
-  let pairs = pair(ranked, false);
-  if (!pairs) {
-    budget = SEARCH_BUDGET;
-    pairs = pair(ranked, true) ?? [];
-  }
+  const pairs = matchDutch(
+    ranked,
+    metBefore,
+    (a, b) => pts(a) === pts(b),
+    (p, a, b) => Math.abs(pts(p) - pts(a)) - Math.abs(pts(p) - pts(b)),
+  );
   return [...pairs.map(([a, b]) => ({ a, b, round })), ...out];
 }
 
 function swiss(rounds: number, entrants: number): Director {
-  return {
-    next(pairs, games) {
-      const played = gamesByPair(games);
-      const finished = (p: PairRecord) => p.b === BYE || (played.get(p.pair)?.length ?? 0) === 2;
-      const round = pairs.reduce((r, p) => Math.max(r, p.round), 0);
-      if (pairs.length > 0) {
-        const current = pairs.filter((p) => p.round === round);
-        const pairing = swissRound(
-          entrants,
-          pairs.filter((p) => p.round < round),
-          games,
-        );
-        const issue = pairing[current.length];
-        if (issue) return issue;
-        if (!current.every(finished)) return 'wait';
-      }
-      if (pairs.length > 0 && round + 1 >= rounds) return 'done';
-      return swissRound(entrants, pairs, games)[0] ?? 'done';
-    },
-  };
+  return roundDirector(rounds, (prior, games) => swissRound(entrants, prior, games));
 }
 
 // ── knockout ───────────────────────────────────────────────────────────────
@@ -349,14 +373,16 @@ function fitCandidate(opps: readonly { elo: number; score: number }[]): {
   const elos = opps.map((o) => o.elo);
   const mean = elos.reduce((s, x) => s + x, 0) / elos.length;
   const pts = opps.reduce((s, o) => s + o.score, 0);
+  // Keep a strictly interior target even for a single game (0.75 / 0.25) so floor > oppElo > ceiling
+  const margin = Math.min(0.5, opps.length * 0.25);
   if (pts === opps.length) {
     return {
-      elo: logisticRating(elos, Math.max(0.5, opps.length - 0.5), mean + 400),
+      elo: logisticRating(elos, opps.length - margin, mean + 400),
       bound: 'floor',
     };
   }
   if (pts === 0) {
-    return { elo: logisticRating(elos, 0.5, mean - 400), bound: 'ceiling' };
+    return { elo: logisticRating(elos, margin, mean - 400), bound: 'ceiling' };
   }
   return { elo: logisticRating(elos, pts, mean), bound: null };
 }
@@ -380,6 +406,35 @@ function pickSettling(
     picked.push(...rest.slice(0, k - picked.length));
   }
   return picked.toSorted((a, b) => cmp(a.elo - b.elo, a.entrant - b.entrant));
+}
+
+function tallyRung(
+  candidate: number,
+  rung: LadderEntry,
+  edgePairs: readonly PairRecord[],
+  played: ReadonlyMap<number, GameRecord[]>,
+): { entry: PlacementRung; finishedGames: number } {
+  let done = 0;
+  let points = 0;
+  let finishedGames = 0;
+  for (const p of edgePairs) {
+    const gs = played.get(p.pair) ?? [];
+    finishedGames += gs.length;
+    if (gs.length === 2) {
+      done++;
+      points += scoreOf(gs, candidate);
+    }
+  }
+  return {
+    entry: {
+      rung: rung.entrant,
+      rungElo: rung.elo,
+      pairs: edgePairs.length,
+      done,
+      points,
+    },
+    finishedGames,
+  };
 }
 
 interface EvaluatedCandidate {
@@ -487,30 +542,14 @@ function evaluatePlacement(
       const rung = eligible[mid];
       if (!rung) break;
       const edgePairs = (byEdge.get(met(c, rung.entrant)) ?? []).slice(0, probePairs);
-      let done = 0;
-      let pts = 0;
-      let finishedGames = 0;
-      for (const p of edgePairs) {
-        const gs = played.get(p.pair) ?? [];
-        finishedGames += gs.length;
-        if (gs.length === 2) {
-          done++;
-          pts += scoreOf(gs, c);
-        }
-      }
-      probes.push({
-        rung: rung.entrant,
-        rungElo: rung.elo,
-        pairs: edgePairs.length,
-        done,
-        points: pts,
-      });
+      const { entry, finishedGames } = tallyRung(c, rung, edgePairs, played);
+      probes.push(entry);
       if (edgePairs.length < probePairs) {
         nextPair = { a: c, b: rung.entrant, round: step };
         currentProbeLeft = Math.max(0, 2 * probePairs - finishedGames);
         break;
       }
-      if (done < probePairs) {
+      if (entry.done < probePairs) {
         currentProbeLeft = Math.max(0, 2 * probePairs - finishedGames);
         break;
       }
@@ -519,7 +558,7 @@ function evaluatePlacement(
           phase1Results.push({ elo: rung.elo, score: pointsOf(g.result, g.white === c) });
         }
       }
-      const s = pts / (2 * probePairs);
+      const s = entry.points / (2 * probePairs);
       step++;
       if (s >= PLACEMENT_HIGH) lo = mid + 1;
       else if (s <= PLACEMENT_LOW) hi = mid - 1;
@@ -562,29 +601,13 @@ function evaluatePlacement(
     let allSettled = true;
     for (const sr of chosen) {
       const edgePairs = byEdge.get(met(c, sr.entrant)) ?? [];
-      let done = 0;
-      let pts = 0;
-      let finishedGames = 0;
-      for (const p of edgePairs) {
-        const gs = played.get(p.pair) ?? [];
-        finishedGames += gs.length;
-        if (gs.length === 2) {
-          done++;
-          pts += scoreOf(gs, c);
-        }
-      }
-      settling.push({
-        rung: sr.entrant,
-        rungElo: sr.elo,
-        pairs: edgePairs.length,
-        done,
-        points: pts,
-      });
+      const { entry, finishedGames } = tallyRung(c, sr, edgePairs, played);
+      settling.push(entry);
       settleLeft += Math.max(0, 2 * settleTarget - finishedGames);
       if (edgePairs.length < settleTarget && !nextPair) {
         nextPair = { a: c, b: sr.entrant, round: step };
       }
-      if (done < settleTarget) allSettled = false;
+      if (entry.done < settleTarget) allSettled = false;
     }
 
     out.push({
@@ -677,6 +700,7 @@ export function multiElimTable(
   games: readonly GameRecord[],
 ): MultiElimSummary {
   const played = gamesByPair(games);
+  const per = Math.max(1, pairsPerRound);
   const rows: MultiElimRow[] = Array.from({ length: entrants }, (_, entrant) => ({
     entrant,
     matchWins: 0,
@@ -702,10 +726,13 @@ export function multiElimTable(
   for (let r = 0; r <= topRound; r++) {
     const rPairs = byRound.get(r);
     if (!rPairs || rPairs.length === 0) continue;
+    const activeBeforeRound = rows.filter((row) => row.eliminatedRound === null).length;
     let roundComplete = true;
+    let roundByes = 0;
     const matches = new Map<string, { a: number; b: number; list: PairRecord[] }>();
     for (const p of rPairs) {
       if (p.b === BYE) {
+        roundByes++;
         const row = rows[p.a];
         if (row) {
           row.byes++;
@@ -717,6 +744,9 @@ export function multiElimTable(
       const m = matches.get(key) ?? { a: Math.min(p.a, p.b), b: Math.max(p.a, p.b), list: [] };
       m.list.push(p);
       matches.set(key, m);
+    }
+    if (matches.size < Math.floor(activeBeforeRound / 2) || roundByes < activeBeforeRound % 2) {
+      roundComplete = false;
     }
     for (const m of matches.values()) {
       let pa = 0;
@@ -741,7 +771,7 @@ export function multiElimTable(
         }
         if (gs.length === 2) donePairs++;
       }
-      if (donePairs < pairsPerRound) {
+      if (donePairs < per) {
         roundComplete = false;
         continue;
       }
@@ -835,49 +865,16 @@ export function multiElimRound(
   const lossOf = (i: number) => byEntrant.get(i)?.matchLosses ?? 0;
   const winOf = (i: number) => byEntrant.get(i)?.matchWins ?? 0;
 
-  let budget = SEARCH_BUDGET;
-  const pair = (left: number[], rematch: boolean): [number, number][] | null => {
-    const [p, ...rest] = left;
-    if (p === undefined) return [];
-    if (--budget < 0) return null;
-    const pLoss = lossOf(p);
-    const pWin = winOf(p);
-    let groupLen = 1;
-    while (
-      groupLen < left.length &&
-      lossOf(left[groupLen] ?? -1) === pLoss &&
-      winOf(left[groupLen] ?? -1) === pWin
-    ) {
-      groupLen++;
-    }
-    const half = Math.floor(groupLen / 2);
-    const scored = rest.map((q, k) => {
-      const idx = k + 1;
-      const lossGap = Math.abs(pLoss - lossOf(q));
-      const winGap = Math.abs(pWin - winOf(q));
-      const place = idx < groupLen ? Math.abs(idx - half) : idx;
-      return { q, lossGap, winGap, place };
-    });
-    const candidates = scored
-      .toSorted((x, y) => cmp(x.lossGap - y.lossGap, x.winGap - y.winGap, x.place - y.place))
-      .map((c) => c.q);
-    for (const q of candidates) {
-      if (!rematch && metBefore.has(met(p, q))) continue;
-      const tail = pair(
-        rest.filter((x) => x !== q),
-        rematch,
-      );
-      if (tail) return [[p, q], ...tail];
-      if (budget < 0) return null;
-    }
-    return null;
-  };
-
-  let matches = pair(active, false);
-  if (!matches) {
-    budget = SEARCH_BUDGET;
-    matches = pair(active, true) ?? [];
-  }
+  const matches = matchDutch(
+    active,
+    metBefore,
+    (a, b) => lossOf(a) === lossOf(b) && winOf(a) === winOf(b),
+    (p, a, b) =>
+      cmp(
+        Math.abs(lossOf(p) - lossOf(a)) - Math.abs(lossOf(p) - lossOf(b)),
+        Math.abs(winOf(p) - winOf(a)) - Math.abs(winOf(p) - winOf(b)),
+      ),
+  );
   const per = Math.max(1, pairsPerRound);
   const expanded: Pairing[] = [];
   for (const [a, b] of matches) {
@@ -916,26 +913,7 @@ export function multiElimGamesLeft(
 
 function multiElim(format: MultiElimFormat, entrants: number): Director {
   const per = Math.max(1, format.pairs);
-  return {
-    next(pairs, games) {
-      const played = gamesByPair(games);
-      const finished = (p: PairRecord) => p.b === BYE || (played.get(p.pair)?.length ?? 0) === 2;
-      const round = pairs.reduce((r, p) => Math.max(r, p.round), 0);
-      if (pairs.length > 0) {
-        const current = pairs.filter((p) => p.round === round);
-        const pairing = multiElimRound(
-          entrants,
-          per,
-          format.losses,
-          pairs.filter((p) => p.round < round),
-          games,
-        );
-        const issue = pairing[current.length];
-        if (issue) return issue;
-        if (!current.every(finished)) return 'wait';
-      }
-      if (pairs.length > 0 && round + 1 >= format.maxRounds) return 'done';
-      return multiElimRound(entrants, per, format.losses, pairs, games)[0] ?? 'done';
-    },
-  };
+  return roundDirector(format.maxRounds, (prior, games) =>
+    multiElimRound(entrants, per, format.losses, prior, games),
+  );
 }

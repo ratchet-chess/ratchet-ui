@@ -140,6 +140,28 @@ describe('summarize', () => {
     // 0 and 2 tie on points; 0 met the stronger field
     expect(s.standings.map((r) => r.entrant)).toEqual([0, 2, 1]);
   });
+
+  it('ranks a multi-elim by Buchholz before Sonneborn-Berger and counts byes like Swiss', () => {
+    const s = summarize(
+      { kind: 'multielim', pairs: 1, losses: 2, maxRounds: 3 },
+      3,
+      [...pair(0, 0, 1, '1-0', '0-1'), ...pair(2, 2, 0, '1-0', '1/2-1/2')],
+      [
+        { pair: 0, a: 0, b: 1, round: 0, opening: '' },
+        { pair: 1, a: 2, b: BYE, round: 0, opening: '' },
+        { pair: 2, a: 2, b: 0, round: 1, opening: '' },
+        { pair: 3, a: 1, b: BYE, round: 1, opening: '' },
+      ],
+    );
+    const byEntrant = new Map(s.standings.map((r) => [r.entrant, r]));
+    expect(byEntrant.get(2)?.byes).toBe(1);
+    expect(byEntrant.get(1)?.byes).toBe(1);
+    expect(byEntrant.get(0)?.buchholz).toBe(2 * 1 + 2 * 2.5);
+    expect(byEntrant.get(2)?.buchholz).toBe(2 * 2.5);
+    // 0 and 2 tie on 2.5 points; 2 has higher SB (1.5*2.5=3.75 vs 0's 2*1+0.5*2.5=3.25),
+    // yet 0 ranks ahead because multi-elim breaks ties by Buchholz (7.0 vs 5.0) first
+    expect(s.standings.map((r) => r.entrant)).toEqual([0, 2, 1]);
+  });
 });
 
 describe('a match of one game per opening', () => {

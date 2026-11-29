@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { seasonStandings } from '../stores/leagues.ts';
+import type { Item as TournamentItem } from '../stores/tournaments.ts';
+import { stateOf } from './runner.ts';
 import {
   bookForBand,
   defaultBookRules,
   divisionTournamentConfig,
+  fallbackFamily,
   filterLatestPerFamily,
   leagueConfigOf,
   milderBook,
@@ -58,6 +62,19 @@ describe('filterLatestPerFamily', () => {
       entry('ratchet-0.3.14', 2200, 'Ratchet', '0.3.14'),
     ]);
     expect(out.map((e) => e.id).toSorted()).toEqual(['ratchet-0.3.14', 'stash-37.0']);
+  });
+
+  it('falls back to id when version is empty and compares bare numeric versions against prefixed ids', () => {
+    const out = filterLatestPerFamily([
+      { id: 'stockfish-17', family: 'Stockfish', elo: 3600, version: '17' },
+      { id: 'stockfish-16', family: 'Stockfish', elo: 3550, version: '' },
+      { id: 'lc0-0.30', family: 'Lc0', elo: 3400, version: '' },
+      { id: 'lc0-0.31', family: 'Lc0', elo: 3450, version: '0.31' },
+    ]);
+    expect(out.map((e) => e.id).toSorted()).toEqual(['lc0-0.31', 'stockfish-17']);
+    expect(fallbackFamily('stockfish-17.1')).toBe('stockfish');
+    expect(fallbackFamily('lc0-0.30')).toBe('lc0');
+    expect(fallbackFamily('custom')).toBe('custom');
   });
 });
 
@@ -224,13 +241,81 @@ describe('planNextSeason', () => {
       allById,
       config: baseConfig({ targetSize: 4, transition: 'promo-rel' }),
     });
-    // Rookie enters Div 1 -> Div 1 has 5 engines, so lowest (b1 just promoted at end) cascades or stays?
-    // Verify Div 1 stays at targetSize=4, rookie-top is 'new', a4 is 'relegated' into Div 2
+    // Rookie enters Div 1 -> overflow prefers popping non-promoted a3 so newly promoted b1 stays in Div 1
     expect(next[0]?.entrants).toHaveLength(4);
     expect(next[0]?.entrants).toContain('rookie-top');
+    expect(next[0]?.entrants).toContain('b1');
     expect(next[0]?.tags['rookie-top']).toBe('new');
+    expect(next[0]?.tags.b1).toBe('promoted');
+    expect(next[1]?.entrants).toContain('a3');
     expect(next[1]?.entrants).toContain('a4');
+    expect(next[1]?.tags.a3).toBe('relegated');
     expect(next[1]?.tags.a4).toBe('relegated');
+  });
+
+  it('derives tags from final division delta when massive newcomer overflow pushes a promoted engine back down', () => {
+    const next = planNextSeason({
+      prevSeason,
+      standingsByDivision: new Map([
+        [0, ['a1', 'a2', 'a3', 'a4']],
+        [1, ['b1', 'b2', 'b3', 'b4']],
+      ]),
+      playoffStandings: new Map([[0, ['b1', 'a4']]]),
+      ratingsById: new Map(),
+      newcomers: [
+        entry('r1', 3550, 'R1'),
+        entry('r2', 3520, 'R2'),
+        entry('r3', 3510, 'R3'),
+        entry('r4', 3505, 'R4'),
+      ],
+      retired: new Set(),
+      allById,
+      config: baseConfig({ targetSize: 4, transition: 'promo-rel' }),
+    });
+    expect(next[0]?.entrants).toEqual(['r1', 'r2', 'r3', 'r4']);
+    // b1 started in Div 2 (index 1) and ended back in Div 2 (index 1) -> must not keep a stale 'promoted' tag
+    const b1Div = next.find((d) => d.entrants.includes('b1'));
+    expect(b1Div?.index).toBe(1);
+    expect(b1Div?.tags.b1).toBeUndefined();
+  });
+
+  it('merges any 1-engine division into an adjacent division instead of dropping the survivor', () => {
+    const next = planNextSeason({
+      prevSeason,
+      standingsByDivision: new Map([
+        [0, ['a1', 'a2', 'a3', 'a4']],
+        [1, ['b1', 'b2', 'b3', 'b4']],
+      ]),
+      playoffStandings: new Map(),
+      ratingsById: new Map(),
+      newcomers: [],
+      retired: new Set(['b2', 'b3', 'b4']),
+      allById,
+      config: baseConfig({ targetSize: 4, transition: 'promo-rel', movers: 0 }),
+    });
+    expect(next).toHaveLength(1);
+    expect(next[0]?.entrants).toEqual(['a1', 'a2', 'a3', 'a4', 'b1']);
+    expect(next[0]?.tags.b1).toBe('promoted');
+  });
+
+  it('splits an oversized bottom division across multiple divisions around targetSize', () => {
+    const rookies = Array.from({ length: 12 }, (_, i) => entry(`new-${i}`, 2400 - i * 20));
+    const next = planNextSeason({
+      prevSeason,
+      standingsByDivision: new Map([
+        [0, ['a1', 'a2', 'a3', 'a4']],
+        [1, ['b1', 'b2', 'b3', 'b4']],
+      ]),
+      playoffStandings: new Map(),
+      ratingsById: new Map(),
+      newcomers: rookies,
+      retired: new Set(),
+      allById,
+      config: baseConfig({ targetSize: 4, transition: 'promo-rel', movers: 0 }),
+    });
+    // Div 1 stays 4; Div 2 (4 + 12 = 16) splits cleanly into 4 divisions of 4 each
+    expect(next.map((d) => d.entrants.length)).toEqual([4, 4, 4, 4, 4]);
+    expect(next.flatMap((d) => d.entrants)).toHaveLength(20);
   });
 
   it('re-slices all active engines by updated Elo in reslice mode', () => {
@@ -344,5 +429,100 @@ describe('record parsing and tournament config builders', () => {
     );
     expect(poCfg.league).toEqual({ id: cfg.id, season: 1, role: 'playoff', division: 0 });
     expect(poCfg.format).toEqual({ kind: 'gauntlet', seeds: 1, cycles: 2 });
+  });
+
+  it('extracts ordered division and playoff standings via seasonStandings', () => {
+    const cfg = baseConfig();
+    const divCfg = divisionTournamentConfig(
+      cfg,
+      1,
+      {
+        index: 0,
+        name: 'Division 1',
+        entrants: ['alpha', 'beta'],
+        tags: {},
+        book: '',
+        eloMin: 2000,
+        eloMax: 2100,
+        warnings: [],
+      },
+      't-div1',
+      '2026-11-28T00:00:00Z',
+      1,
+    );
+    const poCfg = playoffTournamentConfig(
+      cfg,
+      1,
+      {
+        upperDivision: 0,
+        lowerDivision: 1,
+        upperEntrants: ['beta'],
+        lowerEntrants: ['gamma'],
+        book: '',
+      },
+      't-po1',
+      '2026-11-28T00:00:00Z',
+      2,
+    );
+    const makeItem = (
+      config: typeof divCfg,
+      games: Parameters<typeof stateOf>[2],
+    ): TournamentItem => ({
+      config,
+      state: stateOf(config, [], games),
+      ended: 'done',
+      elsewhere: false,
+      endedAt: '2026-11-28T01:00:00Z',
+      since: null,
+      queued: null,
+    });
+    const byId = new Map<string, TournamentItem>([
+      [
+        't-div1',
+        makeItem(divCfg, [
+          { pair: 0, game: 0, white: 0, black: 1, result: '0-1', reason: '', plies: 40 },
+        ]),
+      ],
+      [
+        't-po1',
+        makeItem(poCfg, [
+          { pair: 0, game: 0, white: 0, black: 1, result: '0-1', reason: '', plies: 40 },
+        ]),
+      ],
+    ]);
+    const season: SeasonRecord = {
+      number: 1,
+      created: '2026-11-28T00:00:00Z',
+      divisions: [
+        {
+          index: 0,
+          name: 'Division 1',
+          tournamentId: 't-div1',
+          entrants: ['alpha', 'beta'],
+          tags: {},
+          book: '',
+          eloMin: 2000,
+          eloMax: 2100,
+        },
+      ],
+      playoffs: [
+        {
+          upperDivision: 0,
+          lowerDivision: 1,
+          tournamentId: 't-po1',
+          upperEntrants: ['beta'],
+          lowerEntrants: ['gamma'],
+          book: '',
+        },
+      ],
+      placements: [],
+    };
+    const { divisions, playoffs } = seasonStandings(season, byId);
+    expect(divisions.get(0)).toEqual(['beta', 'alpha']);
+    expect(playoffs.get(0)).toEqual(['gamma', 'beta']);
+    expect(seasonStandings(undefined, byId)).toEqual({
+      divisions: new Map(),
+      playoffs: new Map(),
+    });
   });
 });

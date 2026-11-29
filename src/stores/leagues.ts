@@ -51,6 +51,64 @@ export function standingsNamesOf(item: Item): string[] {
     .filter(Boolean);
 }
 
+/** Extracts ordered entrant standings maps for a season's divisions and boundary playoffs. */
+export function seasonStandings(
+  season: SeasonRecord | undefined,
+  byId: ReadonlyMap<string, Item>,
+): {
+  divisions: Map<number, readonly string[]>;
+  playoffs: Map<number, readonly string[]>;
+} {
+  const divisions = new Map<number, readonly string[]>();
+  const playoffs = new Map<number, readonly string[]>();
+  if (!season) return { divisions, playoffs };
+  for (const d of season.divisions) {
+    const t = d.tournamentId ? byId.get(d.tournamentId) : undefined;
+    if (t && t.state.summary.standings.length > 0) divisions.set(d.index, standingsNamesOf(t));
+  }
+  for (const p of season.playoffs) {
+    const t = p.tournamentId ? byId.get(p.tournamentId) : undefined;
+    if (t && t.state.summary.standings.length > 0) {
+      playoffs.set(p.upperDivision, standingsNamesOf(t));
+    }
+  }
+  return { divisions, playoffs };
+}
+
+function accumulate(
+  tournamentIds: readonly string[],
+  byId: ReadonlyMap<string, Item>,
+): { done: number; gamesPlayed: number; gamesPlanned: number; running: boolean } {
+  let done = 0;
+  let gamesPlayed = 0;
+  let gamesPlanned = 0;
+  let running = false;
+  for (const id of tournamentIds) {
+    const t = id ? byId.get(id) : undefined;
+    if (!t) continue;
+    gamesPlayed += t.state.games.length;
+    gamesPlanned += planned(t);
+    if (t.ended === 'done') done++;
+    if (t.state.status === 'running' || t.state.status === 'stopping' || t.elsewhere) {
+      running = true;
+    }
+  }
+  return { done, gamesPlayed, gamesPlanned, running };
+}
+
+function toDivisionRecord(plan: DivisionPlan, tournamentId: string): DivisionRecord {
+  return {
+    index: plan.index,
+    name: plan.name,
+    tournamentId,
+    entrants: [...plan.entrants],
+    tags: { ...plan.tags },
+    book: plan.book,
+    eloMin: plan.eloMin,
+    eloMax: plan.eloMax,
+  };
+}
+
 /** Summarizes a League season's progress from its linked tournaments. */
 export function seasonProgress(
   config: LeagueConfig,
@@ -72,31 +130,19 @@ export function seasonProgress(
     };
   }
   const draft = season.divisions.every((d) => !d.tournamentId);
-  let divisionsDone = 0;
-  let playoffsDone = 0;
-  let gamesPlayed = 0;
-  let gamesPlanned = 0;
-  let running = false;
-  for (const d of season.divisions) {
-    const t = d.tournamentId ? byId.get(d.tournamentId) : undefined;
-    if (!t) continue;
-    gamesPlayed += t.state.games.length;
-    gamesPlanned += planned(t);
-    if (t.ended === 'done') divisionsDone++;
-    if (t.state.status === 'running' || t.state.status === 'stopping' || t.elsewhere) {
-      running = true;
-    }
-  }
-  for (const p of season.playoffs) {
-    const t = p.tournamentId ? byId.get(p.tournamentId) : undefined;
-    if (!t) continue;
-    gamesPlayed += t.state.games.length;
-    gamesPlanned += planned(t);
-    if (t.ended === 'done') playoffsDone++;
-    if (t.state.status === 'running' || t.state.status === 'stopping' || t.elsewhere) {
-      running = true;
-    }
-  }
+  const divs = accumulate(
+    season.divisions.map((d) => d.tournamentId),
+    byId,
+  );
+  const pos = accumulate(
+    season.playoffs.map((p) => p.tournamentId),
+    byId,
+  );
+  const divisionsDone = divs.done;
+  const playoffsDone = pos.done;
+  const gamesPlayed = divs.gamesPlayed + pos.gamesPlayed;
+  const gamesPlanned = divs.gamesPlanned + pos.gamesPlanned;
+  const running = divs.running || pos.running;
   const allDivsDone = !draft && divisionsDone === season.divisions.length;
   const playoffsReady =
     allDivsDone &&
@@ -128,11 +174,21 @@ export const useLeagues = defineStore('leagues', () => {
   const items = ref<LeagueItem[]>([]);
   const error = ref('');
   let loadToken = 0;
+  const queuingDrafts = new Set<string>();
+  const queuingPlayoffs = new Set<string>();
+
+  async function saveSeasons(item: LeagueItem): Promise<void> {
+    await writeText(
+      [...LEAGUES_FOLDER, item.config.id],
+      'seasons.json',
+      JSON.stringify(item.seasons, null, 1),
+    );
+  }
 
   async function saveLeague(item: LeagueItem): Promise<void> {
     const dir = [...LEAGUES_FOLDER, item.config.id];
     await writeText(dir, 'config.json', JSON.stringify(item.config, null, 1));
-    await writeText(dir, 'seasons.json', JSON.stringify(item.seasons, null, 1));
+    await saveSeasons(item);
   }
 
   async function load(): Promise<void> {
@@ -163,29 +219,34 @@ export const useLeagues = defineStore('leagues', () => {
     }
   }
 
-  async function enqueueDivisions(
-    config: LeagueConfig,
-    seasonNumber: number,
-    plans: readonly DivisionPlan[],
-  ): Promise<DivisionRecord[]> {
-    const now = new Date().toISOString();
-    const records: DivisionRecord[] = [];
-    for (const plan of plans) {
-      const tId = makeId(`${config.name}-s${seasonNumber}-d${plan.index + 1}`);
-      const tConfig = divisionTournamentConfig(config, seasonNumber, plan, tId, now, randomSeed());
-      await tournaments.enqueue(tConfig);
-      records.push({
-        index: plan.index,
-        name: plan.name,
-        tournamentId: tId,
-        entrants: [...plan.entrants],
-        tags: { ...plan.tags },
-        book: plan.book,
-        eloMin: plan.eloMin,
-        eloMax: plan.eloMax,
-      });
+  /** Enqueues any unqueued divisions in `season`, persisting `seasons.json` after each enqueue. */
+  async function enqueueSeasonDivisions(item: LeagueItem, season: SeasonRecord): Promise<void> {
+    const key = `${item.config.id}:${season.number}`;
+    if (queuingDrafts.has(key)) return;
+    if (!season.divisions.some((d) => !d.tournamentId)) return;
+    queuingDrafts.add(key);
+    try {
+      const now = new Date().toISOString();
+      for (let i = 0; i < season.divisions.length; i++) {
+        const d = season.divisions[i];
+        if (!d || d.tournamentId) continue;
+        const plan: DivisionPlan = { ...d, warnings: [] };
+        const tId = makeId(`${item.config.name}-s${season.number}-d${d.index + 1}`);
+        const tConfig = divisionTournamentConfig(
+          item.config,
+          season.number,
+          plan,
+          tId,
+          now,
+          randomSeed(),
+        );
+        await tournaments.enqueue(tConfig);
+        season.divisions[i] = toDivisionRecord(plan, tId);
+        await saveSeasons(item);
+      }
+    } finally {
+      queuingDrafts.delete(key);
     }
-    return records;
   }
 
   /** Creates a new League with Season 1 (queued immediately or saved as a draft). */
@@ -195,39 +256,28 @@ export const useLeagues = defineStore('leagues', () => {
     queueNow: boolean,
   ): Promise<LeagueItem> {
     const now = new Date().toISOString();
-    const divisions: DivisionRecord[] = queueNow
-      ? await enqueueDivisions(config, 1, seasonOnePlans)
-      : seasonOnePlans.map((plan) => ({
-          index: plan.index,
-          name: plan.name,
-          tournamentId: '',
-          entrants: [...plan.entrants],
-          tags: { ...plan.tags },
-          book: plan.book,
-          eloMin: plan.eloMin,
-          eloMax: plan.eloMax,
-        }));
+    const divisions = seasonOnePlans.map((plan) => toDivisionRecord(plan, ''));
     const seasons: SeasonRecord[] =
       divisions.length > 0
         ? [{ number: 1, created: now, divisions, playoffs: [], placements: [] }]
         : [];
     const item: LeagueItem = { config, seasons };
+    // Persist league metadata and initial draft season before enqueueing any division tournaments
     await saveLeague(item);
     items.value = [item, ...items.value.filter((x) => x.config.id !== config.id)];
-    return item;
+    const stored = items.value.find((x) => x.config.id === config.id) ?? item;
+    if (queueNow && stored.seasons[0]) {
+      await enqueueSeasonDivisions(stored, stored.seasons[0]);
+    }
+    return stored;
   }
 
-  /** Queues a draft season's divisions in the tournament queue. */
+  /** Queues a draft season's unqueued divisions in the tournament queue. */
   async function queueDraftSeason(id: string, seasonNumber: number): Promise<void> {
     const item = items.value.find((x) => x.config.id === id);
     const season = item?.seasons.find((s) => s.number === seasonNumber);
     if (!item || !season) return;
-    const plans: DivisionPlan[] = season.divisions.map((d) => ({
-      ...d,
-      warnings: [],
-    }));
-    season.divisions = await enqueueDivisions(item.config, seasonNumber, plans);
-    await saveLeague(item);
+    await enqueueSeasonDivisions(item, season);
   }
 
   /** Creates and queues Season N+1 from the reviewed division plans. */
@@ -238,17 +288,18 @@ export const useLeagues = defineStore('leagues', () => {
     const item = items.value.find((x) => x.config.id === id);
     if (!item || plans.length === 0) return null;
     const nextNumber = (item.seasons.at(-1)?.number ?? 0) + 1;
-    const divisions = await enqueueDivisions(item.config, nextNumber, plans);
     const season: SeasonRecord = {
       number: nextNumber,
       created: new Date().toISOString(),
-      divisions,
+      divisions: plans.map((plan) => toDivisionRecord(plan, '')),
       playoffs: [],
       placements: [],
     };
     item.seasons = [...item.seasons, season];
-    await saveLeague(item);
-    return season;
+    await saveSeasons(item);
+    const storedSeason = item.seasons.find((s) => s.number === nextNumber) ?? season;
+    await enqueueSeasonDivisions(item, storedSeason);
+    return storedSeason;
   }
 
   /** Queues boundary playoff gauntlets for a finished season after manual user confirmation. */
@@ -260,32 +311,45 @@ export const useLeagues = defineStore('leagues', () => {
     const item = items.value.find((x) => x.config.id === id);
     const season = item?.seasons.find((s) => s.number === seasonNumber);
     if (!item || !season || plans.length === 0) return [];
+    const existingSeams = new Set(
+      season.playoffs.map((p) => `${p.upperDivision}-${p.lowerDivision}`),
+    );
     const now = new Date().toISOString();
     const records: PlayoffRecord[] = [];
     for (const plan of plans) {
-      const tId = makeId(
-        `${item.config.name}-s${seasonNumber}-po${plan.upperDivision + 1}-${plan.lowerDivision + 1}`,
-      );
-      const tConfig = playoffTournamentConfig(
-        item.config,
-        seasonNumber,
-        plan,
-        tId,
-        now,
-        randomSeed(),
-      );
-      await tournaments.enqueue(tConfig);
-      records.push({
-        upperDivision: plan.upperDivision,
-        lowerDivision: plan.lowerDivision,
-        tournamentId: tId,
-        upperEntrants: [...plan.upperEntrants],
-        lowerEntrants: [...plan.lowerEntrants],
-        book: plan.book,
-      });
+      const seamKey = `${plan.upperDivision}-${plan.lowerDivision}`;
+      const lockKey = `${id}:${seasonNumber}:${seamKey}`;
+      if (existingSeams.has(seamKey) || queuingPlayoffs.has(lockKey)) continue;
+      queuingPlayoffs.add(lockKey);
+      try {
+        const tId = makeId(
+          `${item.config.name}-s${seasonNumber}-po${plan.upperDivision + 1}-${plan.lowerDivision + 1}`,
+        );
+        const tConfig = playoffTournamentConfig(
+          item.config,
+          seasonNumber,
+          plan,
+          tId,
+          now,
+          randomSeed(),
+        );
+        await tournaments.enqueue(tConfig);
+        const rec: PlayoffRecord = {
+          upperDivision: plan.upperDivision,
+          lowerDivision: plan.lowerDivision,
+          tournamentId: tId,
+          upperEntrants: [...plan.upperEntrants],
+          lowerEntrants: [...plan.lowerEntrants],
+          book: plan.book,
+        };
+        existingSeams.add(seamKey);
+        season.playoffs = [...season.playoffs, rec];
+        records.push(rec);
+        await saveSeasons(item);
+      } finally {
+        queuingPlayoffs.delete(lockKey);
+      }
     }
-    season.playoffs = [...season.playoffs, ...records];
-    await saveLeague(item);
     return records;
   }
 

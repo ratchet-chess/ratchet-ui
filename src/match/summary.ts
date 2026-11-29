@@ -80,8 +80,8 @@ export interface MatchStats {
 
 export interface Summary {
   /**
-   * by points, then Buchholz in a Swiss, then Sonneborn-Berger; rows still tied by the points each
-   * scored against the others tied, then by games won. fastchess-gui's order.
+   * by points, then Buchholz in a Swiss or multi-elim, then Sonneborn-Berger; rows still tied by
+   * the points each scored against the others tied, then by games won. fastchess-gui's order.
    */
   standings: Standing[];
   /** points[i][j]: i's points against j */
@@ -198,13 +198,13 @@ export function summarize(
       r.buchholz += (played[r.entrant]?.[j] ?? 0) * total;
     }
   }
-  const swiss = format.kind === 'swiss';
+  const useBuchholz = format.kind === 'swiss' || format.kind === 'multielim';
   const tied = (x: Standing, y: Standing) =>
-    x.points === y.points && (!swiss || x.buchholz === y.buchholz) && x.sb === y.sb;
+    x.points === y.points && (!useBuchholz || x.buchholz === y.buchholz) && x.sb === y.sb;
   /** the first of the differences that is not zero, as a sort's comparison */
   const first = (...ds: number[]) => ds.find((d) => d !== 0) ?? 0;
   const byKey = rows.toSorted((x, y) =>
-    first(y.points - x.points, swiss ? y.buchholz - x.buchholz : 0, y.sb - x.sb),
+    first(y.points - x.points, useBuchholz ? y.buchholz - x.buchholz : 0, y.sb - x.sb),
   );
   // head to head is not transitive, so it orders only the rows still tied
   const standings: Standing[] = [];

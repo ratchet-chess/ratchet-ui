@@ -485,4 +485,123 @@ describe('syncing', () => {
     );
     expect(synced).toEqual([{ remove: 'leagues/amateur' }]);
   });
+
+  it('classifies league progression (new seasons, queued playoffs, draft queued) as ahead/behind and emits folder removal on replace', async () => {
+    const baseCfg = {
+      id: 'amateur',
+      name: 'Amateur Series',
+      created: '2026-11-28T00:00:00Z',
+      targetSize: 16,
+      cycles: 1,
+      seam: { kind: 'playoff', count: 2, pairs: 4 },
+      transition: 'promo-rel',
+      movers: 2,
+      latestPerFamily: false,
+      control: '10+0.1',
+      bookRules: [{ minElo: null, book: '' }],
+      adjudication: null,
+      concurrency: 4,
+      paired: true,
+    };
+    const season1Draft = {
+      number: 1,
+      created: '2026-11-28T00:00:00Z',
+      divisions: [
+        {
+          index: 0,
+          name: 'Division 1',
+          tournamentId: '',
+          entrants: ['a', 'b'],
+          tags: {},
+          book: '',
+          eloMin: 2000,
+          eloMax: 2100,
+        },
+      ],
+      playoffs: [],
+      placements: [],
+    };
+    const season1Queued = {
+      ...season1Draft,
+      divisions: [{ ...season1Draft.divisions[0], tournamentId: 't-div1' }],
+    };
+    const season1Playoffs = {
+      ...season1Queued,
+      playoffs: [
+        {
+          upperDivision: 0,
+          lowerDivision: 1,
+          tournamentId: 't-po1',
+          upperEntrants: ['b'],
+          lowerEntrants: ['c'],
+          book: '',
+        },
+      ],
+    };
+    const season2 = {
+      number: 2,
+      created: '2026-11-29T00:00:00Z',
+      divisions: [
+        {
+          index: 0,
+          name: 'Division 1',
+          tournamentId: 't-s2-div1',
+          entrants: ['a', 'c'],
+          tags: { c: 'promoted' },
+          book: '',
+          eloMin: 2050,
+          eloMax: 2150,
+        },
+      ],
+      playoffs: [],
+      placements: [],
+    };
+    const leagueFiles = (seasons: unknown[]) =>
+      files({
+        'leagues/amateur/config.json': JSON.stringify(baseCfg),
+        'leagues/amateur/seasons.json': JSON.stringify(seasons),
+      });
+
+    // Draft -> queued is ahead/behind
+    expect(await relations(leagueFiles([season1Queued]), leagueFiles([season1Draft]))).toEqual({
+      'league:amateur': 'ahead',
+    });
+    expect(await relations(leagueFiles([season1Draft]), leagueFiles([season1Queued]))).toEqual({
+      'league:amateur': 'behind',
+    });
+
+    // Queued playoffs on the same season is ahead/behind
+    expect(await relations(leagueFiles([season1Playoffs]), leagueFiles([season1Queued]))).toEqual({
+      'league:amateur': 'ahead',
+    });
+    expect(await relations(leagueFiles([season1Queued]), leagueFiles([season1Playoffs]))).toEqual({
+      'league:amateur': 'behind',
+    });
+
+    // Adding a new season (with prior season progressed) is ahead/behind
+    expect(
+      await relations(leagueFiles([season1Playoffs, season2]), leagueFiles([season1Queued])),
+    ).toEqual({ 'league:amateur': 'ahead' });
+    expect(
+      await relations(leagueFiles([season1Queued]), leagueFiles([season1Playoffs, season2])),
+    ).toEqual({ 'league:amateur': 'behind' });
+
+    // Two different Season 2 snapshots diverge
+    const otherSeason2 = { ...season2, created: '2026-11-30T00:00:00Z' };
+    expect(
+      await relations(
+        leagueFiles([season1Playoffs, season2]),
+        leagueFiles([season1Playoffs, otherSeason2]),
+      ),
+    ).toEqual({ 'league:amateur': 'diverged' });
+
+    // Replacing a behind league emits folder removal before writing replacement files
+    const m = await merged(leagueFiles([season1Queued]), leagueFiles([season1Playoffs, season2]));
+    expect(m.rows).toEqual(['league:amateur behind']);
+    expect(m.ops).toEqual([
+      'remove leagues/amateur',
+      'write leagues/amateur/config.json',
+      'write leagues/amateur/seasons.json',
+    ]);
+  });
 });
