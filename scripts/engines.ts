@@ -9,18 +9,19 @@
  *                                                   sha256, bundles the host, and writes public/engines.json
  *   bun scripts/engines.ts add <owner/repo> <tag> <asset> [--name <name>] [--version <v>] [--license <spdx>]
  *                                                   adds a GitHub release asset to engines.json
- *   bun scripts/engines.ts sync [--repo <owner/repo>] [--names <file>]
- *                                                   pins each uci-over-wasi release engines.json lacks, and moves a
+ *   bun scripts/engines.ts sync [--repo <owner/repo>] [--from <owner/repo>] [--names <file>]
+ *                                                   pins each wasi-adapted release engines.json lacks, and moves a
  *                                                   pin to its folder's latest revision
  *   bun scripts/engines.ts add-local <package dir>  adds a Ratchet package's WASI build to engines.local.json
  *
  * `add` and `sync` check each downloaded file against the sha256 digest GitHub publishes for the asset, so
- * the pin matches the release as published. `sync` reads uci-over-wasi's release tags (src/engine/releases.ts):
+ * the pin matches the release as published. `sync` reads wasi-adapted's release tags (src/engine/releases.ts):
  * a folder's first release is tagged with its id, a revision with `<id>-r<N>`. A revision keeps the entry's id,
  * name and version, which Ratings knows the engine by. A new entry takes its name and version from the
  * release's metadata, or for a release made before the metadata had them, from the `--names` file, a JSON
- * object of id to `{ "name", "version" }`. `sync` also warns when vendor/uci-over-wasi/ is older than the
- * repo's copied files. A build whose sha256 differs from its pin stops the script
+ * object of id to `{ "name", "version" }`. With `--from`, an entry served from that repo moves to the synced repo's
+ * latest release of its folder, keeping its id, name and version. `sync` also warns when vendor/uci-over-wasi/ is
+ * older than uci-over-wasi's copied files. A build whose sha256 differs from its pin stops the script
  * before anything is written. Release `.wasm` files in `public/engines/` and `.meta.json` files in
  * `node_modules/.cache/ratchet-ui/engines/` are reused without downloading when their sha256
  * already matches the pin.
@@ -102,7 +103,9 @@ const servedPath = join(root, 'public/engines.json');
 const vendorReadme = join(root, 'vendor/uci-over-wasi/README.md');
 const HOST = 'wasi-host.js';
 /** the repo `sync` reads by default: the adapted engines' releases */
-const ADAPTED = 'ratchet-chess/uci-over-wasi';
+const ADAPTED = 'ratchet-chess/wasi-adapted';
+/** the repo the vendored host is copied from */
+const HOST_REPO = 'ratchet-chess/uci-over-wasi';
 /** asset filename inside a `meta-r<N>` metadata bundle release */
 const META_BUNDLE_ASSET = 'adapted-meta.json';
 
@@ -365,6 +368,7 @@ async function warnStaleHost(repo: string): Promise<void> {
 async function syncReleases(args: string[]): Promise<void> {
   const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
   const repo = opt('--repo') ?? ADAPTED;
+  const from = opt('--from');
   const namesPath = opt('--names');
   const names: Map<string, { name: string; version: string }> =
     namesPath === undefined
@@ -391,13 +395,14 @@ async function syncReleases(args: string[]): Promise<void> {
     a.localeCompare(b),
   )) {
     const current = list.find((e) => e.id === id);
-    if (current && current.repo !== repo) {
+    const moved = current !== undefined && from !== undefined && current.repo === from;
+    if (current && current.repo !== repo && !moved) {
       console.warn(
         `${id}: engines.json serves it from ${current.repo}, so ${repo} ${tag} is left out`,
       );
       continue;
     }
-    if (current && releaseOf(current.tag).revision >= releaseOf(tag).revision) continue;
+    if (current && !moved && releaseOf(current.tag).revision >= releaseOf(tag).revision) continue;
     const { pin, meta } = await pinOf(repo, tag, at(byTag.get(tag), 'assets'), `${id}.wasm`);
     const named = current
       ? { name: current.name, version: current.version }
@@ -408,7 +413,13 @@ async function syncReleases(args: string[]): Promise<void> {
     const license =
       (await licenseOf(repo, meta)) ?? current?.license ?? fail(`${id}: ${tag} states no license`);
     upsert(list, { ...pin, ...named, license });
-    changes.push(current ? `${id}: ${current.tag} to ${tag}` : `${id}: ${tag}, added`);
+    changes.push(
+      moved
+        ? `${id}: ${from} ${current.tag} to ${repo} ${tag}`
+        : current
+          ? `${id}: ${current.tag} to ${tag}`
+          : `${id}: ${tag}, added`,
+    );
   }
   const latestMeta = latestMetaTag([...byTag.keys()]);
   if (latestMeta) {
@@ -443,7 +454,7 @@ async function syncReleases(args: string[]): Promise<void> {
       ? `engines.json: ${changes.join('; ')}`
       : `engines.json: every release of ${repo} is pinned`,
   );
-  await warnStaleHost(repo);
+  await warnStaleHost(HOST_REPO);
 }
 
 function addLocal(dir: string | undefined): void {

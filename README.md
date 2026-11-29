@@ -14,9 +14,10 @@ bun install
 bun run engines                  # download every listed build, check its sha256, and bundle the host
 bun run engines add <owner/repo> <tag> <asset.wasm>
                                  # add a GitHub release asset to engines.json, checked against GitHub's digest
-bun run engines sync [--names <file>]
-                                 # pin each uci-over-wasi release engines.json lacks, move a pin to its latest
-                                 # revision, and warn when vendor/uci-over-wasi/ is older than its source
+bun run engines sync [--from <owner/repo>] [--names <file>]
+                                 # pin each wasi-adapted release engines.json lacks, move a pin to its latest
+                                 # revision, and warn when vendor/uci-over-wasi/ is older than its source;
+                                 # --from moves the entries served from that repo to wasi-adapted's releases
 bun run engines add-local <package dir>
                                  # add a build on this machine to engines.local.json, which is not committed
 bun run books add <book>         # add a book from official-stockfish/books to books.json, pinned to a commit

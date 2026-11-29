@@ -41,7 +41,7 @@ const groups: { title: string; note: string; rows: Credit[] }[] = [
           class="text-accent hover:underline"
           >ratchet-hce</a
         >
-        (hand-written engine) and
+        (hand-written engine),
         <a
           href="https://github.com/ratchet-chess/uci-over-wasi"
           target="_blank"
@@ -49,7 +49,15 @@ const groups: { title: string; note: string; rows: Credit[] }[] = [
           class="text-accent hover:underline"
           >uci-over-wasi</a
         >
-        (WASI spec, host and adapted engines).
+        (WASI spec and host) and
+        <a
+          href="https://github.com/ratchet-chess/wasi-adapted"
+          target="_blank"
+          rel="noopener"
+          class="text-accent hover:underline"
+          >wasi-adapted</a
+        >
+        (adapted engines).
       </p>
     </div>
   </Panel>

@@ -65,6 +65,12 @@ export const libraries: Credit[] = [
     license: 'MIT',
   },
   {
+    name: 'wasi-adapted',
+    url: 'https://github.com/ratchet-chess/wasi-adapted',
+    use: 'the adapted engines the app serves, each under its own license',
+    license: 'MIT',
+  },
+  {
     name: 'lichess-org/chess-openings',
     url: 'https://github.com/lichess-org/chess-openings',
     use: 'opening names and ECO codes',

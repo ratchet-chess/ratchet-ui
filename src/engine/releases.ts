@@ -1,5 +1,5 @@
 /**
- * The release tags of uci-over-wasi's adapted engines, as its tools/release.ts names them: a folder's first
+ * The release tags of wasi-adapted's adapted engines, as its tools/release.ts names them: a folder's first
  * release is tagged with its id, and a revision, a later build of the folder that makes another module, with
  * `<id>-r<N>`, N from 2. A folder id never ends in `-r<N>`, so a tag names its folder by itself.
  * Combined metadata bundle releases use `meta-r<N>`, N from 1, and are skipped by `latestTags`.
