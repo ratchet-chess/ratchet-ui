@@ -1,5 +1,27 @@
 {
+  "metaBundle": {
+    "repo": "ratchet-chess/uci-over-wasi",
+    "tag": "meta-r1",
+    "commit": "311c2ea2aafe6fa003f582bf413359ae110b0fbd",
+    "asset": "adapted-meta.json",
+    "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/meta-r1/adapted-meta.json",
+    "sha256": "3cddd5be73cedaa3b91de7397d35ae3d534ac5a488e3333e9cea900ec1aecd35"
+  },
   "engines": [
+    {
+      "id": "altair-7.0.0",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "altair-7.0.0",
+      "commit": "64b1debfa90da30e7759fd3dc8fe31234f4bbbdb",
+      "asset": "altair-7.0.0.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/altair-7.0.0/altair-7.0.0.wasm",
+      "sha256": "c1e8a82f0a03a4b81a2a7ed62789f0a9a7081db96b7badfdd78fd6ca185c0d5e",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/altair-7.0.0/altair-7.0.0.meta.json",
+      "metaSha256": "a9dbb09635295c71fee0fb676ddf5c8b25bd8178102b65ec88caa40a3cd3e32d",
+      "name": "Altair",
+      "version": "7.0.0",
+      "license": "MIT"
+    },
     {
       "id": "avalanche-5.0.0",
       "name": "Avalanche",
@@ -16,17 +38,17 @@
     },
     {
       "id": "bbc-1.1",
+      "name": "BBC",
+      "version": "1.1",
       "repo": "ratchet-chess/uci-over-wasi",
       "tag": "bbc-1.1",
       "commit": "2f397e2ac274f0beb4c660956c79d254103fcf43",
       "asset": "bbc-1.1.wasm",
       "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/bbc-1.1/bbc-1.1.wasm",
       "sha256": "39b4ab698357cd040222c3563f6624baf229e63c686a17283865d9f893151543",
+      "license": "WTFPL",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/bbc-1.1/bbc-1.1.meta.json",
-      "metaSha256": "b431c0ecac53e682bb30a4072c67096307117083cf35ec55ecef40d77418fa43",
-      "name": "BBC",
-      "version": "1.1",
-      "license": "WTFPL"
+      "metaSha256": "b431c0ecac53e682bb30a4072c67096307117083cf35ec55ecef40d77418fa43"
     },
     {
       "id": "blackmarlin-9.0",
@@ -141,18 +163,46 @@
       "metaSha256": "528c38e8a14150b9e73487518f7e190a1642a55dbdf564575cbbbcefe867e85a"
     },
     {
+      "id": "combusken-2.0.0",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "combusken-2.0.0",
+      "commit": "3a8f14a09ff339b8757861d777b551439b1b89e9",
+      "asset": "combusken-2.0.0.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/combusken-2.0.0/combusken-2.0.0.wasm",
+      "sha256": "8e542eba2c24136ae0da2eeb992e8d16f08785c623337e5bf3e2acd3e01584aa",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/combusken-2.0.0/combusken-2.0.0.meta.json",
+      "metaSha256": "d3fcbcbb46cf72cb20f8ddc07312e0c583daa20f3a75bc363842b04fd0b82273",
+      "name": "Combusken",
+      "version": "2.0.0",
+      "license": "GPL-3.0-only"
+    },
+    {
+      "id": "ethereal-12.75",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "ethereal-12.75",
+      "commit": "3a8f14a09ff339b8757861d777b551439b1b89e9",
+      "asset": "ethereal-12.75.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/ethereal-12.75/ethereal-12.75.wasm",
+      "sha256": "72b235bf1003372e0c0ed8075d1014440cd10ade306466a5f2748a9385c8530c",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/ethereal-12.75/ethereal-12.75.meta.json",
+      "metaSha256": "1bfbbb03669bd09644cf4ebd08ba9c360e3344013eae89288c7563c68b2aa9a1",
+      "name": "Ethereal",
+      "version": "12.75",
+      "license": "GPL-3.0-or-later"
+    },
+    {
       "id": "floyd-0.9",
+      "name": "Floyd",
+      "version": "0.9",
       "repo": "ratchet-chess/uci-over-wasi",
       "tag": "floyd-0.9",
       "commit": "44d0b85c9c792df6a7eca7e3e9f82c69e6961dcc",
       "asset": "floyd-0.9.wasm",
       "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/floyd-0.9/floyd-0.9.wasm",
       "sha256": "e4b6fba472a98fa56fbdb867c18c61b3e286c66558402328d4332e3b363e2174",
+      "license": "BSD-2-Clause",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/floyd-0.9/floyd-0.9.meta.json",
-      "metaSha256": "449e8ac10ac6309bab068a86f7046c4bdd2b3cab9fa64ae7efd90e98587f8330",
-      "name": "Floyd",
-      "version": "0.9",
-      "license": "BSD-2-Clause"
+      "metaSha256": "449e8ac10ac6309bab068a86f7046c4bdd2b3cab9fa64ae7efd90e98587f8330"
     },
     {
       "id": "glaurung-2.2",
@@ -195,6 +245,20 @@
       "license": "GPL-3.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/koivisto-9.0/koivisto-9.0.meta.json",
       "metaSha256": "3181f2d170fc7a777bcfbd6b4a7752eea8ab66e4399469c86bcdc3e84168f592"
+    },
+    {
+      "id": "laser-1.7",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "laser-1.7",
+      "commit": "3a8f14a09ff339b8757861d777b551439b1b89e9",
+      "asset": "laser-1.7.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/laser-1.7/laser-1.7.wasm",
+      "sha256": "020cb188726bd0a2f9e050c7eff08585b844e74e1986ad251ee4acb82c405328",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/laser-1.7/laser-1.7.meta.json",
+      "metaSha256": "e7a54a06be7cd77a0d68d64f82e09ca6160a31960ca3e66b39a347fac0b07510",
+      "name": "Laser",
+      "version": "1.7",
+      "license": "GPL-3.0-or-later"
     },
     {
       "id": "mantissa-3.7.2",
@@ -282,17 +346,17 @@
     },
     {
       "id": "pulse-1.7.1",
+      "name": "Pulse",
+      "version": "1.7.1",
       "repo": "ratchet-chess/uci-over-wasi",
       "tag": "pulse-1.7.1",
       "commit": "e5454c8480133e777e5f7a4e7a9bd7f8264c5fae",
       "asset": "pulse-1.7.1.wasm",
       "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/pulse-1.7.1/pulse-1.7.1.wasm",
       "sha256": "27cfa7d1267dd212ace12db979fcdbf68ffc09fea7f6286be228688b161e5a94",
+      "license": "MIT",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/pulse-1.7.1/pulse-1.7.1.meta.json",
-      "metaSha256": "06097b72d19bcd1499bf2759dbb9e830be1c10a9256537e920208494f5773ccf",
-      "name": "Pulse",
-      "version": "1.7.1",
-      "license": "MIT"
+      "metaSha256": "06097b72d19bcd1499bf2759dbb9e830be1c10a9256537e920208494f5773ccf"
     },
     {
       "id": "ratchetHCE-0.4.0",
@@ -322,31 +386,31 @@
     },
     {
       "id": "rustic-alpha-3.0.0",
+      "name": "Rustic Alpha",
+      "version": "3.0.0",
       "repo": "ratchet-chess/uci-over-wasi",
       "tag": "rustic-alpha-3.0.0",
       "commit": "2f397e2ac274f0beb4c660956c79d254103fcf43",
       "asset": "rustic-alpha-3.0.0.wasm",
       "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/rustic-alpha-3.0.0/rustic-alpha-3.0.0.wasm",
       "sha256": "9b02c7b7892ff46d538de8e8b1be2b6fdeb4cc65d4380778430d37334052279e",
+      "license": "GPL-3.0-only",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/rustic-alpha-3.0.0/rustic-alpha-3.0.0.meta.json",
-      "metaSha256": "f826e0d3f3da48a13362de31201d5b8e72db97a2d8cd3f849cf075980f274232",
-      "name": "Rustic Alpha",
-      "version": "3.0.0",
-      "license": "GPL-3.0-only"
+      "metaSha256": "f826e0d3f3da48a13362de31201d5b8e72db97a2d8cd3f849cf075980f274232"
     },
     {
       "id": "sentinel-2.0",
+      "name": "Sentinel",
+      "version": "2.0",
       "repo": "ratchet-chess/uci-over-wasi",
       "tag": "sentinel-2.0",
       "commit": "44d0b85c9c792df6a7eca7e3e9f82c69e6961dcc",
       "asset": "sentinel-2.0.wasm",
       "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/sentinel-2.0/sentinel-2.0.wasm",
       "sha256": "07e4d4f96616502eb179fffea8b5de6f15b118d3673478ae6087f947251beb01",
+      "license": "GPL-3.0-only",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/sentinel-2.0/sentinel-2.0.meta.json",
-      "metaSha256": "5f044866d0643f0f296c9f18fc3e2f7a1899b72bf1d831cc5be4b28577ea7b9a",
-      "name": "Sentinel",
-      "version": "2.0",
-      "license": "GPL-3.0-only"
+      "metaSha256": "5f044866d0643f0f296c9f18fc3e2f7a1899b72bf1d831cc5be4b28577ea7b9a"
     },
     {
       "id": "simbelmyne-1.10",
@@ -531,32 +595,60 @@
       "metaSha256": "759705767582fde5934c75c678057f24c1800cbc1a2482a608469fd720229508"
     },
     {
+      "id": "texel-1.12",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "texel-1.12",
+      "commit": "64b1debfa90da30e7759fd3dc8fe31234f4bbbdb",
+      "asset": "texel-1.12.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/texel-1.12/texel-1.12.wasm",
+      "sha256": "02bcc1dfad8a64b7facae91f3ebc315e8f7c1ff55c3668d38efc3c51a33b1c09",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/texel-1.12/texel-1.12.meta.json",
+      "metaSha256": "70212e32b45f04bbf630fce5fdacc1240f383e0b42a623417ea2a5490e754a43",
+      "name": "Texel",
+      "version": "1.12",
+      "license": "GPL-3.0-or-later"
+    },
+    {
       "id": "topple-0.8.1",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "topple-0.8.1-r2",
+      "commit": "4efc053ce23c42ffd5e740795416894318993a6a",
+      "asset": "topple-0.8.1.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/topple-0.8.1-r2/topple-0.8.1.wasm",
+      "sha256": "96a9dc5824c2cfd8b9ab85e8859b6d7ddd901cec21dc938ac2b1c89b7f6ea4a7",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/topple-0.8.1-r2/topple-0.8.1.meta.json",
+      "metaSha256": "623ec33cfb053900dfaafe52c94a6c1db186a5650501c69fbbe12cae55ef1617",
       "name": "Topple",
       "version": "0.8.1",
-      "repo": "ratchet-chess/uci-over-wasi",
-      "tag": "topple-0.8.1",
-      "commit": "f37a4b8d0962c5b4558154ca71351804b42344a3",
-      "asset": "topple-0.8.1.wasm",
-      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/topple-0.8.1/topple-0.8.1.wasm",
-      "sha256": "f1854c1fc35bc64bc0c01ba81235201fcd90cb37522b41b93b7906cf763fb573",
-      "license": "MIT",
-      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/topple-0.8.1/topple-0.8.1.meta.json",
-      "metaSha256": "529c9c592beb42868f3cbfef36a34f7d31182e7234ddf6e154174b17803c5622"
+      "license": "MIT"
     },
     {
       "id": "trinket-3.5.0",
+      "name": "Trinket",
+      "version": "3.5.0",
       "repo": "ratchet-chess/uci-over-wasi",
       "tag": "trinket-3.5.0",
       "commit": "44d0b85c9c792df6a7eca7e3e9f82c69e6961dcc",
       "asset": "trinket-3.5.0.wasm",
       "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/trinket-3.5.0/trinket-3.5.0.wasm",
       "sha256": "fb44981ec89a6cc302f6d0590d3c84905ae3faf527ac862f19d633b294a20553",
+      "license": "GPL-3.0-only",
       "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/trinket-3.5.0/trinket-3.5.0.meta.json",
-      "metaSha256": "d6972d2c0b1bbaf3a474cf197054e10df4493d9ded95dfb3c9a1daceb8fda605",
-      "name": "Trinket",
-      "version": "3.5.0",
-      "license": "GPL-3.0-only"
+      "metaSha256": "d6972d2c0b1bbaf3a474cf197054e10df4493d9ded95dfb3c9a1daceb8fda605"
+    },
+    {
+      "id": "velvet-8.1.1",
+      "repo": "ratchet-chess/uci-over-wasi",
+      "tag": "velvet-8.1.1",
+      "commit": "64b1debfa90da30e7759fd3dc8fe31234f4bbbdb",
+      "asset": "velvet-8.1.1.wasm",
+      "url": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/velvet-8.1.1/velvet-8.1.1.wasm",
+      "sha256": "4d8ee93a9cabb85d65d898d4c3d94882ccc65e6b375b198a880316c9e47b7cf5",
+      "metaUrl": "https://github.com/ratchet-chess/uci-over-wasi/releases/download/velvet-8.1.1/velvet-8.1.1.meta.json",
+      "metaSha256": "4ab1ea76a3e4f3b9d174a153e2f4fe1349b47247012a8504786c2ac32160814e",
+      "name": "Velvet",
+      "version": "8.1.1",
+      "license": "GPL-3.0-or-later"
     },
     {
       "id": "viridithas-20.0.0",
