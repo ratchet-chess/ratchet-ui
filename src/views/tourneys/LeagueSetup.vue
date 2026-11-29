@@ -7,33 +7,36 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
-import Segmented from '../../components/Segmented.vue';
 import { resolveControl } from '../../chess/clock.ts';
 import { familyOf, ratingsByEngine } from '../../engine/filter.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
 import { gamesPerPair, plannedGames } from '../../match/format.ts';
 import {
+  bookForBand,
   defaultBookRules,
+  divisionWarnings,
+  fallbackFamily,
   filterLatestPerFamily,
   sliceDivisions,
   type BookRule,
+  type DivisionPlan,
   type LeagueConfig,
   type LeagueEntry,
   type SeamKind,
   type TransitionKind,
 } from '../../match/league.ts';
-import { ANCHOR_NAME, ANCHOR_RATING, rate, type RatingList } from '../../ratings/list.ts';
-import { isForfeitTermination, type ScannedGame } from '../../ratings/scan.ts';
+import { rate, type RatingList } from '../../ratings/list.ts';
+import { isForfeitReason, type ScannedGame } from '../../ratings/scan.ts';
 import { makeId } from '../../storage/id.ts';
 import { useBooks } from '../../stores/books.ts';
 import { useEngines } from '../../stores/engines.ts';
 import { standingsNamesOf, useLeagues } from '../../stores/leagues.ts';
 import { useRatings } from '../../stores/ratings.ts';
 import { useTournaments } from '../../stores/tournaments.ts';
-import { count } from '../../ui/format.ts';
-import ControlPicker from './ControlPicker.vue';
+import { count, signed } from '../../ui/format.ts';
+import DivisionWarnings from './DivisionWarnings.vue';
 import EnginePicker from './EnginePicker.vue';
-import NodesControlNotice from './NodesControlNotice.vue';
+import LeagueConfigFields from './LeagueConfigFields.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
 import { referenceEloOf } from './picker.ts';
 import type { RunTypeId } from './runTypes.ts';
@@ -45,6 +48,8 @@ const tournaments = useTournaments();
 const leagues = useLeagues();
 const route = useRoute();
 const router = useRouter();
+
+// ── seed tournament import ──────────────────────────────────────────────────
 
 const seedSource = ref<{
   id: string;
@@ -77,7 +82,7 @@ function applySeedTournament(seedId: string): void {
       white,
       black,
       score,
-      forfeit: score !== 0.5 && isForfeitTermination(g.reason),
+      forfeit: score !== 0.5 && isForfeitReason(g.reason),
       round: `${g.pair + 1}.${g.game + 1}`,
       control: item.config.control,
     });
@@ -93,7 +98,7 @@ function applySeedTournament(seedId: string): void {
       },
     ],
     { collections: new Set([seedId]), control: null, forfeits: true },
-    { name: ANCHOR_NAME, rating: ANCHOR_RATING },
+    ratings.activeAnchors,
   );
   const standings = standingsNamesOf(item);
   const uniqueOrder = [...new Set([...standings, ...item.config.entrants])];
@@ -112,6 +117,8 @@ function onPickRunType(next: RunTypeId): void {
   if (next === 'league') return;
   void router.push({ path: '/tournaments/new', query: { kind: next } });
 }
+
+// ── form state ──────────────────────────────────────────────────────────────
 
 const hardwareThreads = navigator.hardwareConcurrency || 2;
 const name = ref('');
@@ -144,24 +151,14 @@ watch(control, () => {
       : Math.max(1, Math.floor(hardwareThreads / 2) - 1);
 });
 
-const SEAM_OPTIONS: { value: SeamKind; label: string }[] = [
-  { value: 'playoff', label: 'Boundary playoff' },
-  { value: 'overlap', label: 'Overlap' },
-  { value: 'none', label: 'None' },
-];
-const TRANSITION_OPTIONS: { value: TransitionKind; label: string }[] = [
-  { value: 'promo-rel', label: 'Promotion / relegation' },
-  { value: 'reslice', label: 'Re-slice by Elo' },
-];
-const ADJUDICATION_OPTIONS = [
-  { value: 'standard', label: 'Draw and resign' },
-  { value: 'draw', label: 'Draw only' },
-  { value: 'none', label: 'None' },
-] as const;
+// ── ratings & Season 1 slicing ──────────────────────────────────────────────
 
 const activeRatings = computed(() => seedSource.value?.list ?? ratings.defaultList);
 const engineMap = computed(() => new Map(engines.list.map((e) => [e.id, e])));
-const ratingsMap = computed(() => ratingsByEngine(activeRatings.value));
+const defaultRatingsMap = computed(() => ratingsByEngine(ratings.defaultList));
+const seedRatingsMap = computed(() =>
+  seedSource.value ? ratingsByEngine(seedSource.value.list) : null,
+);
 
 const rawEntries = computed<LeagueEntry[]>(() => {
   const seen = new Set<string>();
@@ -172,15 +169,16 @@ const rawEntries = computed<LeagueEntry[]>(() => {
     seen.add(id);
     const e = engineMap.value.get(id);
     let elo: number | null = null;
-    if (seed) {
-      const row = ratingsMap.value.get(id)?.row;
+    if (seed?.list.anchored) {
+      const row = seedRatingsMap.value?.get(id)?.row;
       if (row && row.pool === 0) elo = Math.round(row.elo);
+      else if (e) elo = referenceEloOf(e, defaultRatingsMap.value)?.elo ?? null;
     } else if (e) {
-      elo = referenceEloOf(e, ratingsMap.value)?.elo ?? null;
+      elo = referenceEloOf(e, defaultRatingsMap.value)?.elo ?? null;
     }
     out.push({
       id,
-      family: e ? familyOf(e) : id.replace(/[-_ ]v?\d[\w.]*$/, '') || id,
+      family: e ? familyOf(e) : fallbackFamily(id),
       elo,
       version: e?.version ?? id,
     });
@@ -191,13 +189,16 @@ const rawEntries = computed<LeagueEntry[]>(() => {
 const effectiveEntries = computed(() =>
   latestPerFamily.value ? filterLatestPerFamily(rawEntries.value) : rawEntries.value,
 );
+const effectiveById = computed(() => new Map(effectiveEntries.value.map((e) => [e.id, e])));
 const droppedByFamily = computed(() => rawEntries.value.length - effectiveEntries.value.length);
 const unratedCount = computed(() => effectiveEntries.value.filter((e) => e.elo === null).length);
 
-const posInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1;
+const posInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v) && v >= 1;
 
-const previewPlans = computed(() => {
-  const plans = sliceDivisions(effectiveEntries.value, {
+const basePlans = computed<DivisionPlan[]>(() => {
+  const seed = seedSource.value;
+  const sliceCfg = {
     targetSize: posInt(targetSize.value) ? Math.max(2, targetSize.value) : 16,
     seam: {
       kind: seamKind.value,
@@ -205,12 +206,62 @@ const previewPlans = computed(() => {
       pairs: posInt(seamPairs.value) ? seamPairs.value : 4,
     },
     bookRules: bookRules.value,
-  });
-  return plans.map((p) => {
+  };
+  if (seed && !seed.list.anchored) {
+    // Slice by seed standings order without feeding relative ratings into absolute Elo book bands.
+    const orderIdx = new Map(seed.order.map((id, idx) => [id, idx]));
+    const sliceEntries: LeagueEntry[] = effectiveEntries.value.map((e) => {
+      const idx = orderIdx.get(e.id);
+      return idx !== undefined ? { ...e, elo: 1_000_000 - idx } : e;
+    });
+    return sliceDivisions(sliceEntries, sliceCfg).map((p) => {
+      const elos: number[] = [];
+      for (const id of p.entrants) {
+        const refElo = effectiveById.value.get(id)?.elo;
+        if (refElo !== null && refElo !== undefined && Number.isFinite(refElo)) elos.push(refElo);
+      }
+      const eloMin = elos.length > 0 ? Math.round(Math.min(...elos)) : null;
+      const eloMax = elos.length > 0 ? Math.round(Math.max(...elos)) : null;
+      return {
+        ...p,
+        eloMin,
+        eloMax,
+        book: bookForBand(eloMax, bookRules.value),
+        warnings: divisionWarnings(p.entrants, effectiveById.value),
+      };
+    });
+  }
+  return sliceDivisions(effectiveEntries.value, sliceCfg);
+});
+
+watch(
+  [bookRules, () => basePlans.value.length],
+  () => {
+    if (bookOverrides.value.size > 0) bookOverrides.value = new Map();
+  },
+  { deep: true },
+);
+
+const previewPlans = computed(() =>
+  basePlans.value.map((p) => {
     const override = bookOverrides.value.get(p.index);
     return override !== undefined ? { ...p, book: override } : p;
-  });
-});
+  }),
+);
+
+function relativeSpread(entrants: readonly string[]): string | null {
+  const seed = seedSource.value;
+  if (!seed || seed.list.anchored) return null;
+  const rels: number[] = [];
+  for (const id of entrants) {
+    const row = seedRatingsMap.value?.get(id)?.row;
+    if (row && row.pool === 0 && Number.isFinite(row.elo)) rels.push(Math.round(row.elo));
+  }
+  if (rels.length === 0) return null;
+  return `${signed(Math.min(...rels), 0)} to ${signed(Math.max(...rels), 0)} rel`;
+}
+
+// ── validation & submit ─────────────────────────────────────────────────────
 
 const divisionGames = (entrants: number) =>
   plannedGames(
@@ -226,34 +277,30 @@ const defaultName = computed(() =>
     ? `League (${effectiveEntries.value.length} engines)`
     : 'New league',
 );
-const controlOk = computed(() => resolveControl(control.value) !== null);
+const validationError = computed(() => {
+  if (!resolveControl(control.value)) return 'Invalid time control.';
+  if (!posInt(targetSize.value) || targetSize.value < 2) {
+    return 'Target size must be a whole number ≥ 2.';
+  }
+  if (!posInt(cycles.value)) return 'Cycles must be a whole number ≥ 1.';
+  if (seamKind.value !== 'none' && !posInt(seamCount.value)) {
+    return 'Seam engine count must be a whole number ≥ 1.';
+  }
+  if (seamKind.value === 'playoff' && !posInt(seamPairs.value)) {
+    return 'Playoff pairs must be a whole number ≥ 1.';
+  }
+  if (transition.value === 'promo-rel' && !posInt(movers.value)) {
+    return 'Direct movers must be a whole number ≥ 1.';
+  }
+  if (!posInt(concurrency.value)) return 'Concurrent games must be a whole number ≥ 1.';
+  if (bookRules.value.some((r) => r.minElo !== null && !Number.isFinite(r.minElo))) {
+    return 'Every Elo band threshold must be a finite number.';
+  }
+  return '';
+});
 const canCreate = computed(
-  () =>
-    !saving.value &&
-    previewPlans.value.length > 0 &&
-    controlOk.value &&
-    posInt(targetSize.value) &&
-    targetSize.value >= 2 &&
-    posInt(cycles.value) &&
-    posInt(concurrency.value),
+  () => !saving.value && previewPlans.value.length > 0 && !validationError.value,
 );
-
-function addBookRule(): void {
-  booksEdited.value = true;
-  const nonFallback = bookRules.value.filter((r) => r.minElo !== null);
-  const fallback = bookRules.value.filter((r) => r.minElo === null);
-  const lowest = nonFallback.reduce((m, r) => Math.min(m, r.minElo ?? m), 2400);
-  bookRules.value = [
-    ...nonFallback,
-    { minElo: Math.max(800, lowest - 400), book: '' },
-    ...fallback,
-  ];
-}
-
-function removeBookRule(idx: number): void {
-  booksEdited.value = true;
-  bookRules.value = bookRules.value.filter((_, i) => i !== idx);
-}
 
 function setDivisionBook(index: number, book: string): void {
   bookOverrides.value = new Map([...bookOverrides.value, [index, book]]);
@@ -276,8 +323,8 @@ async function submit(queueNow: boolean): Promise<void> {
       id,
       name: title,
       created: new Date().toISOString(),
-      targetSize: Math.max(2, targetSize.value),
-      cycles: Math.max(1, cycles.value),
+      targetSize: targetSize.value,
+      cycles: cycles.value,
       seam: {
         kind: seamKind.value,
         count: posInt(seamCount.value) ? seamCount.value : 2,
@@ -288,11 +335,11 @@ async function submit(queueNow: boolean): Promise<void> {
       latestPerFamily: latestPerFamily.value,
       control: control.value,
       bookRules: bookRules.value.map((r) => ({
-        minElo: r.minElo !== null && Number.isFinite(r.minElo) ? Math.round(r.minElo) : null,
+        minElo: r.minElo !== null ? Math.round(r.minElo) : null,
         book: r.book,
       })),
       adjudication: adjudication(),
-      concurrency: Math.max(1, concurrency.value),
+      concurrency: concurrency.value,
       paired: paired.value,
     };
     await leagues.create(config, previewPlans.value, queueNow);
@@ -304,11 +351,8 @@ async function submit(queueNow: boolean): Promise<void> {
   }
 }
 
-const section = 'border-b border-row px-3.5 py-3 last:border-b-0';
-const sectionTitle = 'subhead mb-2.5';
 const row = 'mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0';
 const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-dim';
-const terse = 'text-dense text-dim';
 </script>
 
 <template>
@@ -325,258 +369,90 @@ const terse = 'text-dense text-dim';
           <span class="text-small text-dim">slice a field into strength-banded divisions</span>
         </div>
 
-        <!-- ── field & slicing ───────────────────────────────────────────── -->
-        <div :class="section">
-          <div :class="sectionTitle">Field and slicing</div>
-          <RunTypeSelector class="mb-3" model-value="league" @update:model-value="onPickRunType" />
-          <div
-            v-if="seedSource"
-            class="mb-3 flex flex-wrap items-center gap-2 rounded border border-accent-line bg-selected px-2.5 py-1.5 text-small"
-          >
-            <span>
-              Seeded from <strong class="text-text">{{ seedSource.name }}</strong>
-              <span class="num text-dim">
-                ({{ count(seedSource.order.length) }} engines ·
-                {{ count(seedSource.list.games) }} games)
-              </span>
-            </span>
-            <button type="button" class="ml-auto text-accent hover:underline" @click="clearSeed">
-              Use browser Ratings instead
-            </button>
-          </div>
-          <div :class="row">
-            <span :class="label">Name</span>
-            <input v-model="name" :placeholder="defaultName" class="field w-full max-w-md" />
-          </div>
-          <div :class="row">
-            <span :class="label"
-              >Engines
-              <HelpTip>
-                Engines sorted by rating (local pool-0 Elo first, then engine metadata) and sliced
-                into balanced divisions.
-              </HelpTip></span
-            >
-            <div class="min-w-0">
-              <div class="mb-1.5 flex flex-wrap items-center gap-3 text-small text-dim">
-                <span class="num">
-                  <b class="font-semibold text-text">{{ count(effectiveEntries.length) }}</b>
-                  engines
-                  <template v-if="droppedByFamily > 0">
-                    ({{ count(droppedByFamily) }} older versions filtered)
-                  </template>
-                  <template v-if="unratedCount > 0"> · {{ count(unratedCount) }} unrated</template>
-                </span>
-                <span class="flex-1" />
-                <label class="flex cursor-pointer items-center gap-1.5 text-dense text-text">
-                  <input v-model="latestPerFamily" type="checkbox" class="accent-accent" />
-                  Latest version per family
-                </label>
-              </div>
-              <EnginePicker
-                v-model="field"
-                :engines="engines.list"
-                :ratings="activeRatings"
-                :seeds="0"
-              />
-            </div>
-          </div>
-          <div :class="row">
-            <span :class="label"
-              >Target size
-              <HelpTip>
-                Target headcount per division. Divisions stay balanced around this count rather than
-                fixed Elo widths.
-              </HelpTip></span
-            >
-            <span class="flex flex-wrap items-center gap-2">
-              <input
-                v-model.number="targetSize"
-                type="number"
-                min="2"
-                class="field num no-spin w-20 text-right"
-              />
-              <span :class="terse">
-                engines per division
-                <template v-if="previewPlans.length > 0">
-                  ({{ count(previewPlans.length) }}
-                  {{ previewPlans.length === 1 ? 'division' : 'divisions' }})
-                </template>
-              </span>
-            </span>
-          </div>
-          <div :class="row">
-            <span :class="label">Cycles</span>
-            <span class="flex flex-wrap items-center gap-2">
-              <input
-                v-model.number="cycles"
-                type="number"
-                min="1"
-                class="field num no-spin w-20 text-right"
-              />
-              <span :class="terse">round robin cycles per division</span>
-            </span>
-          </div>
-        </div>
-
-        <!-- ── seams & seasons ───────────────────────────────────────────── -->
-        <div :class="section">
-          <div :class="sectionTitle">Seams and seasons</div>
-          <div :class="row">
-            <span :class="label"
-              >Seam link
-              <HelpTip>
-                How adjacent divisions connect into one rating pool. Boundary playoffs run small
-                gauntlets after you confirm; Overlap duplicates bottom engines into the next
-                division; None connects in Season 2+ via movers.
-              </HelpTip></span
-            >
-            <div class="flex flex-col gap-2">
-              <Segmented v-model="seamKind" :options="SEAM_OPTIONS" />
-              <div v-if="seamKind !== 'none'" class="flex flex-wrap items-center gap-2">
-                <input
-                  v-model.number="seamCount"
-                  type="number"
-                  min="1"
-                  class="field num no-spin w-16 text-right"
-                />
-                <span :class="terse">
-                  {{ seamKind === 'playoff' ? 'engines per side' : 'overlapping engines' }}
-                </span>
-                <template v-if="seamKind === 'playoff'">
-                  <input
-                    v-model.number="seamPairs"
-                    type="number"
-                    min="1"
-                    class="field num no-spin w-16 text-right"
-                  />
-                  <span :class="terse">pairs per playoff pairing</span>
-                </template>
-              </div>
-            </div>
-          </div>
-          <div :class="row">
-            <span :class="label"
-              >Next season
-              <HelpTip>
-                Promotion/relegation moves top and bottom engines (or boundary playoff winners)
-                between adjacent divisions and cascades newcomers by Elo. Re-slice rebuilds fresh
-                divisions from updated Ratings Elo.
-              </HelpTip></span
-            >
-            <div class="flex flex-col gap-2">
-              <Segmented v-model="transition" :options="TRANSITION_OPTIONS" />
-              <div v-if="transition === 'promo-rel'" class="flex flex-wrap items-center gap-2">
-                <input
-                  v-model.number="movers"
-                  type="number"
-                  min="1"
-                  class="field num no-spin w-16 text-right"
-                />
-                <span :class="terse">direct movers per seam (when no playoff is played)</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ── opening books by Elo band ─────────────────────────────────── -->
-        <div :class="section">
-          <div class="mb-2.5 flex items-center gap-2">
-            <span class="subhead">Opening books by Elo band</span>
-            <HelpTip>
-              Stronger divisions can use sharper unbalanced books while lower bands use equal books.
-              Boundary playoffs automatically pick the milder of the two adjacent books.
-            </HelpTip>
-            <span class="flex-1" />
-            <button type="button" class="btn-sm" @click="addBookRule">+ Add band</button>
-          </div>
-          <div class="flex flex-col gap-2">
+        <LeagueConfigFields
+          v-model:target-size="targetSize"
+          v-model:cycles="cycles"
+          v-model:seam-kind="seamKind"
+          v-model:seam-count="seamCount"
+          v-model:seam-pairs="seamPairs"
+          v-model:transition="transition"
+          v-model:movers="movers"
+          v-model:book-rules="bookRules"
+          v-model:control="control"
+          v-model:paired="paired"
+          v-model:latest-per-family="latestPerFamily"
+          v-model:adjudication="adjudicationChoice"
+          v-model:concurrency="concurrency"
+          :entrants="effectiveEntries.map((e) => e.id)"
+          :division-count="previewPlans.length"
+          @books-edited="booksEdited = true"
+          @concurrency-edited="concurrencyEdited = true"
+        >
+          <template #field>
+            <RunTypeSelector
+              class="mb-3"
+              model-value="league"
+              @update:model-value="onPickRunType"
+            />
             <div
-              v-for="(rule, idx) in bookRules"
-              :key="idx"
-              class="flex flex-wrap items-center gap-2 text-dense text-dim"
+              v-if="seedSource"
+              class="mb-3 flex flex-wrap items-center gap-2 rounded border border-accent-line bg-selected px-2.5 py-1.5 text-small"
             >
-              <template v-if="rule.minElo !== null">
-                <span class="w-16 whitespace-nowrap">Top Elo ≥</span>
-                <input
-                  v-model.number="rule.minElo"
-                  type="number"
-                  class="field-sm num no-spin w-20 text-right"
-                  :aria-label="`Minimum Elo for band ${idx + 1}`"
-                  @input="booksEdited = true"
-                />
-              </template>
-              <span v-else class="w-[9.5rem] whitespace-nowrap">Fallback (lower bands)</span>
-              <span>→</span>
-              <select
-                v-model="rule.book"
-                class="field-sm min-w-44"
-                :aria-label="`Opening book for band ${idx + 1}`"
-                @change="booksEdited = true"
-              >
-                <option value="">Start position</option>
-                <option
-                  v-if="rule.book && !books.usable.some((b) => b.id === rule.book)"
-                  :value="rule.book"
-                >
-                  {{ rule.book }}
-                </option>
-                <option v-for="b in books.usable" :key="b.id" :value="b.id">{{ b.id }}</option>
-              </select>
-              <button
-                v-if="rule.minElo !== null"
-                type="button"
-                class="btn-sm"
-                title="Remove band rule"
-                @click="removeBookRule(idx)"
-              >
-                ✕
+              <span>
+                Seeded from <strong class="text-text">{{ seedSource.name }}</strong>
+                <span class="num text-dim">
+                  ({{ count(seedSource.order.length) }} engines ·
+                  {{ count(seedSource.list.games) }} games<template
+                    v-if="!seedSource.list.anchored"
+                  >
+                    · unanchored, sliced by standings</template
+                  >)
+                </span>
+              </span>
+              <button type="button" class="ml-auto text-accent hover:underline" @click="clearSeed">
+                Use browser Ratings instead
               </button>
             </div>
-            <div v-if="books.usable.length === 0" class="text-small text-dim">
-              No books in browser — add in
-              <RouterLink to="/books" class="text-accent">Books</RouterLink>
+            <div :class="row">
+              <span :class="label">Name</span>
+              <input v-model="name" :placeholder="defaultName" class="field w-full max-w-md" />
             </div>
-          </div>
-        </div>
-
-        <!-- ── game settings ─────────────────────────────────────────────── -->
-        <div :class="section">
-          <div :class="sectionTitle">How each game is played</div>
-          <div :class="row">
-            <span :class="label">Time</span>
-            <div class="min-w-0">
-              <ControlPicker v-model="control" />
-              <NodesControlNotice
-                :control="control"
-                :entrants="effectiveEntries.map((e) => e.id)"
-              />
+            <div :class="row">
+              <span :class="label"
+                >Engines
+                <HelpTip>
+                  Engines sorted by rating (local pool-0 Elo first, then engine metadata) and sliced
+                  into balanced divisions.
+                </HelpTip></span
+              >
+              <div class="min-w-0">
+                <div class="mb-1.5 flex flex-wrap items-center gap-3 text-small text-dim">
+                  <span class="num">
+                    <b class="font-semibold text-text">{{ count(effectiveEntries.length) }}</b>
+                    engines
+                    <template v-if="droppedByFamily > 0">
+                      ({{ count(droppedByFamily) }} older versions filtered)
+                    </template>
+                    <template v-if="unratedCount > 0">
+                      · {{ count(unratedCount) }} unrated</template
+                    >
+                  </span>
+                  <span class="flex-1" />
+                  <label class="flex cursor-pointer items-center gap-1.5 text-dense text-text">
+                    <input v-model="latestPerFamily" type="checkbox" class="accent-accent" />
+                    Latest version per family
+                  </label>
+                </div>
+                <EnginePicker
+                  v-model="field"
+                  :engines="engines.list"
+                  :ratings="activeRatings"
+                  :seeds="0"
+                />
+              </div>
             </div>
-          </div>
-          <div :class="row">
-            <span :class="label">Pairing</span>
-            <label class="flex cursor-pointer items-center gap-1.5 pt-1 text-dense">
-              <input v-model="paired" type="checkbox" class="accent-accent" />
-              Paired (swap colors on each opening)
-            </label>
-          </div>
-          <div :class="row">
-            <span :class="label">Adjudication</span>
-            <Segmented v-model="adjudicationChoice" :options="ADJUDICATION_OPTIONS" />
-          </div>
-          <div :class="row">
-            <span :class="label">Concurrent</span>
-            <span class="flex items-center gap-2">
-              <input
-                v-model.number="concurrency"
-                type="number"
-                min="1"
-                class="field num no-spin w-20 text-right"
-                @input="concurrencyEdited = true"
-              />
-              <span :class="terse">of {{ hardwareThreads }} threads</span>
-            </span>
-          </div>
-        </div>
+          </template>
+        </LeagueConfigFields>
       </section>
 
       <!-- ── sticky Season 1 preview aside ─────────────────────────────────── -->
@@ -604,6 +480,9 @@ const terse = 'text-dense text-dim';
                   <template v-if="div.eloMin !== null && div.eloMax !== null">
                     {{ count(div.eloMin) }}–{{ count(div.eloMax) }}
                   </template>
+                  <template v-else-if="relativeSpread(div.entrants)">
+                    {{ relativeSpread(div.entrants) }}
+                  </template>
                   <template v-else>unrated</template>
                 </span>
               </div>
@@ -628,26 +507,12 @@ const terse = 'text-dense text-dim';
                 >
               </div>
               <div v-if="div.warnings.length > 0" class="mt-1.5 flex flex-wrap gap-1">
-                <span
-                  v-for="(w, wi) in div.warnings"
-                  :key="wi"
-                  class="tag tone-warn"
-                  :title="
-                    w.kind === 'wide-span'
-                      ? `Rated engines in ${div.name} span ${count(w.span)} Elo`
-                      : `Multiple ${w.family} builds in ${div.name}: ${w.engines.join(', ')}`
-                  "
-                >
-                  {{
-                    w.kind === 'wide-span'
-                      ? `wide span (${count(w.span)})`
-                      : `same family: ${w.family}`
-                  }}
-                </span>
+                <DivisionWarnings :warnings="div.warnings" :division-name="div.name" />
               </div>
             </div>
           </template>
 
+          <div v-if="validationError" class="text-dense text-warn">{{ validationError }}</div>
           <div v-if="error" class="text-dense text-bad">{{ error }}</div>
 
           <button
@@ -656,7 +521,7 @@ const terse = 'text-dense text-dim';
             :disabled="!canCreate"
             @click="submit(true)"
           >
-            {{ saving ? 'Creating…' : `Create & queue Season 1` }}
+            {{ saving ? 'Creating…' : 'Create & queue Season 1' }}
           </button>
           <button type="button" class="btn w-full" :disabled="!canCreate" @click="submit(false)">
             Create draft (do not queue)
