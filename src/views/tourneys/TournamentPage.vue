@@ -31,6 +31,7 @@ import LiveFocusPanel from './LiveFocusPanel.vue';
 import MatchChart, { type ChartPoint } from './MatchChart.vue';
 import { endsText, problemsLine, queuePlace } from './overview.ts';
 import { count, sentence, signed, thousands, whenText } from '../../ui/format.ts';
+import { clampPage, pageCount, pageOffset, remapPage, slicePage } from '../../ui/page.ts';
 import { formatText, label, progress, roundName, statusClass, statusText } from './show.ts';
 import { useLiveGames } from './useLiveGames.ts';
 
@@ -227,7 +228,45 @@ const eloPoints = computed<ChartPoint[]>(() =>
   })),
 );
 
-// ── standings and crosstable ───────────────────────────────────────────────
+// ── standings, pagination, and crosstable ──────────────────────────────────
+const TABLE_SIZES = [10, 25, 0] as const;
+const tablePage = ref(0);
+const tableSize = ref<number>(10);
+const mainListCount = computed(() => {
+  if (queued.value) return props.item.config.entrants.length;
+  if (props.item.config.format.kind === 'placement') return placementRows.value.length;
+  if (props.item.config.format.kind === 'multielim') return multiElim.value?.rows.length ?? 0;
+  return props.item.state.summary.standings.length;
+});
+const tablePages = computed(() => pageCount(mainListCount.value, tableSize.value));
+const tableOffset = computed(() =>
+  pageOffset(mainListCount.value, tablePage.value, tableSize.value),
+);
+watch(tableSize, (next, prev) => {
+  tablePage.value = remapPage(tablePage.value, prev, next);
+});
+watch(tablePages, (p) => {
+  tablePage.value = clampPage(tablePage.value, p);
+});
+watch(
+  () => Boolean(queued.value),
+  () => {
+    tablePage.value = 0;
+  },
+);
+const pagedEntrants = computed(() =>
+  slicePage(props.item.config.entrants, tablePage.value, tableSize.value),
+);
+const pagedPlacement = computed(() =>
+  slicePage(placementRows.value, tablePage.value, tableSize.value),
+);
+const pagedMultiElim = computed(() =>
+  slicePage(multiElim.value?.rows ?? [], tablePage.value, tableSize.value),
+);
+const pagedStandings = computed(() =>
+  slicePage(props.item.state.summary.standings, tablePage.value, tableSize.value),
+);
+
 const breaks = computed(() => tiebreaks(props.item.config.format));
 const TIEBREAK_HELP = {
   buchholz:
@@ -535,10 +574,21 @@ async function copy(): Promise<void> {
           <dd class="num">{{ whenText(item.config.created, now) }}</dd>
         </dl>
       </Panel>
-      <Panel title="Engines" :note="String(item.config.entrants.length)">
+      <Panel title="Engines" :note="count(item.config.entrants.length)">
+        <template #actions>
+          <Pager
+            v-model="tablePage"
+            v-model:size="tableSize"
+            :pages="tablePages"
+            :sizes="TABLE_SIZES"
+            :total="mainListCount"
+            jump
+          />
+        </template>
         <ol class="num columns-2 gap-6 px-3 py-2 text-dense @3xl:columns-3">
-          <li v-for="(_, n) in item.config.entrants" :key="n">
-            <span class="text-faint">{{ n + 1 }}</span> {{ label(item, n) }}
+          <li v-for="(_, n) in pagedEntrants" :key="tableOffset + n">
+            <span class="text-faint">{{ tableOffset + n + 1 }}</span>
+            {{ label(item, tableOffset + n) }}
           </li>
         </ol>
       </Panel>
@@ -784,6 +834,16 @@ async function copy(): Promise<void> {
           title="Placement"
           :note="`${placementRows.filter((c) => c.phase === 'done').length}/${placementRows.length} placed · ${item.config.format.rungElos.length} rungs`"
         >
+          <template #actions>
+            <Pager
+              v-model="tablePage"
+              v-model:size="tableSize"
+              :pages="tablePages"
+              :sizes="TABLE_SIZES"
+              :total="mainListCount"
+              jump
+            />
+          </template>
           <div class="overflow-x-auto">
             <table class="w-full border-collapse text-dense">
               <thead>
@@ -799,7 +859,7 @@ async function copy(): Promise<void> {
               </thead>
               <tbody>
                 <tr
-                  v-for="c in placementRows"
+                  v-for="c in pagedPlacement"
                   :key="c.entrant"
                   class="border-b border-row last:border-0"
                 >
@@ -866,6 +926,16 @@ async function copy(): Promise<void> {
               : `Round ${multiElim.round + 1} · ${multiElim.activeCount} active · ${multiElim.rows.length - multiElim.activeCount} out`
           "
         >
+          <template #actions>
+            <Pager
+              v-model="tablePage"
+              v-model:size="tableSize"
+              :pages="tablePages"
+              :sizes="TABLE_SIZES"
+              :total="mainListCount"
+              jump
+            />
+          </template>
           <div class="overflow-x-auto">
             <table class="w-full border-collapse text-dense">
               <thead>
@@ -882,11 +952,11 @@ async function copy(): Promise<void> {
               </thead>
               <tbody>
                 <tr
-                  v-for="(r, n) in multiElim.rows"
+                  v-for="(r, n) in pagedMultiElim"
                   :key="r.entrant"
                   class="border-b border-row last:border-0"
                 >
-                  <td class="num px-2 py-1 text-faint">{{ n + 1 }}</td>
+                  <td class="num px-2 py-1 text-faint">{{ tableOffset + n + 1 }}</td>
                   <td class="max-w-52 truncate px-2 py-1" :title="label(item, r.entrant)">
                     {{ label(item, r.entrant) }}
                   </td>
@@ -931,7 +1001,21 @@ async function copy(): Promise<void> {
         </Panel>
 
         <!-- ── standings ──────────────────────────────────────────────────── -->
-        <Panel v-else title="Standings">
+        <Panel
+          v-else
+          title="Standings"
+          :note="`${count(item.state.summary.standings.length)} engines`"
+        >
+          <template #actions>
+            <Pager
+              v-model="tablePage"
+              v-model:size="tableSize"
+              :pages="tablePages"
+              :sizes="TABLE_SIZES"
+              :total="mainListCount"
+              jump
+            />
+          </template>
           <div class="overflow-x-auto">
             <table class="w-full border-collapse text-dense">
               <thead>
@@ -956,11 +1040,11 @@ async function copy(): Promise<void> {
               </thead>
               <tbody>
                 <tr
-                  v-for="(r, n) in item.state.summary.standings"
+                  v-for="(r, n) in pagedStandings"
                   :key="r.entrant"
                   class="border-b border-row last:border-0"
                 >
-                  <td class="num px-2 py-1 text-faint">{{ n + 1 }}</td>
+                  <td class="num px-2 py-1 text-faint">{{ tableOffset + n + 1 }}</td>
                   <td class="px-2 py-1 whitespace-nowrap">{{ label(item, r.entrant) }}</td>
                   <td class="num px-2 py-1 text-right">{{ r.games }}</td>
                   <td class="num px-2 py-1 text-right">{{ r.wins }}</td>

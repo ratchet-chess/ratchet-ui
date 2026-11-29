@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import PageHeader from '../components/PageHeader.vue';
+import Pager from '../components/Pager.vue';
 import Panel from '../components/Panel.vue';
 import ProgressBar from '../components/ProgressBar.vue';
 import { useBooks } from '../stores/books.ts';
 import { useLeagues } from '../stores/leagues.ts';
 import { useTournaments, type Item } from '../stores/tournaments.ts';
+import { clampPage, pageCount, pageOfIndex, slicePage } from '../ui/page.ts';
 import { archived, groupOf, type Group } from './tourneys/overview.ts';
 import LeaguePage from './tourneys/LeaguePage.vue';
 import LeagueSetup from './tourneys/LeagueSetup.vue';
@@ -74,33 +76,76 @@ const item = computed<Item | undefined>(() =>
   tournaments.items.find((i) => i.config.id === selected.value),
 );
 
-/** the list beside a tournament: by state, the archive left to the overview */
+/** the list beside a tournament: by state, paginated per group, the archive left to the overview */
 const GROUPS: [Group, string][] = [
   ['running', 'Running'],
   ['queued', 'Queued'],
   ['stopped', 'Stopped'],
   ['finished', 'Finished'],
 ];
-/** the queued tournaments the list shows, in the queue's order; the overview shows them all */
-const QUEUED_SHOWN = 10;
-const listed = computed(() => {
+const SIDEBAR_PAGE = 10;
+const groupPage = reactive<Record<Group, number>>({
+  running: 0,
+  queued: 0,
+  stopped: 0,
+  finished: 0,
+});
+const sidebarGroups = computed(() => {
   const now = Date.now();
   const shown = tournaments.items.filter(
     (i) => !archived(i, now) || i.config.id === selected.value,
   );
   const queued = tournaments.queue.filter((i) => groupOf(i) === 'queued');
-  const queuedShown = queued.filter((i, k) => k < QUEUED_SHOWN || i.config.id === selected.value);
-  return {
-    groups: GROUPS.map(([g, name]) => ({
+  const byGroup: Record<Group, Item[]> = {
+    running: shown.filter((i) => groupOf(i) === 'running'),
+    queued,
+    stopped: shown.filter((i) => groupOf(i) === 'stopped'),
+    finished: shown.filter((i) => groupOf(i) === 'finished'),
+  };
+  return { byGroup, archived: tournaments.items.length - shown.length };
+});
+
+/** keep the selected tournament visible on navigation, without snapping back while paging */
+let syncedId = '';
+watch(
+  [selected, sidebarGroups],
+  ([id, { byGroup }]) => {
+    for (const [g] of GROUPS) {
+      groupPage[g] = clampPage(groupPage[g], pageCount(byGroup[g].length, SIDEBAR_PAGE));
+    }
+    if (!id) {
+      syncedId = '';
+      return;
+    }
+    if (id === syncedId) return;
+    for (const [g] of GROUPS) {
+      const idx = byGroup[g].findIndex((i) => i.config.id === id);
+      if (idx >= 0) {
+        groupPage[g] = pageOfIndex(idx, SIDEBAR_PAGE);
+        syncedId = id;
+        return;
+      }
+    }
+  },
+  { immediate: true },
+);
+
+const listed = computed(() => ({
+  groups: GROUPS.map(([g, name]) => {
+    const all = sidebarGroups.value.byGroup[g];
+    const pages = pageCount(all.length, SIDEBAR_PAGE);
+    const page = clampPage(groupPage[g], pages);
+    return {
       g,
       name,
-      count: g === 'queued' ? queued.length : undefined,
-      items: g === 'queued' ? queuedShown : shown.filter((i) => groupOf(i) === g),
-    })),
-    queuedMore: queued.length > queuedShown.length ? queued.length : 0,
-    archived: tournaments.items.length - shown.length,
-  };
-});
+      total: all.length,
+      pages,
+      page,
+      items: slicePage(all, page, SIDEBAR_PAGE),
+    };
+  }),
+  archived: sidebarGroups.value.archived,
+}));
 
 /** Pause all while a run in this tab plays; Resume all once every run it stopped has stopped */
 const pauseAction = computed<'pause' | 'resume' | ''>(() => {
@@ -170,13 +215,19 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
       <Panel>
         <template v-for="group in listed.groups" :key="group.g">
           <div
-            v-if="group.items.length > 0"
-            class="subhead border-b border-line bg-panel2 px-3 py-1 first:rounded-t-md"
+            v-if="group.total > 0"
+            class="subhead flex items-center gap-2 border-b border-line bg-panel2 px-3 py-1 first:rounded-t-md"
           >
-            {{ group.name }}
-            <span class="num ml-1 font-normal text-faint">{{
-              group.count ?? group.items.length
-            }}</span>
+            <span>{{ group.name }}</span>
+            <span class="num font-normal text-faint">{{ group.total }}</span>
+            <Pager
+              v-if="group.pages > 1"
+              :model-value="group.page"
+              :pages="group.pages"
+              jump
+              class="ml-auto font-normal"
+              @update:model-value="groupPage[group.g] = $event"
+            />
           </div>
           <div
             v-for="i in group.items"
@@ -203,12 +254,6 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
               :parts="[{ share: pct(i), tone: 'accent' }]"
             />
           </div>
-          <RouterLink
-            v-if="group.g === 'queued' && listed.queuedMore > 0"
-            :to="{ path: '/tournaments', query: { show: 'queued' } }"
-            class="block border-b border-row px-3 py-2 text-dense text-dim hover:text-text"
-            >All {{ listed.queuedMore }} queued ›</RouterLink
-          >
         </template>
         <RouterLink
           v-if="listed.archived > 0"
