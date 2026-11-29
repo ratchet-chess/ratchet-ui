@@ -1,49 +1,59 @@
+import { isRec, reqNum, reqRec, reqStr, type Rec } from '../storage/json.ts';
 import type { Adjudication } from './adjudicate.ts';
 import type { Format, LeagueRef, Sprt, TournamentConfig } from './format.ts';
+import type {
+  BookRule,
+  DivisionRecord,
+  EntrantTag,
+  LeagueConfig,
+  PlayoffRecord,
+  SeasonRecord,
+} from './league.ts';
 import type { GameRecord, PairRecord, Result } from './summary.ts';
 
 /**
- * Reads a tournament's saved files back: its config, and one JSON line per pair issued and per game
- * finished. Each reader checks every field and throws on a record it does not know.
+ * Reads saved OPFS JSON/JSONL records back: tournament configs, pair/game logs, and league configs
+ * and season histories. Each reader validates every field and throws on an unknown shape.
  */
 
-type Rec = Record<string, unknown>;
-const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null;
+// ── shared helpers ──────────────────────────────────────────────────────────
 
-function rec(x: unknown, what: string): Rec {
-  if (!isRec(x)) throw new Error(`${what} is not a record`);
-  return x;
+function adjudicationOf(x: unknown): Adjudication | null {
+  if (x === null || x === undefined) return null;
+  const r = reqRec(x, 'adjudication');
+  const d = r.draw === null ? null : reqRec(r.draw, 'draw');
+  const s = r.resign === null ? null : reqRec(r.resign, 'resign');
+  return {
+    draw: d && {
+      moveNumber: reqNum(d, 'moveNumber'),
+      moveCount: reqNum(d, 'moveCount'),
+      score: reqNum(d, 'score'),
+    },
+    resign: s && { moveCount: reqNum(s, 'moveCount'), score: reqNum(s, 'score') },
+  };
 }
-function str(r: Rec, k: string): string {
-  const v = r[k];
-  if (typeof v !== 'string') throw new Error(`${k} is not text`);
-  return v;
-}
-function int(r: Rec, k: string): number {
-  const v = r[k];
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${k} is not a number`);
-  return v;
-}
+
+// ── tournament records ──────────────────────────────────────────────────────
 
 function sprtOf(x: unknown): Sprt | null {
   if (x === null) return null;
-  const r = rec(x, 'sprt');
+  const r = reqRec(x, 'sprt');
   return {
-    elo0: int(r, 'elo0'),
-    elo1: int(r, 'elo1'),
-    alpha: int(r, 'alpha'),
-    beta: int(r, 'beta'),
+    elo0: reqNum(r, 'elo0'),
+    elo1: reqNum(r, 'elo1'),
+    alpha: reqNum(r, 'alpha'),
+    beta: reqNum(r, 'beta'),
   };
 }
 
 function formatOf(x: unknown): Format {
-  const r = rec(x, 'format');
-  const kind = str(r, 'kind');
-  if (kind === 'match') return { kind, pairs: int(r, 'pairs'), sprt: sprtOf(r.sprt) };
-  if (kind === 'roundrobin') return { kind, cycles: int(r, 'cycles') };
-  if (kind === 'gauntlet') return { kind, seeds: int(r, 'seeds'), cycles: int(r, 'cycles') };
-  if (kind === 'swiss') return { kind, rounds: int(r, 'rounds') };
-  if (kind === 'knockout') return { kind, pairs: int(r, 'pairs') };
+  const r = reqRec(x, 'format');
+  const kind = reqStr(r, 'kind');
+  if (kind === 'match') return { kind, pairs: reqNum(r, 'pairs'), sprt: sprtOf(r.sprt) };
+  if (kind === 'roundrobin') return { kind, cycles: reqNum(r, 'cycles') };
+  if (kind === 'gauntlet') return { kind, seeds: reqNum(r, 'seeds'), cycles: reqNum(r, 'cycles') };
+  if (kind === 'swiss') return { kind, rounds: reqNum(r, 'rounds') };
+  if (kind === 'knockout') return { kind, pairs: reqNum(r, 'pairs') };
   if (kind === 'placement') {
     const rawRungs = r.rungElos;
     if (
@@ -67,75 +77,60 @@ function formatOf(x: unknown): Format {
       throw new Error('families is not a list of strings');
     return {
       kind,
-      candidates: int(r, 'candidates'),
+      candidates: reqNum(r, 'candidates'),
       rungElos: rawRungs,
       hints: rawHints,
-      probePairs: int(r, 'probePairs'),
-      settlePairs: int(r, 'settlePairs'),
-      settleOpponents: int(r, 'settleOpponents'),
+      probePairs: reqNum(r, 'probePairs'),
+      settlePairs: reqNum(r, 'settlePairs'),
+      settleOpponents: reqNum(r, 'settleOpponents'),
       ...(rawFamilies ? { families: rawFamilies } : {}),
     };
   }
   if (kind === 'multielim') {
     return {
       kind,
-      pairs: int(r, 'pairs'),
-      losses: int(r, 'losses'),
-      maxRounds: int(r, 'maxRounds'),
+      pairs: reqNum(r, 'pairs'),
+      losses: reqNum(r, 'losses'),
+      maxRounds: reqNum(r, 'maxRounds'),
     };
   }
   throw new Error(`the format ${kind} is not known`);
 }
 
-function adjudicationOf(x: unknown): Adjudication | null {
-  if (x === null) return null;
-  const r = rec(x, 'adjudication');
-  const d = r.draw === null ? null : rec(r.draw, 'draw');
-  const s = r.resign === null ? null : rec(r.resign, 'resign');
-  return {
-    draw: d && {
-      moveNumber: int(d, 'moveNumber'),
-      moveCount: int(d, 'moveCount'),
-      score: int(d, 'score'),
-    },
-    resign: s && { moveCount: int(s, 'moveCount'), score: int(s, 'score') },
-  };
-}
-
 function leagueRefOf(x: unknown): LeagueRef | undefined {
   if (x === undefined || x === null) return undefined;
-  const r = rec(x, 'league');
-  const role = str(r, 'role');
+  const r = reqRec(x, 'league');
+  const role = reqStr(r, 'role');
   if (role !== 'division' && role !== 'playoff' && role !== 'placement') {
     throw new Error(`league role ${role} is not known`);
   }
-  const division = r.division === undefined ? undefined : int(r, 'division');
+  const division = r.division === undefined ? undefined : reqNum(r, 'division');
   return {
-    id: str(r, 'id'),
-    season: int(r, 'season'),
+    id: reqStr(r, 'id'),
+    season: reqNum(r, 'season'),
     role,
     ...(division !== undefined ? { division } : {}),
   };
 }
 
 export function configOf(text: string): TournamentConfig {
-  const r = rec(JSON.parse(text), 'config');
+  const r = reqRec(JSON.parse(text), 'config');
   const entrants = r.entrants;
   if (!Array.isArray(entrants) || !entrants.every((e) => typeof e === 'string')) {
     throw new Error('entrants is not a list of engine ids');
   }
   const league = leagueRefOf(r.league);
   return {
-    id: str(r, 'id'),
-    name: str(r, 'name'),
-    created: str(r, 'created'),
+    id: reqStr(r, 'id'),
+    name: reqStr(r, 'name'),
+    created: reqStr(r, 'created'),
     format: formatOf(r.format),
     entrants,
-    control: str(r, 'control'),
-    book: str(r, 'book'),
+    control: reqStr(r, 'control'),
+    book: reqStr(r, 'book'),
     adjudication: adjudicationOf(r.adjudication),
-    concurrency: int(r, 'concurrency'),
-    seed: int(r, 'seed'),
+    concurrency: reqNum(r, 'concurrency'),
+    seed: reqNum(r, 'seed'),
     // a config saved before one game per opening was offered played pairs
     paired: r.paired === undefined ? true : r.paired === true,
     ...(league ? { league } : {}),
@@ -151,7 +146,7 @@ function lines<T>(text: string | null, read: (r: Rec) => T): T[] {
   for (const line of (text ?? '').split('\n')) {
     if (line.trim() === '') continue;
     try {
-      out.push(read(rec(JSON.parse(line), 'line')));
+      out.push(read(reqRec(JSON.parse(line), 'line')));
     } catch {
       // a partial last line is what a tab closed mid-write leaves
     }
@@ -161,11 +156,11 @@ function lines<T>(text: string | null, read: (r: Rec) => T): T[] {
 
 export function pairsOf(text: string | null): PairRecord[] {
   return lines(text, (r) => ({
-    pair: int(r, 'pair'),
-    a: int(r, 'a'),
-    b: int(r, 'b'),
-    round: int(r, 'round'),
-    opening: str(r, 'opening'),
+    pair: reqNum(r, 'pair'),
+    a: reqNum(r, 'a'),
+    b: reqNum(r, 'b'),
+    round: reqNum(r, 'round'),
+    opening: reqStr(r, 'opening'),
   }));
 }
 
@@ -176,21 +171,140 @@ function optPos(r: Rec, k: string): number | undefined {
 
 export function gamesOf(text: string | null): GameRecord[] {
   return lines(text, (r) => {
-    const result = str(r, 'result');
+    const result = reqStr(r, 'result');
     if (!isResult(result)) throw new Error(`result ${result}`);
-    const game = int(r, 'game');
+    const game = reqNum(r, 'game');
     const wnps = optPos(r, 'wnps');
     const bnps = optPos(r, 'bnps');
     return {
-      pair: int(r, 'pair'),
+      pair: reqNum(r, 'pair'),
       game: game === 0 ? 0 : 1,
-      white: int(r, 'white'),
-      black: int(r, 'black'),
+      white: reqNum(r, 'white'),
+      black: reqNum(r, 'black'),
       result,
-      reason: str(r, 'reason'),
-      plies: int(r, 'plies'),
+      reason: reqStr(r, 'reason'),
+      plies: reqNum(r, 'plies'),
       ...(wnps !== undefined ? { wnps } : {}),
       ...(bnps !== undefined ? { bnps } : {}),
+    };
+  });
+}
+
+// ── league records ──────────────────────────────────────────────────────────
+
+const isTag = (x: unknown): x is EntrantTag => x === 'promoted' || x === 'relegated' || x === 'new';
+
+/** Reads `leagues/<id>/config.json`, validating every required field. */
+export function leagueConfigOf(text: string): LeagueConfig {
+  const r = reqRec(JSON.parse(text), 'league config');
+  const seamRec = reqRec(r.seam, 'seam');
+  const seamKind = reqStr(seamRec, 'kind');
+  if (seamKind !== 'playoff' && seamKind !== 'overlap' && seamKind !== 'none') {
+    throw new Error(`seam kind ${seamKind} is not known`);
+  }
+  const transition = reqStr(r, 'transition');
+  if (transition !== 'promo-rel' && transition !== 'reslice') {
+    throw new Error(`transition ${transition} is not known`);
+  }
+  const rawRules = r.bookRules;
+  if (!Array.isArray(rawRules)) throw new Error('bookRules is not a list');
+  const bookRules: BookRule[] = rawRules.map((item) => {
+    const b = reqRec(item, 'bookRule');
+    const minElo = b.minElo === null ? null : reqNum(b, 'minElo');
+    return { minElo, book: reqStr(b, 'book') };
+  });
+  return {
+    id: reqStr(r, 'id'),
+    name: reqStr(r, 'name'),
+    created: reqStr(r, 'created'),
+    targetSize: reqNum(r, 'targetSize'),
+    cycles: reqNum(r, 'cycles'),
+    seam: {
+      kind: seamKind,
+      count: reqNum(seamRec, 'count'),
+      pairs: reqNum(seamRec, 'pairs'),
+    },
+    transition,
+    movers: reqNum(r, 'movers'),
+    latestPerFamily: r.latestPerFamily === true,
+    control: reqStr(r, 'control'),
+    bookRules,
+    adjudication: adjudicationOf(r.adjudication),
+    concurrency: reqNum(r, 'concurrency'),
+    paired: r.paired !== false,
+  };
+}
+
+/** Reads `leagues/<id>/seasons.json`, validating every season, division, and playoff entry. */
+export function seasonsOf(text: string): SeasonRecord[] {
+  const parsed: unknown = JSON.parse(text);
+  if (!Array.isArray(parsed)) throw new Error('seasons is not a list');
+  return parsed.map((raw) => {
+    const s = reqRec(raw, 'season');
+    const rawDivs = s.divisions;
+    if (!Array.isArray(rawDivs)) throw new Error('divisions is not a list');
+    const divisions: DivisionRecord[] = rawDivs.map((dRaw) => {
+      const d = reqRec(dRaw, 'division');
+      const entrants = d.entrants;
+      if (!Array.isArray(entrants) || !entrants.every((e): e is string => typeof e === 'string')) {
+        throw new Error('division entrants is not a list of strings');
+      }
+      const tags: Record<string, EntrantTag> = {};
+      if (isRec(d.tags)) {
+        for (const [k, v] of Object.entries(d.tags)) {
+          if (isTag(v)) tags[k] = v;
+        }
+      }
+      return {
+        index: reqNum(d, 'index'),
+        name: reqStr(d, 'name'),
+        tournamentId: reqStr(d, 'tournamentId'),
+        entrants,
+        tags,
+        book: reqStr(d, 'book'),
+        eloMin: d.eloMin === null || d.eloMin === undefined ? null : reqNum(d, 'eloMin'),
+        eloMax: d.eloMax === null || d.eloMax === undefined ? null : reqNum(d, 'eloMax'),
+      };
+    });
+
+    const rawPlayoffs = s.playoffs ?? [];
+    if (!Array.isArray(rawPlayoffs)) throw new Error('playoffs is not a list');
+    const playoffs: PlayoffRecord[] = rawPlayoffs.map((pRaw) => {
+      const p = reqRec(pRaw, 'playoff');
+      const upperEntrants = p.upperEntrants;
+      const lowerEntrants = p.lowerEntrants;
+      if (
+        !Array.isArray(upperEntrants) ||
+        !upperEntrants.every((e): e is string => typeof e === 'string') ||
+        !Array.isArray(lowerEntrants) ||
+        !lowerEntrants.every((e): e is string => typeof e === 'string')
+      ) {
+        throw new Error('playoff entrants must be lists of strings');
+      }
+      return {
+        upperDivision: reqNum(p, 'upperDivision'),
+        lowerDivision: reqNum(p, 'lowerDivision'),
+        tournamentId: reqStr(p, 'tournamentId'),
+        upperEntrants,
+        lowerEntrants,
+        book: reqStr(p, 'book'),
+      };
+    });
+
+    const rawPlacements = s.placements ?? [];
+    if (
+      !Array.isArray(rawPlacements) ||
+      !rawPlacements.every((x): x is string => typeof x === 'string')
+    ) {
+      throw new Error('placements is not a list of strings');
+    }
+
+    return {
+      number: reqNum(s, 'number'),
+      created: reqStr(s, 'created'),
+      divisions,
+      playoffs,
+      placements: rawPlacements,
     };
   });
 }

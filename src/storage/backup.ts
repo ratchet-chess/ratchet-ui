@@ -4,8 +4,8 @@
  * book, the settings), compared with this browser's, and merged by the user's choices.
  * Downloaded books are left out: downloading them restores them.
  */
-import { leagueConfigOf, seasonsOf, type SeasonRecord } from '../match/league.ts';
-import { configOf } from '../match/records.ts';
+import type { SeasonRecord } from '../match/league.ts';
+import { configOf, leagueConfigOf, seasonsOf } from '../match/records.ts';
 import { isUserBook, USER, USER_LIST, type UserBook } from '../stores/books.ts';
 import {
   isUserEngine,

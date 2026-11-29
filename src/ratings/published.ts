@@ -12,6 +12,7 @@ import {
   type PoolKind,
 } from '../match/bundle.ts';
 import { gamesPerPair } from '../match/format.ts';
+import { optNum, reqNum, reqRec, reqStr, type Rec } from '../storage/json.ts';
 import {
   ANCHOR_NAME,
   ANCHOR_RATING,
@@ -83,29 +84,11 @@ export function publishedListToRatingList(list: PublishedList): RatingList {
 
 // ── parser & validator ──────────────────────────────────────────────────────
 
-type Rec = Record<string, unknown>;
-const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x);
-const reqRec = (x: unknown, what: string): Rec => {
-  if (!isRec(x)) throw new Error(`${what} is not an object`);
-  return x;
-};
-const reqStr = (r: Rec, k: string): string => {
-  const v = r[k];
-  if (typeof v !== 'string') throw new Error(`${k} is not a string`);
-  return v;
-};
-const reqNum = (r: Rec, k: string): number => {
-  const v = r[k];
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${k} is not a number`);
-  return v;
-};
 const reqNonNeg = (r: Rec, k: string): number => {
   const v = reqNum(r, k);
   if (v < 0) throw new Error(`${k} must be non-negative`);
   return v;
 };
-const optNumOrNull = (v: unknown): number | null =>
-  typeof v === 'number' && Number.isFinite(v) ? v : null;
 
 function parseRow(raw: unknown): PublishedRow {
   const r = reqRec(raw, 'row');
@@ -124,7 +107,7 @@ function parseRow(raw: unknown): PublishedRow {
     forfeits,
     score: reqNum(r, 'score'),
     opponents: reqNum(r, 'opponents'),
-    los: optNumOrNull(r.los),
+    los: optNum(r, 'los'),
     pool: reqNonNeg(r, 'pool'),
     anchor: r.anchor === true,
     ...(typeof r.division === 'number' && Number.isFinite(r.division)
@@ -151,7 +134,7 @@ function parseRecord(raw: unknown): HeadToHead {
       typeof r.error === 'number' && Number.isFinite(r.error) && r.error >= 0
         ? r.error
         : Number.NaN,
-    los: optNumOrNull(r.los),
+    los: optNum(r, 'los'),
   };
 }
 
@@ -161,8 +144,8 @@ function parseDivision(raw: unknown): PublishedDivision {
     index: reqNum(r, 'index'),
     name: reqStr(r, 'name'),
     book: reqStr(r, 'book'),
-    eloMin: optNumOrNull(r.eloMin),
-    eloMax: optNumOrNull(r.eloMax),
+    eloMin: optNum(r, 'eloMin'),
+    eloMax: optNum(r, 'eloMax'),
     engines: reqNum(r, 'engines'),
   };
 }

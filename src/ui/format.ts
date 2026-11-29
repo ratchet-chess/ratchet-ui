@@ -20,6 +20,14 @@ export const bytes = (b: number): string =>
 /** a large count in thousands, as a search's nodes a second: `835 k` */
 export const thousands = (n: number): string => `${count(Math.round(n / 1000))} k`;
 
+/** a chess score in half-points: `0`, `½`, `1`, `1½`, `2` */
+export function halves(n: number): string {
+  const half = Math.round(n * 2);
+  const whole = Math.trunc(half / 2) + 0;
+  if (Math.abs(half % 2) !== 1) return String(whole);
+  return whole === 0 ? `${half < 0 ? '−' : ''}½` : `${whole}½`;
+}
+
 /** a signed value; an unbounded one, as an all-or-nothing score gives, shows as ±∞ */
 export function signed(v: number, d = 1): string {
   if (Number.isNaN(v)) return '—';

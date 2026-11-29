@@ -11,6 +11,11 @@ import {
   placementStatus,
   swissRound,
   TIEBREAK_PAIRS,
+  type MultiElimRow,
+  type MultiElimSummary,
+  type Next,
+  type PlacementCandidate,
+  type PlacementRung,
 } from './director.ts';
 import { BYE, type Format } from './format.ts';
 import type { GameRecord, PairRecord, Result } from './summary.ts';
@@ -37,7 +42,7 @@ function playOut(format: Format, n: number, result: (p: PairRecord) => [Result, 
   const pairs: PairRecord[] = [];
   const games: GameRecord[] = [];
   for (let guard = 0; guard < 10_000; guard++) {
-    const next = director.next(pairs, games);
+    const next: Next = director.next(pairs, games);
     if (next === 'done') return { pairs, games };
     if (next === 'wait') throw new Error('a director waited with nothing in play');
     const p: PairRecord = { pair: pairs.length, ...next, opening: '' };
@@ -286,10 +291,15 @@ describe('placement', () => {
       if (oppElo > 2700) return ['0-1', '1-0']; // candidate loses both
       return ['1/2-1/2', '1/2-1/2'];
     });
-    const [status] = placementStatus(format, 1 + rungElos.length, pairs, games);
+    const [status]: PlacementCandidate[] = placementStatus(
+      format,
+      1 + rungElos.length,
+      pairs,
+      games,
+    );
     expect(status?.phase).toBe('done');
     // Step 0 probes mid=3 (2100) -> 4/4 -> lo=4; step 1 probes mid=5 (2700) -> 2/4 -> stops Phase 1!
-    expect(status?.probes.map((pr) => pr.rungElo)).toEqual([2100, 2700]);
+    expect(status?.probes.map((pr: PlacementRung) => pr.rungElo)).toEqual([2100, 2700]);
     // Phase 2 picks 2 below (2400, 2700) and 2 above (3000, 3300), topping 2700 from 2 -> 4 pairs
     expect(status?.settling.map((s) => s.rungElo)).toEqual([2400, 2700, 3000, 3300]);
     expect(status?.settling.every((s) => s.done === 4)).toBe(true);
@@ -491,11 +501,13 @@ describe('multi-elim', () => {
     const format: Format = { kind: 'multielim', pairs: 2, losses: 2, maxRounds: 6 };
     const { pairs, games } = playOut(format, 4, () => ['1/2-1/2', '1/2-1/2']);
     // Every round adds 0.5 loss -> 4 rounds reaches 2.0 losses for everyone and stops early!
-    const table = multiElimTable(4, 2, 2, 6, pairs, games);
+    const table: MultiElimSummary = multiElimTable(4, 2, 2, 6, pairs, games);
     expect(table.done).toBe(true);
     expect(table.activeCount).toBe(0);
     expect(
-      table.rows.every((r) => r.matchLosses === 2 && r.matchWins === 2 && r.matchDraws === 4),
+      table.rows.every(
+        (r: MultiElimRow) => r.matchLosses === 2 && r.matchWins === 2 && r.matchDraws === 4,
+      ),
     ).toBe(true);
     expect(pairs.length).toBe(4 * 2 * 2); // 4 rounds * 2 matches * 2 pairs
     expect(multiElimGamesLeft(4, 2, 2, 6, pairs, games)).toBe(0);

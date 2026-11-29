@@ -2,9 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import {
   divisionTournamentConfig,
-  leagueConfigOf,
   playoffTournamentConfig,
-  seasonsOf,
   type DivisionPlan,
   type DivisionRecord,
   type LeagueConfig,
@@ -12,6 +10,7 @@ import {
   type PlayoffRecord,
   type SeasonRecord,
 } from '../match/league.ts';
+import { leagueConfigOf, seasonsOf } from '../match/records.ts';
 import { makeId } from '../storage/id.ts';
 import { folders, readText, removeFolder, writeText } from '../storage/opfs.ts';
 import { planned } from '../views/tourneys/show.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, signed, spanText, whenText } from './format.ts';
+import { bytes, halves, signed, spanText, whenText } from './format.ts';
 
 const NOW = Date.parse('2026-11-18T12:00:00Z');
 
@@ -35,5 +35,14 @@ describe('format', () => {
     expect(signed(-0.04)).toBe('+0.0');
     expect(signed(Infinity)).toBe('+∞');
     expect(signed(-Infinity)).toBe('−∞');
+  });
+
+  it('formats half-point chess scores with ½', () => {
+    expect(halves(0)).toBe('0');
+    expect(halves(0.5)).toBe('½');
+    expect(halves(1)).toBe('1');
+    expect(halves(1.5)).toBe('1½');
+    expect(halves(2)).toBe('2');
+    expect(halves(10.5)).toBe('10½');
   });
 });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { STANDARD_ADJUDICATION } from './adjudicate.ts';
 import type { TournamentConfig } from './format.ts';
-import { configOf, gamesOf, pairsOf } from './records.ts';
+import type { LeagueConfig, SeasonRecord } from './league.ts';
+import { configOf, gamesOf, leagueConfigOf, pairsOf, seasonsOf } from './records.ts';
 
 describe('records', () => {
   it('reads back a config as it was saved', () => {
@@ -116,5 +117,52 @@ describe('records', () => {
         plies: 38,
       },
     ]);
+  });
+
+  it('reads back league config and seasons JSON and rejects malformed records', () => {
+    const cfg: LeagueConfig = {
+      id: 'wasi-league',
+      name: 'WASI League',
+      created: '2026-11-28T00:00:00Z',
+      targetSize: 8,
+      cycles: 2,
+      seam: { kind: 'playoff', count: 2, pairs: 4 },
+      transition: 'promo-rel',
+      movers: 2,
+      latestPerFamily: true,
+      control: '10+0.1',
+      bookRules: [{ minElo: null, book: '8moves_v3.pgn' }],
+      adjudication: STANDARD_ADJUDICATION,
+      concurrency: 4,
+      paired: true,
+    };
+    expect(leagueConfigOf(JSON.stringify(cfg))).toEqual(cfg);
+    expect(() => leagueConfigOf('[]')).toThrow();
+    expect(() =>
+      leagueConfigOf(JSON.stringify({ ...cfg, seam: { kind: 'bogus', count: 1, pairs: 1 } })),
+    ).toThrow();
+
+    const seasons: SeasonRecord[] = [
+      {
+        number: 1,
+        created: '2026-11-28T00:00:00Z',
+        divisions: [
+          {
+            index: 0,
+            name: 'Division 1',
+            tournamentId: 't-div1',
+            entrants: ['a', 'b'],
+            tags: { a: 'promoted', b: 'new' },
+            book: '8moves_v3.pgn',
+            eloMin: 2100,
+            eloMax: 2400,
+          },
+        ],
+        playoffs: [],
+        placements: [],
+      },
+    ];
+    expect(seasonsOf(JSON.stringify(seasons))).toEqual(seasons);
+    expect(() => seasonsOf('{}')).toThrow();
   });
 });

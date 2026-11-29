@@ -31,6 +31,7 @@
     "src/match/bundle.ts",
     "src/match/drift.ts",
     "src/match/format.ts",
+    "src/match/league.ts",
     "src/match/records.ts",
     "src/match/stats.ts",
     "src/match/summary.ts",
@@ -38,6 +39,7 @@
     "src/ratings/list.ts",
     "src/ratings/published.ts",
     "src/ratings/scan.ts",
+    "src/storage/json.ts",
     "src/storage/zip.ts",
     "src/ui/format.ts",
     "vendor/uci-over-wasi/wasi.ts"

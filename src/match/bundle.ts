@@ -5,8 +5,9 @@
  */
 import type { BookEntry } from '../books/list.ts';
 import type { CalibrationSample, DeviceCalibration } from '../engine/calibrate.ts';
-import type { ServedEngine } from '../engine/manifest.ts';
+import { IN_BROWSER_SOURCE, type ServedEngine } from '../engine/manifest.ts';
 import { isForfeitReason, scanHeaders, type ScannedGame } from '../ratings/scan.ts';
+import { isRec, optNum, reqRec, reqStr } from '../storage/json.ts';
 import { unzipAll, zipStored, type ZipFile } from '../storage/zip.ts';
 import {
   analyzeDrift,
@@ -155,7 +156,7 @@ export async function sha256Text(text: string): Promise<string> {
 }
 
 const isPinnedSource = (source: string) =>
-  source !== '' && source !== 'local' && source !== 'in browser';
+  source !== '' && source !== 'local' && source !== IN_BROWSER_SOURCE;
 
 /** Resolves unique entrant provenance records from the served engine list. */
 export function resolveBundleEngines(
@@ -313,18 +314,6 @@ export function assessBundleReadiness(input: {
 
 // ── manifest parsing ────────────────────────────────────────────────────────
 
-type Rec = Record<string, unknown>;
-const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x);
-const reqRec = (x: unknown, what: string): Rec => {
-  if (!isRec(x)) throw new Error(`${what} is not an object`);
-  return x;
-};
-const reqStr = (r: Rec, k: string): string => {
-  const v = r[k];
-  if (typeof v !== 'string') throw new Error(`${k} is not a string`);
-  return v;
-};
-
 function parseCheckId(raw: string): BundleCheckId {
   switch (raw) {
     case 'finished':
@@ -339,11 +328,6 @@ function parseCheckId(raw: string): BundleCheckId {
       throw new Error(`unknown readiness check id: ${raw}`);
   }
 }
-
-const optNum = (r: Rec, k: string): number | null => {
-  const v = r[k];
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
-};
 
 function parseCalibrationSample(x: unknown): CalibrationSample | null {
   if (!isRec(x)) return null;
@@ -432,7 +416,7 @@ function parseManifest(text: string): BundleManifest {
     return {
       id: reqStr(e, 'id'),
       sha256: reqStr(e, 'sha256'),
-      bytes: typeof e.bytes === 'number' && Number.isFinite(e.bytes) ? e.bytes : null,
+      bytes: optNum(e, 'bytes'),
       source: reqStr(e, 'source'),
       pinned: e.pinned === true,
     };
@@ -445,8 +429,7 @@ function parseManifest(text: string): BundleManifest {
       sha256: typeof b.sha256 === 'string' ? b.sha256 : null,
       commit: typeof b.commit === 'string' ? b.commit : null,
       repo: typeof b.repo === 'string' ? b.repo : null,
-      positions:
-        typeof b.positions === 'number' && Number.isFinite(b.positions) ? b.positions : null,
+      positions: optNum(b, 'positions'),
       pinned: b.pinned === true,
     };
   }

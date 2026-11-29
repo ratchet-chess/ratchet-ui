@@ -8,18 +8,17 @@ import {
   divisionTournamentConfig,
   fallbackFamily,
   filterLatestPerFamily,
-  leagueConfigOf,
   milderBook,
   planNextSeason,
   planPlayoffs,
   playoffTournamentConfig,
-  seasonsOf,
   sliceDivisions,
   type BookRule,
   type LeagueConfig,
   type LeagueEntry,
   type SeasonRecord,
 } from './league.ts';
+import { leagueConfigOf, seasonsOf } from './records.ts';
 
 const RULES: BookRule[] = [
   { minElo: 3000, book: 'avt-fringe-2026.epd' },
