@@ -1,6 +1,6 @@
 # The host of UCI over WASI
 
-A copy of `host/wasi/browser.ts`, `host/wasi/wasi.ts`, `host/wasi/features.ts`, `host/wasi/check.ts`, `host/wasi/check-browser.ts`, `host/wasi/check-worker.ts` from uci-over-wasi, commit 63a038a16dff88ffc7b5dbd2da6b498d7c5426b7 (2026-11-28).
+A copy of `host/wasi/browser.ts`, `host/wasi/wasi.ts`, `host/wasi/features.ts`, `host/wasi/check.ts`, `host/wasi/check-browser.ts`, `host/wasi/check-worker.ts` from uci-over-wasi, commit b34f4be75a23b9e9362543b4c26cddd96f8b0d38 (2026-11-29).
 The files are under the MIT License, in `LICENSE` beside them. `docs/uci-over-wasi.md` in uci-over-wasi states
 what the host does.
 

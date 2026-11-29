@@ -117,27 +117,48 @@ export function profileOf(wasm: Uint8Array): Profile {
 
 /**
  * The smallest module that uses each feature, for WebAssembly.validate: whether this runtime has it.
- * Exception handling has two encodings, the legacy `try` and `try_table`; a runtime with either counts.
+ * Exception handling has two encodings, legacy `try` and standard exnref `try_table`, probed separately.
  */
-const PROBES: Record<Exclude<Feature, "threads">, number[][]> = {
-  // () -> v128: i8x16.relaxed_swizzle of two splats
-  "relaxed-simd": [[0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]],
-  // () -> (): try with catch_all; try_table with no catch
-  "exception-handling": [
-    [0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 6, 64, 25, 11, 11],
-    [0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 31, 64, 0, 11, 11],
-  ],
-};
+// () -> v128: i8x16.relaxed_swizzle of two splats
+const PROBE_RELAXED_SIMD = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11,
+]);
+// () -> (): legacy `try` with `catch_all`
+const PROBE_EH_LEGACY = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 6, 64, 25, 11, 11,
+]);
+// () -> (): standard exnref `try_table` with no catch
+const PROBE_EH_EXNREF = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 31, 64, 0, 11, 11,
+]);
 
 /**
  * Why this host cannot run a module that declares `declaration`, or undefined if it can. `canSpawn` is whether
- * the host starts threads where it runs now; the other features are the runtime's.
+ * the host starts threads where it runs now; the other features are the runtime's. When `eh` is supplied and
+ * `exception-handling` is required, the runtime is checked against the exact encoding(s) the module uses.
  */
-export function refusal(declaration: Declaration, canSpawn: boolean): string | undefined {
+export function refusal(
+  declaration: Declaration,
+  canSpawn: boolean,
+  eh?: { ehLegacy: boolean; ehExnref: boolean },
+): string | undefined {
   for (const f of declaration.requires) {
     if (f === "threads") {
       if (!canSpawn) return "the module requires threads, which this host cannot start here";
-    } else if (!PROBES[f].some((p) => WebAssembly.validate(new Uint8Array(p)))) return `the module requires ${f}, which this runtime does not have`;
+    } else if (f === "relaxed-simd") {
+      if (!WebAssembly.validate(PROBE_RELAXED_SIMD)) return `the module requires ${f}, which this runtime does not have`;
+    } else if (f === "exception-handling") {
+      if (eh && (eh.ehLegacy || eh.ehExnref)) {
+        if (eh.ehLegacy && !WebAssembly.validate(PROBE_EH_LEGACY)) {
+          return "the module requires exception-handling (legacy), which this runtime does not have";
+        }
+        if (eh.ehExnref && !WebAssembly.validate(PROBE_EH_EXNREF)) {
+          return "the module requires exception-handling (exnref), which this runtime does not have";
+        }
+      } else if (!WebAssembly.validate(PROBE_EH_LEGACY) && !WebAssembly.validate(PROBE_EH_EXNREF)) {
+        return "the module requires exception-handling, which this runtime does not have";
+      }
+    }
   }
   return undefined;
 }
@@ -522,9 +543,22 @@ export function wasiImports(input: Input, args: string[], write: (fd: number, by
       const tag = view.getUint8(s + 8);
       if (tag === EVENT_FD_READ && view.getUint32(s + 16, true) === 0) asked.readSub = i;
       else if (tag === EVENT_CLOCK) {
-        // WASI subclockflags at offset 40: bit 0 is ABSTIME; only relative timeouts are answered
-        if (view.getUint16(s + 40, true) !== 0) return undefined;
-        const ms = getU64(s + 24) / 1e6;
+        // WASI subclockflags at offset 40: bit 0 is ABSTIME; reject any unknown flag bits
+        const flags = view.getUint16(s + 40, true);
+        if ((flags & ~1) !== 0) return undefined;
+        let ms: number;
+        if (flags & 1) {
+          const clockId = view.getUint32(s + 16, true);
+          if (clockId > 3) return undefined;
+          const nowNs =
+            clockId === 0
+              ? BigInt(Date.now()) * 1_000_000n
+              : BigInt(Math.round(Math.max(0, performance.timeOrigin + performance.now() - t0) * 1e6));
+          const targetNs = view.getBigUint64(s + 24, true);
+          ms = targetNs > nowNs ? Number(targetNs - nowNs) / 1e6 : 0;
+        } else {
+          ms = getU64(s + 24) / 1e6;
+        }
         if (ms < asked.timeoutMs) {
           asked.timeoutMs = ms;
           asked.clockSub = i;
@@ -550,7 +584,9 @@ export function wasiImports(input: Input, args: string[], write: (fd: number, by
       return ESUCCESS;
     }
     bytes.fill(0, events, events + 32);
-    setU64(events, getU64(subs + 48 * hit));
+    const sub = subs + 48 * hit;
+    view.setUint32(events, view.getUint32(sub, true), true);
+    view.setUint32(events + 4, view.getUint32(sub + 4, true), true);
     view.setUint8(events + 10, hit === asked.readSub ? EVENT_FD_READ : EVENT_CLOCK);
     if (hit === asked.readSub) {
       setU64(events + 16, input.available());
@@ -579,9 +615,14 @@ export function wasiImports(input: Input, args: string[], write: (fd: number, by
     },
     clock_time_get(id: number, _precision: bigint, out: number): number {
       mem();
-      // realtime is 0; monotonic (1) and the CPU-time clocks (2, 3) answer the monotonic clock,
+      if (id === 0) {
+        // Date.now() * 1e6 exceeds Number.MAX_SAFE_INTEGER, so write realtime via BigInt
+        view.setBigUint64(out, BigInt(Date.now()) * 1_000_000n, true);
+        return ESUCCESS;
+      }
+      // monotonic (1) and the CPU-time clocks (2, 3) answer the monotonic clock,
       // clamped at 0 so a skew between threads' origins never wraps the u64
-      const ms = id === 0 ? Date.now() : Math.max(0, performance.timeOrigin + performance.now() - t0);
+      const ms = Math.max(0, performance.timeOrigin + performance.now() - t0);
       setU64(out, Math.round(ms * 1e6));
       return ESUCCESS;
     },
@@ -613,7 +654,7 @@ export function wasiImports(input: Input, args: string[], write: (fd: number, by
       view.setUint32(nwritten, n, true);
       return ESUCCESS;
     },
-    /** stdin's readiness and relative clock timeouts: the two subscriptions a UCI loop needs */
+    /** stdin's readiness and clock timeouts (relative or ABSTIME): the two subscriptions a UCI loop needs */
     poll_oneoff(subs: number, events: number, n: number, nevents: number): number {
       const asked = subscriptions(subs, n);
       if (!asked) return EINVAL;
@@ -640,23 +681,30 @@ export function wasiImports(input: Input, args: string[], write: (fd: number, by
    * microtask queue, which delivers no message.
    */
   const suspending = (queue: Queue): Record<string, Function> => {
-    const channel = new MessageChannel();
-    let resume: (() => void) | undefined;
-    channel.port1.onmessage = () => {
-      const r = resume;
-      resume = undefined;
-      r?.();
-    };
-    closeSuspend = () => {
-      channel.port1.onmessage = null;
-      channel.port1.close();
-      channel.port2.close();
-    };
+    const immediate = (globalThis as unknown as { setImmediate?: (f: () => void) => unknown }).setImmediate;
     /** one turn of the event loop: input that waits is delivered before this resolves */
-    const turn = () => new Promise<void>((resolve) => {
-      resume = resolve;
-      channel.port2.postMessage(0);
-    });
+    let turn: () => Promise<void>;
+    if (typeof immediate === "function") {
+      // under Bun/Node, MessageChannel drains without polling stdin; setImmediate runs after the I/O poll phase
+      turn = () => new Promise<void>((resolve) => immediate(resolve));
+    } else {
+      const channel = new MessageChannel();
+      let resume: (() => void) | undefined;
+      channel.port1.onmessage = () => {
+        const r = resume;
+        resume = undefined;
+        r?.();
+      };
+      closeSuspend = () => {
+        channel.port1.onmessage = null;
+        channel.port1.close();
+        channel.port2.close();
+      };
+      turn = () => new Promise<void>((resolve) => {
+        resume = resolve;
+        channel.port2.postMessage(0);
+      });
+    }
     let lastTurn = performance.now();
     return {
       fd_read: new jspi.Suspending!(async (fd: number, iovs: number, iovsLen: number, nread: number) => {
