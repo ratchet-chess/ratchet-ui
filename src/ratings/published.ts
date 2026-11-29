@@ -4,8 +4,13 @@
  * Keeps WASI/WCRL pools and native cluster pools in separate `lists[]` entries so static sites can
  * display official lists without downloading full PGN archives. Head-to-head `records` are optional.
  */
-import { isForfeitTermination } from './scan.ts';
-import { BUNDLE_FAULT_LIMIT, type ParsedBundle, type PoolKind } from '../match/bundle.ts';
+import {
+  assessBundleReadiness,
+  BUNDLE_FAULT_LIMIT,
+  type BundleCheckId,
+  type ParsedBundle,
+  type PoolKind,
+} from '../match/bundle.ts';
 import { gamesPerPair } from '../match/format.ts';
 import {
   ANCHOR_NAME,
@@ -17,6 +22,7 @@ import {
   type Row,
   type Source,
 } from './list.ts';
+import { isForfeitReason } from './scan.ts';
 
 export const PUBLISHED_SCHEMA_VERSION = 1;
 
@@ -93,27 +99,33 @@ const reqNum = (r: Rec, k: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${k} is not a number`);
   return v;
 };
+const reqNonNeg = (r: Rec, k: string): number => {
+  const v = reqNum(r, k);
+  if (v < 0) throw new Error(`${k} must be non-negative`);
+  return v;
+};
 const optNumOrNull = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null;
 
 function parseRow(raw: unknown): PublishedRow {
   const r = reqRec(raw, 'row');
   const bound = r.bound === 'floor' || r.bound === 'ceiling' ? r.bound : null;
+  const forfeits = r.forfeits === undefined || r.forfeits === null ? 0 : reqNonNeg(r, 'forfeits');
   return {
     name: reqStr(r, 'name'),
     elo: reqNum(r, 'elo'),
-    error: reqNum(r, 'error'),
+    error: reqNonNeg(r, 'error'),
     model: r.model === true,
     bound,
-    games: reqNum(r, 'games'),
-    wins: reqNum(r, 'wins'),
-    draws: reqNum(r, 'draws'),
-    losses: reqNum(r, 'losses'),
-    forfeits: typeof r.forfeits === 'number' && Number.isFinite(r.forfeits) ? r.forfeits : 0,
+    games: reqNonNeg(r, 'games'),
+    wins: reqNonNeg(r, 'wins'),
+    draws: reqNonNeg(r, 'draws'),
+    losses: reqNonNeg(r, 'losses'),
+    forfeits,
     score: reqNum(r, 'score'),
     opponents: reqNum(r, 'opponents'),
     los: optNumOrNull(r.los),
-    pool: reqNum(r, 'pool'),
+    pool: reqNonNeg(r, 'pool'),
     anchor: r.anchor === true,
     ...(typeof r.division === 'number' && Number.isFinite(r.division)
       ? { division: r.division }
@@ -129,13 +141,16 @@ function parseRecord(raw: unknown): HeadToHead {
   return {
     a: reqStr(r, 'a'),
     b: reqStr(r, 'b'),
-    games: reqNum(r, 'games'),
-    wins: reqNum(r, 'wins'),
-    draws: reqNum(r, 'draws'),
-    losses: reqNum(r, 'losses'),
+    games: reqNonNeg(r, 'games'),
+    wins: reqNonNeg(r, 'wins'),
+    draws: reqNonNeg(r, 'draws'),
+    losses: reqNonNeg(r, 'losses'),
     gap: reqNum(r, 'gap'),
     mark,
-    error: typeof r.error === 'number' && Number.isFinite(r.error) ? r.error : Number.NaN,
+    error:
+      typeof r.error === 'number' && Number.isFinite(r.error) && r.error >= 0
+        ? r.error
+        : Number.NaN,
     los: optNumOrNull(r.los),
   };
 }
@@ -270,14 +285,27 @@ export function consolidateBundles(
   const sources: Source[] = [];
   const seenIds = new Set<string>();
   const shaByEngine = new Map<string, string>();
+  const shaByBook = new Map<string, string>();
   const divisionByEngine = new Map<string, number>();
   const booksByDivision = new Map<number, Set<string>>();
   const booksUsed = new Set<string>();
   const contributors = new Set<string>();
 
   for (const { label, bundle } of bundles) {
-    const { manifest, config, games, scanned, verifiedDrift } = bundle;
+    const { manifest, config, ended, games, scanned, verifiedDrift } = bundle;
     const reasons: string[] = [];
+
+    const verifiedReadiness = assessBundleReadiness({
+      config,
+      games,
+      ended,
+      calibration: manifest.calibration,
+      drift: verifiedDrift,
+      engines: manifest.engines,
+      book: manifest.book,
+      faultLimit: maxForfeit,
+    });
+    const checkOf = (id: BundleCheckId) => verifiedReadiness.checks.find((c) => c.id === id);
 
     if (manifest.pool !== options.pool) {
       reasons.push(`pool ${manifest.pool} does not match target ${options.pool}`);
@@ -291,37 +319,62 @@ export function consolidateBundles(
     if (scanned.length !== games.length) {
       reasons.push(`PGN game count (${scanned.length}) differs from games.jsonl (${games.length})`);
     }
-    const checkOf = (id: string) => manifest.readiness.checks.find((c) => c.id === id);
     if (!options.allowDraft && checkOf('finished')?.ok !== true) {
       reasons.push('tournament is not finished');
     }
     if (!options.allowUncalibrated && checkOf('calibrated')?.ok !== true) {
       reasons.push('device is not calibrated');
     }
-    if (
-      !options.allowDrift &&
-      (verifiedDrift.drops.length > 0 || verifiedDrift.asymmetricPairs.length > 0)
-    ) {
+    if (!options.allowDrift && checkOf('drift')?.ok !== true) {
       reasons.push(
         `speed drift detected (${verifiedDrift.drops.length} drops, ${verifiedDrift.asymmetricPairs.length} asymmetric pairs)`,
       );
     }
-    const forfeits = games.filter(
-      (g) => g.result !== '1/2-1/2' && isForfeitTermination(g.reason),
+    const jsonlForfeits = games.filter(
+      (g) => g.result !== '1/2-1/2' && isForfeitReason(g.reason),
     ).length;
+    const pgnForfeits = scanned.filter((g) => g.forfeit).length;
+    const forfeits = Math.max(jsonlForfeits, pgnForfeits);
     const forfeitRate = games.length > 0 ? forfeits / games.length : 0;
     if (forfeitRate > maxForfeit) {
       reasons.push(
         `forfeit rate ${(100 * forfeitRate).toFixed(1)}% exceeds ${Math.round(maxForfeit * 100)}% limit`,
       );
     }
-    if (!options.allowUnpaired && !config.paired) {
+    if (!options.allowUnpaired && checkOf('paired')?.ok !== true) {
       reasons.push('openings are not color-swapped pairs');
     }
+
+    const manifestEngineIds = new Set(manifest.engines.map((e) => e.id));
+    const missingEntrants = new Set<string>();
+    for (const id of config.entrants) {
+      if (!manifestEngineIds.has(id)) missingEntrants.add(id);
+    }
+    if (missingEntrants.size > 0) {
+      reasons.push(
+        `entrants missing from manifest.engines: ${[...missingEntrants].toSorted().join(', ')}`,
+      );
+    }
+    const missingPlayers = new Set<string>();
+    for (const g of scanned) {
+      if (!manifestEngineIds.has(g.white)) missingPlayers.add(g.white);
+      if (!manifestEngineIds.has(g.black)) missingPlayers.add(g.black);
+    }
+    if (missingPlayers.size > 0) {
+      reasons.push(
+        `PGN players missing from manifest.engines: ${[...missingPlayers].toSorted().join(', ')}`,
+      );
+    }
+    if (config.book ? manifest.book?.id !== config.book : manifest.book !== null) {
+      reasons.push(
+        `manifest book ${manifest.book?.id ?? 'none'} does not match config book ${config.book || 'none'}`,
+      );
+    }
+
     if (!options.allowUnpinned) {
       const unpinnedEng = manifest.engines.filter((e) => !e.pinned).map((e) => e.id);
       if (unpinnedEng.length > 0) reasons.push(`unpinned engines: ${unpinnedEng.join(', ')}`);
-      if (!manifest.book?.pinned) reasons.push('opening book is not pinned');
+      if (checkOf('book-pinned')?.ok !== true) reasons.push('opening book is not pinned');
     }
     if (options.allowedEngines) {
       for (const e of manifest.engines) {
@@ -336,6 +389,27 @@ export function consolidateBundles(
       else if (want !== manifest.book?.sha256) reasons.push(`book ${config.book} sha256 mismatch`);
     }
 
+    const seenBundleEngSha = new Map<string, string>();
+    for (const e of manifest.engines) {
+      const inBundle = seenBundleEngSha.get(e.id);
+      if (inBundle !== undefined && inBundle !== e.sha256) {
+        reasons.push(`engine ${e.id} has conflicting sha256 values within bundle`);
+      } else {
+        seenBundleEngSha.set(e.id, e.sha256);
+      }
+      const prev = shaByEngine.get(e.id);
+      if (prev !== undefined && prev !== e.sha256) {
+        reasons.push(`engine ${e.id} sha256 conflicts with an earlier accepted bundle`);
+      }
+    }
+    if (config.book && manifest.book && manifest.book.id === config.book) {
+      const bookSha = manifest.book.sha256 ?? '';
+      const prevBookSha = shaByBook.get(config.book);
+      if (prevBookSha !== undefined && prevBookSha !== bookSha) {
+        reasons.push(`book ${config.book} sha256 conflicts with an earlier accepted bundle`);
+      }
+    }
+
     if (reasons.length > 0) {
       rejected.push({ label, tournamentId: config.id, reasons });
       continue;
@@ -346,7 +420,10 @@ export function consolidateBundles(
     if (manifest.submitter) contributors.add(manifest.submitter);
     booksUsed.add(config.book || 'Start position');
     for (const e of manifest.engines) {
-      if (e.sha256 && !shaByEngine.has(e.id)) shaByEngine.set(e.id, e.sha256);
+      if (!shaByEngine.has(e.id)) shaByEngine.set(e.id, e.sha256);
+    }
+    if (config.book && manifest.book && !shaByBook.has(config.book)) {
+      shaByBook.set(config.book, manifest.book.sha256 ?? '');
     }
     if (config.league?.role === 'division' && config.league.division !== undefined) {
       const div = config.league.division;

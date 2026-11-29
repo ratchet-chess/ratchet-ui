@@ -25,7 +25,7 @@ import { usePublishedRatings } from '../stores/published.ts';
 import { useRatings } from '../stores/ratings.ts';
 import { useSettings } from '../stores/settings.ts';
 import { count } from '../ui/format.ts';
-import { anchorSetSummary } from './ratings/anchor.ts';
+import { anchorFooterText, anchorSetSummary } from './ratings/anchor.ts';
 import AnchorPicker from './ratings/AnchorPicker.vue';
 import CollectionPicker from './ratings/CollectionPicker.vue';
 import HeadToHeadTable from './ratings/HeadToHeadTable.vue';
@@ -82,7 +82,9 @@ const tab = computed<Tab>({
 const counted = computed(() => ratings.collections.filter((c) => ratings.counted(c)));
 const picked = computed(() => new Set(counted.value.map((c) => c.id)));
 const controls = computed(() => [...controlsOf(counted.value)].toSorted((a, b) => b[1] - a[1]));
-const books = computed(() => [...booksOf(counted.value)].toSorted((a, b) => b[1] - a[1]));
+const books = computed(() =>
+  [...booksOf(counted.value, ratings.control)].toSorted((a, b) => b[1] - a[1]),
+);
 const mixedBooks = computed(() => ratings.book === null && books.value.length > 1);
 watch(controls, (cs) => {
   if (ratings.control !== null && !cs.some(([key]) => key === ratings.control))
@@ -110,31 +112,13 @@ const anchorPresent = computed(() =>
     : settings.anchorName !== null &&
       localList.value.rows.some((r) => r.name === settings.anchorName),
 );
-const localAnchorFooter = computed(() => {
-  if (settings.anchorSet.length > 0) {
-    const active = setSummary.value.active;
-    if (active.length === 0) return 'No selected anchors in these games · ratings average 0';
-    if (active.length === 1 && active[0]) {
-      const a = active[0];
-      return settings.anchorSet.length > 1
-        ? `${a.name} held at ${count(a.rating)} (1/${count(settings.anchorSet.length)} anchors active)`
-        : `${a.name} held at ${count(a.rating)}`;
-    }
-    const mean = Math.round(setSummary.value.mean ?? 0);
-    const ratio =
-      active.length < settings.anchorSet.length
-        ? `${count(active.length)}/${count(settings.anchorSet.length)} anchors`
-        : `${count(active.length)} anchors`;
-    return `${ratio} · mean held at ${count(mean)}`;
-  }
-  if (localList.value.anchored) {
-    return `${settings.anchorName} held at ${count(settings.anchorRating ?? 0)}`;
-  }
-  if (settings.anchorName !== null && !anchorPresent.value) {
-    return `${settings.anchorName} not in these games · ratings average 0`;
-  }
-  return 'Ratings average 0';
-});
+const localAnchorFooter = computed(() =>
+  anchorFooterText(
+    ratings.activeAnchors,
+    localList.value,
+    settings.anchorSet.length === 0 && !anchorPresent.value ? settings.anchorName : null,
+  ),
+);
 
 // ── unified active list (local or published) ─────────────────────────────────
 const list = computed(() =>
@@ -182,13 +166,7 @@ const sub = computed(() => {
 
 const publishedAnchorFooter = computed(() => {
   const p = activePublished.value;
-  if (!p) return '';
-  if (!p.anchored || p.anchors.length === 0) return 'Ratings average 0';
-  if (p.anchors.length === 1 && p.anchors[0]) {
-    return `${p.anchors[0].name} held at ${count(p.anchors[0].rating)}`;
-  }
-  const mean = Math.round(p.anchors.reduce((s, a) => s + a.rating, 0) / p.anchors.length);
-  return `${count(p.anchors.length)} anchors · mean held at ${count(mean)}`;
+  return p ? anchorFooterText(p.anchors, list.value) : '';
 });
 
 const viewTabs = computed(() => {

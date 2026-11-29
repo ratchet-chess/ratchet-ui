@@ -59,7 +59,7 @@ export interface Anchor {
 export interface Row {
   name: string;
   elo: number;
-  /** half the 95% interval; 0 for the anchor */
+  /** half the 95% interval; 0 for a single anchor */
   error: number;
   /** the interval is the model's: the engine won or lost every game */
   model: boolean;
@@ -204,13 +204,18 @@ export function controlsOf(sources: readonly Source[]): Map<string, number> {
   return by;
 }
 
-/** every opening book met in the sources, by key, with its games */
-export function booksOf(sources: readonly Source[]): Map<string, number> {
+/** every opening book met in the sources (optionally restricted to one control), by key, with its games */
+export function booksOf(
+  sources: readonly Source[],
+  control: string | null = null,
+): Map<string, number> {
   const by = new Map<string, number>();
   for (const src of sources) {
     const key = bookKeyOf(src.book);
     let n = 0;
-    for (const g of pairUp([src])) if (g.white !== g.black) n++;
+    for (const g of pairUp([src])) {
+      if (g.white !== g.black && (control === null || g.key === control)) n++;
+    }
     if (n > 0) by.set(key, (by.get(key) ?? 0) + n);
   }
   return by;

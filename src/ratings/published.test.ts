@@ -1,15 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BookEntry } from '../books/list.ts';
 import type { DeviceCalibration } from '../engine/calibrate.ts';
 import type { ServedEngine } from '../engine/manifest.ts';
 import { buildBundleZip, readBundleZip, type ParsedBundle } from '../match/bundle.ts';
 import type { TournamentConfig } from '../match/format.ts';
+import { usePublishedRatings } from '../stores/published.ts';
 import {
   consolidateBundles,
   mergePublishedList,
   parsePublishedRatings,
   publishedListToRatingList,
 } from './published.ts';
+import { ratingText } from './report.ts';
 
 const ENGINES: ServedEngine[] = [
   {
@@ -241,5 +244,187 @@ describe('consolidateBundles and published ratings.json', () => {
     ]);
     expect(doc2.lists[0]?.records).toBeUndefined();
     expect(doc2.lists[1]?.records?.length).toBeGreaterThan(0);
+  });
+
+  it('rejects bundles exceeding the forfeit cap from either GameRecord prose or PGN Termination', async () => {
+    const proseForfeit = await makeBundle('f-prose', 'stockfish-10', 'berserk-14');
+    const firstGame = proseForfeit.games[0];
+    if (!firstGame) throw new Error('expected game');
+    proseForfeit.games[0] = {
+      ...firstGame,
+      result: '1-0',
+      reason: 'berserk-14 ran out of time',
+    };
+
+    const pgnForfeit = await makeBundle('f-pgn', 'stockfish-10', 'berserk-14');
+    const firstScanned = pgnForfeit.scanned[0];
+    if (!firstScanned) throw new Error('expected scanned game');
+    pgnForfeit.scanned[0] = { ...firstScanned, score: 1, forfeit: true };
+
+    const res = consolidateBundles(
+      [
+        { label: 'prose.zip', bundle: proseForfeit },
+        { label: 'pgn.zip', bundle: pgnForfeit },
+      ],
+      { id: 'wcrl', name: 'WCRL', pool: 'wasi', protocol: 'WASI' },
+    );
+    expect(res.accepted).toEqual([]);
+    expect(res.rejected).toHaveLength(2);
+    expect(res.rejected[0]?.reasons.some((r) => /forfeit rate/i.test(r))).toBe(true);
+    expect(res.rejected[1]?.reasons.some((r) => /forfeit rate/i.test(r))).toBe(true);
+  });
+
+  it('recomputes readiness rather than trusting forged manifest.readiness.checks', async () => {
+    const forgedFinished = await makeBundle('forged-end', 'stockfish-10', 'berserk-14');
+    forgedFinished.ended = 'stopped';
+
+    const forgedCal = await makeBundle('forged-cal', 'stockfish-10', 'berserk-14');
+    forgedCal.manifest.calibration = { concurrency: null, idle: null };
+
+    const res = consolidateBundles(
+      [
+        { label: 'end.zip', bundle: forgedFinished },
+        { label: 'cal.zip', bundle: forgedCal },
+      ],
+      { id: 'wcrl', name: 'WCRL', pool: 'wasi', protocol: 'WASI' },
+    );
+    expect(res.accepted).toEqual([]);
+    expect(res.rejected[0]?.reasons).toContain('tournament is not finished');
+    expect(res.rejected[1]?.reasons).toContain('device is not calibrated');
+  });
+
+  it('verifies entrant/player coverage in manifest.engines, book id match, and cross-bundle sha256 consistency', async () => {
+    const ok1 = await makeBundle('ok-1', 'stockfish-10', 'berserk-14');
+
+    const missingEntrant = await makeBundle('miss-ent', 'stockfish-10', 'berserk-14');
+    missingEntrant.manifest.engines = missingEntrant.manifest.engines.filter(
+      (e) => e.id !== 'berserk-14',
+    );
+
+    const missingPlayer = await makeBundle('miss-pgn', 'stockfish-10', 'berserk-14');
+    const mpFirst = missingPlayer.scanned[0];
+    if (!mpFirst) throw new Error('expected scanned game');
+    missingPlayer.scanned[0] = { ...mpFirst, black: 'rogue-engine' };
+
+    const wrongBook = await makeBundle('wrong-book', 'stockfish-10', 'berserk-14');
+    if (!wrongBook.manifest.book) throw new Error('expected book');
+    wrongBook.manifest.book = { ...wrongBook.manifest.book, id: 'other-book.pgn' };
+
+    const engineShaConflict = await makeBundle('eng-sha', 'stockfish-10', 'stash-37.0');
+    engineShaConflict.manifest.engines = engineShaConflict.manifest.engines.map((e) =>
+      e.id === 'stockfish-10' ? { ...e, sha256: 'sha-different' } : e,
+    );
+
+    const bookShaConflict = await makeBundle('book-sha', 'berserk-14', 'stash-37.0');
+    if (!bookShaConflict.manifest.book) throw new Error('expected book');
+    bookShaConflict.manifest.book = { ...bookShaConflict.manifest.book, sha256: 'sha-book-other' };
+
+    const res = consolidateBundles(
+      [
+        { label: 'ok1.zip', bundle: ok1 },
+        { label: 'miss-ent.zip', bundle: missingEntrant },
+        { label: 'miss-pgn.zip', bundle: missingPlayer },
+        { label: 'wrong-book.zip', bundle: wrongBook },
+        { label: 'eng-sha.zip', bundle: engineShaConflict },
+        { label: 'book-sha.zip', bundle: bookShaConflict },
+      ],
+      { id: 'wcrl', name: 'WCRL', pool: 'wasi', protocol: 'WASI' },
+    );
+
+    expect(res.accepted).toEqual(['ok1.zip']);
+    expect(res.rejected.map((r) => r.label)).toEqual([
+      'miss-ent.zip',
+      'miss-pgn.zip',
+      'wrong-book.zip',
+      'eng-sha.zip',
+      'book-sha.zip',
+    ]);
+    expect(res.rejected[0]?.reasons.some((r) => /entrants missing/i.test(r))).toBe(true);
+    expect(res.rejected[1]?.reasons.some((r) => /PGN players missing/i.test(r))).toBe(true);
+    expect(res.rejected[2]?.reasons.some((r) => /does not match config book/i.test(r))).toBe(true);
+    expect(
+      res.rejected[3]?.reasons.some((r) => /engine stockfish-10 sha256 conflicts/i.test(r)),
+    ).toBe(true);
+    expect(
+      res.rejected[4]?.reasons.some((r) => /book 8moves_v3\.pgn sha256 conflicts/i.test(r)),
+    ).toBe(true);
+  });
+
+  it('rejects negative counts in published ratings.json and guards zero-game rows in ratingText', async () => {
+    const b1 = await makeBundle('t-counts', 'stockfish-10', 'berserk-14');
+    const res = consolidateBundles([{ label: 'b1.zip', bundle: b1 }], {
+      id: 'wcrl',
+      name: 'WCRL',
+      pool: 'wasi',
+      protocol: 'WASI',
+    });
+    const baseDoc = mergePublishedList(null, res.list);
+
+    const badRow = structuredClone(baseDoc);
+    const badRowTarget = badRow.lists[0]?.rows[0];
+    if (!badRowTarget) throw new Error('expected row');
+    badRowTarget.games = -1;
+    expect(() => parsePublishedRatings(badRow)).toThrow(/non-negative/);
+
+    const badForfeits = structuredClone(baseDoc);
+    const badForfeitsTarget = badForfeits.lists[0]?.rows[0];
+    if (!badForfeitsTarget) throw new Error('expected row');
+    badForfeitsTarget.forfeits = -2;
+    expect(() => parsePublishedRatings(badForfeits)).toThrow(/non-negative/);
+
+    const badRecord = structuredClone(baseDoc);
+    const badRecordTarget = badRecord.lists[0]?.records?.[0];
+    if (!badRecordTarget) throw new Error('expected record');
+    badRecordTarget.wins = -1;
+    expect(() => parsePublishedRatings(badRecord)).toThrow(/non-negative/);
+
+    const firstRow = res.list.rows[0];
+    if (!firstRow) throw new Error('expected row');
+    const zeroGamesList = publishedListToRatingList({
+      ...res.list,
+      rows: [{ ...firstRow, games: 0, wins: 0, draws: 0, losses: 0, score: 0 }],
+    });
+    expect(ratingText(zeroGamesList, ['Test'])).not.toContain('NaN');
+  });
+});
+
+describe('usePublishedRatings store', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('deduplicates in-flight load(), retries after transient network failure, and surfaces JSON parse errors', async () => {
+    setActivePinia(createPinia());
+    const store = usePublishedRatings();
+
+    // 1. Transient failure does not lock loaded=true; concurrent calls share one fetch
+    let rejectFetch!: (e: Error) => void;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(
+      () =>
+        new Promise<Response>((_, reject) => {
+          rejectFetch = reject;
+        }),
+    );
+    const p1 = store.load();
+    const p2 = store.load();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    rejectFetch(new Error('offline'));
+    await Promise.all([p1, p2]);
+    expect(store.error).toBe('');
+
+    // 2. Retry succeeds in reaching server, and invalid JSON payload surfaces an error
+    fetchMock.mockResolvedValueOnce(
+      new Response('{"schemaVersion": 99, "lists": []}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await store.load();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(store.error).toMatch(/Could not read published ratings\.json/);
+
+    // 3. After completed fetch, subsequent load() is a no-op
+    await store.load();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

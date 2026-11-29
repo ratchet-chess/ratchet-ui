@@ -6,7 +6,7 @@
 import type { BookEntry } from '../books/list.ts';
 import type { CalibrationSample, DeviceCalibration } from '../engine/calibrate.ts';
 import type { ServedEngine } from '../engine/manifest.ts';
-import { isForfeitTermination, scanHeaders, type ScannedGame } from '../ratings/scan.ts';
+import { isForfeitReason, scanHeaders, type ScannedGame } from '../ratings/scan.ts';
 import { unzipAll, zipStored, type ZipFile } from '../storage/zip.ts';
 import {
   analyzeDrift,
@@ -18,6 +18,8 @@ import {
 import type { TournamentConfig } from './format.ts';
 import { configOf, gamesOf, pairsOf } from './records.ts';
 import type { GameRecord, PairRecord } from './summary.ts';
+
+// ── types & constants ───────────────────────────────────────────────────────
 
 export const BUNDLE_SCHEMA_VERSION = 1;
 export const BUNDLE_KIND = 'ratchet-submission-bundle';
@@ -132,6 +134,8 @@ export interface BuiltBundle {
 export interface ParsedBundle {
   manifest: BundleManifest;
   config: TournamentConfig;
+  /** Verified end status parsed from `end.json`, or null when `end.json` is absent. */
+  ended: 'done' | 'stopped' | null;
   pairs: PairRecord[];
   games: GameRecord[];
   scanned: ScannedGame[];
@@ -222,7 +226,7 @@ export function assessBundleReadiness(input: {
   const faultLimit = input.faultLimit ?? BUNDLE_FAULT_LIMIT;
   const total = input.games.length;
   const forfeits = input.games.filter(
-    (g) => g.result !== '1/2-1/2' && isForfeitTermination(g.reason),
+    (g) => g.result !== '1/2-1/2' && isForfeitReason(g.reason),
   ).length;
   const forfeitRate = total > 0 ? forfeits / total : 0;
   const timed = isTimedControl(input.config.control);
@@ -307,78 +311,7 @@ export function assessBundleReadiness(input: {
   };
 }
 
-// ── building & reading bundles ──────────────────────────────────────────────
-
-/** Builds a self-contained submission bundle zip archive for one tournament. */
-export async function buildBundleZip(input: BuildBundleInput): Promise<BuiltBundle> {
-  const games = gamesOf(input.gamesText);
-  const drift = analyzeDrift(input.config.control, games, input.config.paired);
-  const calCon = input.calibration.concurrent[input.config.concurrency] ?? null;
-  const calIdle = input.calibration.idle;
-  const bundleEngines = resolveBundleEngines(input.config.entrants, input.engines);
-  const bundleBook = resolveBundleBook(input.config.book, input.books);
-  const readiness = assessBundleReadiness({
-    config: input.config,
-    games,
-    ended: input.ended,
-    calibration: { concurrency: calCon, idle: calIdle },
-    drift,
-    engines: bundleEngines,
-    book: bundleBook,
-  });
-
-  const [configHash, pairsHash, gamesHash, endHash, pgnHash] = await Promise.all([
-    sha256Text(input.configText),
-    sha256Text(input.pairsText),
-    sha256Text(input.gamesText),
-    input.endText !== null ? sha256Text(input.endText) : Promise.resolve(null),
-    sha256Text(input.pgnText),
-  ]);
-
-  const exportedAt = input.exportedAt ?? new Date().toISOString();
-  const submitter = input.submitter?.trim();
-  const claimToken = input.claimToken?.trim();
-  const manifest: BundleManifest = {
-    schemaVersion: BUNDLE_SCHEMA_VERSION,
-    kind: BUNDLE_KIND,
-    exportedAt,
-    pool: input.pool ?? 'wasi',
-    tournamentId: input.config.id,
-    tournamentName: input.config.name,
-    ...(submitter ? { submitter } : {}),
-    ...(claimToken ? { claimToken } : {}),
-    calibration: { concurrency: calCon, idle: calIdle },
-    drift,
-    engines: bundleEngines,
-    book: bundleBook,
-    runtime: input.runtime,
-    readiness,
-    files: {
-      config: configHash,
-      pairs: pairsHash,
-      games: gamesHash,
-      end: endHash,
-      pgn: pgnHash,
-    },
-  };
-
-  const parsedAt = Date.parse(exportedAt);
-  const nowMs = Number.isFinite(parsedAt) ? parsedAt : Date.now();
-  const manifestText = JSON.stringify(manifest, null, 2);
-  const zipFiles: ZipFile[] = [
-    { name: 'manifest.json', data: new Blob([manifestText]), modified: nowMs },
-    { name: 'config.json', data: new Blob([input.configText]), modified: nowMs },
-    { name: 'pairs.jsonl', data: new Blob([input.pairsText]), modified: nowMs },
-    { name: 'games.jsonl', data: new Blob([input.gamesText]), modified: nowMs },
-    { name: 'games.pgn', data: new Blob([input.pgnText]), modified: nowMs },
-  ];
-  if (input.endText !== null) {
-    zipFiles.push({ name: 'end.json', data: new Blob([input.endText]), modified: nowMs });
-  }
-  const blob = await zipStored(zipFiles);
-  const safeId = input.config.id.replaceAll(/[^A-Za-z0-9._-]+/g, '-');
-  return { blob, manifest, filename: `${safeId}-bundle.zip` };
-}
+// ── manifest parsing ────────────────────────────────────────────────────────
 
 type Rec = Record<string, unknown>;
 const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -587,9 +520,88 @@ function parseManifest(text: string): BundleManifest {
   };
 }
 
-/** Reads and cryptographically verifies a submission bundle zip archive. */
-export async function readBundleZip(zip: Blob): Promise<ParsedBundle> {
-  const entries = await unzipAll(zip);
+// ── building & reading bundles ──────────────────────────────────────────────
+
+/** Builds a self-contained submission bundle zip archive for one tournament. */
+export async function buildBundleZip(input: BuildBundleInput): Promise<BuiltBundle> {
+  const games = gamesOf(input.gamesText);
+  const drift = analyzeDrift(input.config.control, games, input.config.paired);
+  const calCon = input.calibration.concurrent[input.config.concurrency] ?? null;
+  const calIdle = input.calibration.idle;
+  const bundleEngines = resolveBundleEngines(input.config.entrants, input.engines);
+  const bundleBook = resolveBundleBook(input.config.book, input.books);
+  const readiness = assessBundleReadiness({
+    config: input.config,
+    games,
+    ended: input.ended,
+    calibration: { concurrency: calCon, idle: calIdle },
+    drift,
+    engines: bundleEngines,
+    book: bundleBook,
+  });
+
+  const [configHash, pairsHash, gamesHash, endHash, pgnHash] = await Promise.all([
+    sha256Text(input.configText),
+    sha256Text(input.pairsText),
+    sha256Text(input.gamesText),
+    input.endText !== null ? sha256Text(input.endText) : Promise.resolve(null),
+    sha256Text(input.pgnText),
+  ]);
+
+  const exportedAt = input.exportedAt ?? new Date().toISOString();
+  const submitter = input.submitter?.trim();
+  const claimToken = input.claimToken?.trim();
+  const manifest: BundleManifest = {
+    schemaVersion: BUNDLE_SCHEMA_VERSION,
+    kind: BUNDLE_KIND,
+    exportedAt,
+    pool: input.pool ?? 'wasi',
+    tournamentId: input.config.id,
+    tournamentName: input.config.name,
+    ...(submitter ? { submitter } : {}),
+    ...(claimToken ? { claimToken } : {}),
+    calibration: { concurrency: calCon, idle: calIdle },
+    drift,
+    engines: bundleEngines,
+    book: bundleBook,
+    runtime: input.runtime,
+    readiness,
+    files: {
+      config: configHash,
+      pairs: pairsHash,
+      games: gamesHash,
+      end: endHash,
+      pgn: pgnHash,
+    },
+  };
+
+  const parsedAt = Date.parse(exportedAt);
+  const nowMs = Number.isFinite(parsedAt) ? parsedAt : Date.now();
+  const manifestText = JSON.stringify(manifest, null, 2);
+  const zipFiles: ZipFile[] = [
+    { name: 'manifest.json', data: new Blob([manifestText]), modified: nowMs },
+    { name: 'config.json', data: new Blob([input.configText]), modified: nowMs },
+    { name: 'pairs.jsonl', data: new Blob([input.pairsText]), modified: nowMs },
+    { name: 'games.jsonl', data: new Blob([input.gamesText]), modified: nowMs },
+    { name: 'games.pgn', data: new Blob([input.pgnText]), modified: nowMs },
+  ];
+  if (input.endText !== null) {
+    zipFiles.push({ name: 'end.json', data: new Blob([input.endText]), modified: nowMs });
+  }
+  const blob = await zipStored(zipFiles);
+  const safeId = input.config.id.replaceAll(/[^A-Za-z0-9._-]+/g, '-');
+  return { blob, manifest, filename: `${safeId}-bundle.zip` };
+}
+
+function parseEndStatus(text: string | null): 'done' | 'stopped' | null {
+  if (text === null) return null;
+  const raw = reqRec(JSON.parse(text), 'end.json');
+  const status = raw.status;
+  if (status === 'done' || status === 'stopped') return status;
+  throw new Error(`unexpected end.json status: ${String(status)}`);
+}
+
+async function readBundleEntries(entries: ReadonlyMap<string, Blob>): Promise<ParsedBundle> {
   const readReq = async (name: string): Promise<string> => {
     const b = entries.get(name);
     if (!b) throw new Error(`bundle is missing ${name}`);
@@ -620,12 +632,20 @@ export async function readBundleZip(zip: Blob): Promise<ParsedBundle> {
   if (config.id !== manifest.tournamentId) {
     throw new Error(`config id ${config.id} does not match manifest ${manifest.tournamentId}`);
   }
+  const ended = parseEndStatus(endText);
   const pairs = pairsOf(pairsText);
   const games = gamesOf(gamesText);
   const scanned = scanHeaders(pgnText).games;
   const verifiedDrift = analyzeDrift(config.control, games, config.paired);
-  return { manifest, config, pairs, games, scanned, verifiedDrift, pgnText };
+  return { manifest, config, ended, pairs, games, scanned, verifiedDrift, pgnText };
 }
+
+/** Reads and cryptographically verifies a submission bundle zip archive. */
+export async function readBundleZip(zip: Blob): Promise<ParsedBundle> {
+  return readBundleEntries(await unzipAll(zip));
+}
+
+// ── season packs ────────────────────────────────────────────────────────────
 
 /**
  * Packs multiple tournament submission bundles into a single stored season archive
@@ -657,7 +677,7 @@ export async function readBundlesFromZip(
 ): Promise<{ label: string; bundle: ParsedBundle }[]> {
   const entries = await unzipAll(zip);
   if (entries.has('manifest.json')) {
-    return [{ label, bundle: await readBundleZip(zip) }];
+    return [{ label, bundle: await readBundleEntries(entries) }];
   }
   const inner = [...entries.entries()]
     .filter(([name]) => name.endsWith('.zip'))
@@ -667,7 +687,11 @@ export async function readBundlesFromZip(
   }
   const out: { label: string; bundle: ParsedBundle }[] = [];
   for (const [name, blob] of inner) {
-    out.push({ label: `${label}:${name}`, bundle: await readBundleZip(blob) });
+    try {
+      out.push({ label: `${label}:${name}`, bundle: await readBundleZip(blob) });
+    } catch (e) {
+      throw new Error(`${name}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    }
   }
   return out;
 }

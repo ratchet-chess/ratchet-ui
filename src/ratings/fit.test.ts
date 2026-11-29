@@ -274,4 +274,34 @@ describe('fitRatings', () => {
     // Pool B stays unanchored (averages 0)
     expect(rated(fit, 3).elo + rated(fit, 4).elo).toBeCloseTo(0, 6);
   });
+
+  it('does not protect sweeping non-primary anchors in disconnected pools from sweep bounds', () => {
+    const games: FitGame[] = [];
+    // Pool A (primary): engines 0, 1, 2 with 2 anchors (0, 2)
+    for (let p = 0; p < 12; p++) {
+      games.push({ white: 0, black: 1, score: p % 3 === 0 ? 1 : 0.5, pair: p });
+      games.push({ white: 1, black: 0, score: 0.5, pair: p });
+      games.push({ white: 1, black: 2, score: p % 4 === 0 ? 1 : 0.5, pair: 100 + p });
+      games.push({ white: 2, black: 1, score: 0.5, pair: 100 + p });
+    }
+    // Pool B (secondary): engine 3 (also listed as anchor) sweeps engine 4; engines 4 and 5 trade draws/wins
+    for (let p = 0; p < 12; p++) {
+      games.push({ white: 3, black: 4, score: 1, pair: 200 + p });
+      games.push({ white: 4, black: 3, score: 0, pair: 200 + p });
+      games.push({ white: 4, black: 5, score: p % 2 === 0 ? 1 : 0.5, pair: 300 + p });
+      games.push({ white: 5, black: 4, score: 0.5, pair: 300 + p });
+    }
+    const fit = fitRatings(6, games, [
+      { index: 0, rating: 3000 },
+      { index: 2, rating: 2600 },
+      { index: 3, rating: 2200 },
+    ]);
+    expect(fit.anchorPool).toBe(rated(fit, 0).pool);
+    expect([...fit.anchorIndices].toSorted((a, b) => a - b)).toEqual([0, 2]);
+    // Engine 3 in Pool B is NOT an active anchor, so its sweep becomes a floor bound
+    expect(rated(fit, 3).bound).toBe('floor');
+    expect(rated(fit, 3).error).toBe(0);
+    // Remaining non-sweeping engines in Pool B average 0
+    expect(rated(fit, 4).elo + rated(fit, 5).elo).toBeCloseTo(0, 6);
+  });
 });

@@ -39,7 +39,7 @@ function cells(list: RatingList): (string[] | null)[] {
       String(r.wins),
       String(r.draws),
       String(r.losses),
-      ((100 * r.draws) / r.games).toFixed(1),
+      (r.games > 0 ? (100 * r.draws) / r.games : 0).toFixed(1),
       list.anchored && r.pool === 0 ? String(Math.round(r.opponents)) : signed(r.opponents, 0),
       losText(r.los),
     ]);

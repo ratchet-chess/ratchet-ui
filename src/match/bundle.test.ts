@@ -171,10 +171,64 @@ describe('submission bundles', () => {
 
     const parsed = await readBundleZip(built.blob);
     expect(parsed.config.id).toBe('wcrl-s1-d1');
+    expect(parsed.ended).toBe('done');
     expect(parsed.games).toHaveLength(2);
     expect(parsed.scanned).toHaveLength(2);
     expect(parsed.manifest.submitter).toBe('tester-1');
     expect(parsed.verifiedDrift.drops).toEqual([]);
+  });
+
+  it('detects GameRecord referee prose forfeits against the 2% fault cap', async () => {
+    const forfeitGames = [
+      {
+        pair: 0,
+        game: 0,
+        white: 0,
+        black: 1,
+        result: '1-0',
+        reason: 'black ran out of time',
+        plies: 40,
+      },
+      {
+        pair: 0,
+        game: 1,
+        white: 1,
+        black: 0,
+        result: '1/2-1/2',
+        reason: 'white ran out of time, and black cannot mate',
+        plies: 80,
+      },
+    ]
+      .map((g) => JSON.stringify(g))
+      .join('\n')
+      .concat('\n');
+    const built = await buildBundleZip(baseInput({ gamesText: forfeitGames }));
+    expect(built.manifest.readiness.forfeits).toBe(1);
+    expect(built.manifest.readiness.forfeitRate).toBe(0.5);
+    expect(built.manifest.readiness.eligible).toBe(false);
+    expect(built.manifest.readiness.checks.find((c) => c.id === 'faults')?.ok).toBe(false);
+  });
+
+  it('parses end.json status into ParsedBundle.ended and handles absent end.json', async () => {
+    const stopped = await buildBundleZip(
+      baseInput({
+        ended: 'stopped',
+        endText: JSON.stringify({ status: 'stopped', at: '2026-11-28T09:15:00Z' }),
+      }),
+    );
+    expect((await readBundleZip(stopped.blob)).ended).toBe('stopped');
+
+    const unfinished = await buildBundleZip(baseInput({ ended: null, endText: null }));
+    expect((await readBundleZip(unfinished.blob)).ended).toBeNull();
+  });
+
+  it('includes the inner zip filename when unpacking a corrupt season pack', async () => {
+    const good = await buildBundleZip(baseInput());
+    const badPack = await zipStored([
+      { name: 'good-bundle.zip', data: good.blob, modified: Date.now() },
+      { name: 'broken-div2.zip', data: new Blob(['not a zip']), modified: Date.now() },
+    ]);
+    await expect(readBundlesFromZip(badPack, 'season.zip')).rejects.toThrow(/broken-div2\.zip:/);
   });
 
   it('flags unmet WCRL readiness checks without blocking export', async () => {

@@ -138,9 +138,19 @@ function toggleInSet(name: string): void {
   emit('update:anchorSet', next);
 }
 
-function updateSetRating(name: string, raw: string): void {
-  const n = Number(raw.trim());
-  if (!Number.isFinite(n)) return;
+function updateSetRating(name: string, input: HTMLInputElement): void {
+  const trimmed = input.value.trim();
+  if (trimmed === '') {
+    const prev = props.anchorSet.find((a) => a.name === name);
+    if (prev) input.value = String(prev.rating);
+    return;
+  }
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) {
+    const prev = props.anchorSet.find((a) => a.name === name);
+    if (prev) input.value = String(prev.rating);
+    return;
+  }
   emit(
     'update:anchorSet',
     props.anchorSet.map((a) => (a.name === name ? { ...a, rating: n } : a)),
@@ -313,13 +323,13 @@ function onRatingKey(e: KeyboardEvent): void {
                 class="grid grid-cols-[minmax(0,1fr)_auto_4.25rem_auto] items-center gap-1.5 px-2.5 py-0.5 text-dense"
               >
                 <span class="truncate text-text" :title="a.name">{{ a.name }}</span>
-                <span v-if="!rowByName.has(a.name)" class="tag tone-warn">absent</span>
+                <span v-if="!rowByName.has(a.name)" class="tag tone-warn">Absent</span>
                 <span
                   v-else-if="
                     !rowByName.get(a.name)?.anchor && (rowByName.get(a.name)?.pool ?? 0) > 0
                   "
                   class="tag tone-dim"
-                  >pool {{ (rowByName.get(a.name)?.pool ?? 0) + 1 }}</span
+                  >Pool {{ (rowByName.get(a.name)?.pool ?? 0) + 1 }}</span
                 >
                 <span v-else />
                 <input
@@ -327,7 +337,7 @@ function onRatingKey(e: KeyboardEvent): void {
                   type="number"
                   :aria-label="`Reference Elo for ${a.name}`"
                   class="field-sm num no-spin w-full text-right"
-                  @change="updateSetRating(a.name, ($event.target as HTMLInputElement).value)"
+                  @change="updateSetRating(a.name, $event.target as HTMLInputElement)"
                 />
                 <button
                   type="button"
@@ -405,11 +415,11 @@ function onRatingKey(e: KeyboardEvent): void {
                   :title="opt.label"
                   >{{ opt.label }}</span
                 >
-                <span v-if="opt.isDefault" class="tag tone-dim">default</span>
+                <span v-if="opt.isDefault" class="tag tone-dim">Default</span>
                 <span
                   v-if="list.pools > 1 && opt.pool !== null && opt.pool > 0"
                   class="tag tone-dim"
-                  >pool {{ opt.pool + 1 }}</span
+                  >Pool {{ opt.pool + 1 }}</span
                 >
               </span>
               <span v-if="opt.games !== null" class="num text-small text-faint"
@@ -455,7 +465,7 @@ function onRatingKey(e: KeyboardEvent): void {
                 >{{ opt.label }}</span
               >
               <span v-if="list.pools > 1 && opt.pool !== null && opt.pool > 0" class="tag tone-dim"
-                >pool {{ opt.pool + 1 }}</span
+                >Pool {{ opt.pool + 1 }}</span
               >
             </span>
             <span v-if="opt.games !== null" class="num text-small text-faint"

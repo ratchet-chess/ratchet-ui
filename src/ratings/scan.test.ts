@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCollection } from '../games/pgn.ts';
-import { engineName, scanHeaders } from './scan.ts';
+import { engineName, isForfeitReason, isForfeitTermination, scanHeaders } from './scan.ts';
 
 const PGN = `[Event "t"]
 [Round "1.1"]
@@ -79,5 +79,51 @@ describe('scanHeaders', () => {
     expect(games).toEqual([
       { white: 'a', black: 'b', score: 1, forfeit: true, round: '', control: '' },
     ]);
+  });
+});
+
+describe('isForfeitReason', () => {
+  it('matches both PGN Termination tokens and GameRecord referee prose', () => {
+    for (const token of [
+      'time forfeit',
+      'rules infraction',
+      'abandoned',
+      'illegal move',
+      'stalled connection',
+      ' Time Forfeit ',
+    ]) {
+      expect(isForfeitTermination(token)).toBe(true);
+      expect(isForfeitReason(token)).toBe(true);
+    }
+
+    for (const prose of [
+      'white ran out of time',
+      'black ran out of time',
+      'stockfish-10 played an illegal move, e2e5',
+      'stockfish-10 gave no move in 30 s under a node budget; it may not take go nodes',
+      'stockfish-10 failed: unreachable',
+      'an engine failed: worker exited',
+      'failed: out of memory',
+      'stockfish-10 could not start',
+    ]) {
+      expect(isForfeitTermination(prose)).toBe(false);
+      expect(isForfeitReason(prose)).toBe(true);
+    }
+
+    for (const normal of [
+      'checkmate',
+      'stalemate',
+      'threefold repetition',
+      'fifty-move rule',
+      'insufficient material',
+      'draw by adjudication',
+      'stockfish-10 lost by adjudication',
+      'failed lost by adjudication',
+      'normal',
+      'adjudication',
+      '',
+    ]) {
+      expect(isForfeitReason(normal)).toBe(false);
+    }
   });
 });

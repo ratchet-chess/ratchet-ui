@@ -6,6 +6,7 @@ import {
   type RatingList,
   type Row,
 } from '../../ratings/list.ts';
+import { count } from '../../ui/format.ts';
 
 /**
  * Ordering and rating transitions for the Ratings anchor picker: None first, the default engine
@@ -159,10 +160,11 @@ function sampleEvenly<T>(sorted: readonly T[], max: number): T[] {
 }
 
 /**
- * Selects up to `max` evenly spaced engines from the current rating list for a rigid-shift anchor
- * set. Prefers engines in pool 0 with known reference ratings (`stockfish-10` or `meta.ratings`);
- * falls back to evenly spaced pool-0 engines at their current anchored Elos when fewer than two
- * metadata-rated engines are present.
+ * Selects up to `max` evenly spaced engines from one connected pool for a rigid-shift anchor set.
+ * Prefers pool 0 (falling back to the single pool with the most non-bound rows when pool 0 has
+ * fewer than two) with known reference ratings (`stockfish-10` or `meta.ratings`); falls back to
+ * evenly spaced pool-0 engines at their current anchored Elos when fewer than two metadata-rated
+ * engines are present.
  */
 export function autoAnchorSet(
   list: RatingList,
@@ -171,7 +173,21 @@ export function autoAnchorSet(
 ): Anchor[] {
   const byId = new Map(engines.map((e) => [e.id, e]));
   const pool0 = list.rows.filter((r) => r.pool === 0 && r.bound === null);
-  const candidates = pool0.length >= 2 ? pool0 : list.rows.filter((r) => r.bound === null);
+  let candidates = pool0;
+  if (candidates.length < 2) {
+    const byPool = new Map<number, Row[]>();
+    for (const r of list.rows) {
+      if (r.bound !== null) continue;
+      const arr = byPool.get(r.pool) ?? [];
+      arr.push(r);
+      byPool.set(r.pool, arr);
+    }
+    let largest: Row[] = [];
+    for (const [, rows] of [...byPool.entries()].toSorted((a, b) => a[0] - b[0])) {
+      if (rows.length > largest.length) largest = rows;
+    }
+    candidates = largest;
+  }
 
   const fromMeta: Anchor[] = [];
   for (const row of candidates) {
@@ -209,4 +225,40 @@ export function anchorSetSummary(set: readonly Anchor[], list: RatingList): Anch
   if (active.length === 0) return { active: [], mean: null };
   const sum = active.reduce((t, a) => t + a.rating, 0);
   return { active, mean: sum / active.length };
+}
+
+/**
+ * Formats the anchor footer summary for a local or published rating list, counting only anchors
+ * active in pool 0 (`row.anchor === true`).
+ */
+export function anchorFooterText(
+  anchors: readonly Anchor[],
+  list: RatingList,
+  absentName: string | null = null,
+): string {
+  if (anchors.length === 0) {
+    return absentName
+      ? `${absentName} not in these games · ratings average 0`
+      : 'Ratings average 0';
+  }
+  const summary = anchorSetSummary(anchors, list);
+  const { active } = summary;
+  if (!list.anchored || active.length === 0) {
+    if (anchors.length === 1 && anchors[0]) {
+      return `${anchors[0].name} not in these games · ratings average 0`;
+    }
+    return 'No selected anchors in these games · ratings average 0';
+  }
+  if (active.length === 1 && active[0]) {
+    const a = active[0];
+    return anchors.length > 1
+      ? `${a.name} held at ${count(a.rating)} (1/${count(anchors.length)} anchors active)`
+      : `${a.name} held at ${count(a.rating)}`;
+  }
+  const mean = Math.round(summary.mean ?? 0);
+  const ratio =
+    active.length < anchors.length
+      ? `${count(active.length)}/${count(anchors.length)} anchors`
+      : `${count(active.length)} anchors`;
+  return `${ratio} · mean held at ${count(mean)}`;
 }

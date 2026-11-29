@@ -17,7 +17,8 @@ watch(
   () => props.records,
   () => (page.value = 0),
 );
-const score = (m: HeadToHead) => ((100 * (m.wins + m.draws / 2)) / m.games).toFixed(1);
+const score = (m: HeadToHead) =>
+  (m.games > 0 ? (100 * (m.wins + m.draws / 2)) / m.games : 0).toFixed(1);
 </script>
 
 <template>

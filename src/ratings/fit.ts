@@ -31,7 +31,7 @@ export interface FitGame {
 export interface Rated {
   /** on the anchor's scale in the anchor's pool; elsewhere relative to its pool's average, 0 */
   elo: number;
-  /** half the 95% interval; 0 for the anchor */
+  /** half the 95% interval; 0 for a single anchor */
   error: number;
   /**
    * true when `error` is the model's: the engine's results have no spread, or it played too few
@@ -289,18 +289,12 @@ interface Placed {
   local: number;
 }
 
-/** fits each pool of `games` into `rated` and `where`, applying a rigid shift to the primary anchor pool */
-function ratePools(
-  n: number,
-  games: readonly FitGame[],
+/** picks the pool with the most anchors (ties break by `pools` order: most games first) */
+function pickPrimaryPool(
+  pools: readonly (readonly number[])[],
   anchors: readonly FitAnchor[],
-  rated: (Rated | null)[],
-  where: Map<number, Placed>,
-  fits: PoolFit[],
-): { anchorPool: number; anchorIndices: Set<number> } {
-  const pools = poolsOf(n, games);
-  // pick the single primary pool with the most anchors (ties break by most games, poolsOf's order)
-  let primaryIdx = -1;
+): { poolIndex: number; anchors: { local: number; rating: number; index: number }[] } {
+  let poolIndex = -1;
   let primaryAnchors: { local: number; rating: number; index: number }[] = [];
   if (anchors.length > 0) {
     pools.forEach((members, pIdx) => {
@@ -311,11 +305,25 @@ function ratePools(
         if (local !== undefined) found.push({ local, rating: a.rating, index: a.index });
       }
       if (found.length > primaryAnchors.length) {
-        primaryIdx = pIdx;
+        poolIndex = pIdx;
         primaryAnchors = found;
       }
     });
   }
+  return { poolIndex, anchors: primaryAnchors };
+}
+
+/** fits each pool of `games` into `rated` and `where`, applying a rigid shift to the primary anchor pool */
+function ratePools(
+  n: number,
+  games: readonly FitGame[],
+  anchors: readonly FitAnchor[],
+  rated: (Rated | null)[],
+  where: Map<number, Placed>,
+  fits: PoolFit[],
+): { anchorPool: number; anchorIndices: Set<number> } {
+  const pools = poolsOf(n, games);
+  const { poolIndex: primaryIdx, anchors: primaryAnchors } = pickPrimaryPool(pools, anchors);
 
   let anchorPool = -1;
   const anchorIndices = new Set<number>();
@@ -461,9 +469,14 @@ export function fitRatings(
   const rated: (Rated | null)[] = Array.from({ length: n }, () => null);
   const where = new Map<number, Placed>();
   const fits: PoolFit[] = [];
-  const swept = sweepsOf(n, games, new Set(anchors.map((a) => a.index)));
+  // Restrict sweep protection to anchors in the primary connected component so disconnected pools
+  // still treat sweeping non-primary engines as bounded rather than distorting their unanchored fit.
+  const primary = pickPrimaryPool(poolsOf(n, games), anchors);
+  const protectedAnchors = new Set(primary.anchors.map((a) => a.index));
+  const activeAnchors = anchors.filter((a) => protectedAnchors.has(a.index));
+  const swept = sweepsOf(n, games, protectedAnchors);
   const kept = games.filter((g) => !swept.has(g.white) && !swept.has(g.black));
-  let { anchorPool, anchorIndices } = ratePools(n, kept, anchors, rated, where, fits);
+  let { anchorPool, anchorIndices } = ratePools(n, kept, activeAnchors, rated, where, fits);
 
   // back in, the last to leave first, each against the opponents already rated in one pool
   for (const [e, s] of [...swept].toSorted((x, y) => y[1].round - x[1].round)) {
@@ -487,7 +500,7 @@ export function fitRatings(
   if (left.size > 0) {
     const among = games.filter((g) => left.has(g.white) && left.has(g.black));
     if (among.length > 0) {
-      const res = ratePools(n, among, anchorPool < 0 ? anchors : [], rated, where, fits);
+      const res = ratePools(n, among, anchorPool < 0 ? activeAnchors : [], rated, where, fits);
       if (anchorPool < 0 && res.anchorPool >= 0) {
         anchorPool = res.anchorPool;
         anchorIndices = res.anchorIndices;

@@ -8,7 +8,8 @@
  *   bun run consolidate --in ./bundles --out public/ratings.json --id wcrl-blitz \
  *     --name "WCRL Blitz" --pool wasi --protocol "Scaled 2m+1 · WASI no TB" \
  *     [--anchor stockfish-10=3509 ...] [--engines engines.json] [--books books.json] \
- *     [--merge] [--no-records] [--allow-unpinned] [--allow-uncalibrated] [--allow-drift]
+ *     [--merge] [--no-records] [--allow-draft] [--allow-unpinned] [--allow-uncalibrated] \
+ *     [--allow-drift] [--allow-unpaired]
  */
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -81,9 +82,14 @@ function parseCli(argv: readonly string[]): CliArgs {
       const raw = next();
       const eq = raw.lastIndexOf('=');
       if (eq <= 0) throw new Error(`--anchor must be name=rating, got ${raw}`);
-      const rating = Number(raw.slice(eq + 1));
-      if (!Number.isFinite(rating)) throw new Error(`invalid anchor rating in ${raw}`);
-      args.anchors.push({ name: raw.slice(0, eq), rating });
+      const rawRating = raw.slice(eq + 1).trim();
+      const rating = Number(rawRating);
+      if (rawRating === '' || !Number.isFinite(rating)) {
+        throw new Error(`invalid anchor rating in ${raw}`);
+      }
+      const name = raw.slice(0, eq).trim();
+      if (!name) throw new Error(`--anchor must be name=rating, got ${raw}`);
+      args.anchors.push({ name, rating });
     } else if (a === '--engines') args.enginesPath = next();
     else if (a === '--books') args.booksPath = next();
     else if (a === '--merge') args.merge = true;
@@ -112,6 +118,8 @@ async function collectZips(paths: readonly string[]): Promise<string[]> {
       }
     } else if (full.endsWith('.zip')) {
       out.push(full);
+    } else {
+      throw new Error(`--in file must be a .zip archive: ${p}`);
     }
   }
   return out;
@@ -119,23 +127,32 @@ async function collectZips(paths: readonly string[]): Promise<string[]> {
 
 async function loadEngineAllowlist(path: string): Promise<Map<string, string>> {
   const raw: unknown = JSON.parse(await readFile(resolve(path), 'utf8'));
+  if (
+    typeof raw !== 'object' ||
+    raw === null ||
+    !('engines' in raw) ||
+    !Array.isArray(raw.engines)
+  ) {
+    throw new Error(`invalid engine allowlist ${path}: missing engines array`);
+  }
   const map = new Map<string, string>();
-  if (typeof raw === 'object' && raw !== null && 'engines' in raw && Array.isArray(raw.engines)) {
-    for (const item of raw.engines as unknown[]) {
-      if (
-        typeof item === 'object' &&
-        item !== null &&
-        'id' in item &&
-        'sha256' in item &&
-        typeof item.id === 'string' &&
-        typeof item.sha256 === 'string'
-      ) {
-        map.set(item.id, item.sha256);
-      }
+  for (const item of raw.engines as unknown[]) {
+    if (
+      typeof item === 'object' &&
+      item !== null &&
+      'id' in item &&
+      'sha256' in item &&
+      typeof item.id === 'string' &&
+      typeof item.sha256 === 'string'
+    ) {
+      map.set(item.id, item.sha256);
     }
   }
   return map;
 }
+
+const isEnoent = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT';
 
 async function loadBookAllowlist(path: string): Promise<Map<string, string>> {
   const books = parseBooks(JSON.parse(await readFile(resolve(path), 'utf8')));
@@ -179,23 +196,38 @@ async function main(): Promise<void> {
     includeRecords: cli.includeRecords,
   });
 
+  const totalBundles = loaded.length + parseErrors.length;
+  if (parseErrors.length > 0 || result.accepted.length === 0) {
+    for (const err of parseErrors) console.error(`  parse error: ${err}`);
+    for (const r of result.rejected) {
+      console.error(`  rejected ${r.label} (${r.tournamentId}): ${r.reasons.join('; ')}`);
+    }
+    console.error(
+      `Refusing to write ${cli.out}: ${result.accepted.length}/${totalBundles} bundles accepted, ${parseErrors.length} parse errors`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   let existing: PublishedRatings | null = null;
   if (cli.merge) {
+    let rawOut: string | null = null;
     try {
-      existing = parsePublishedRatings(JSON.parse(await readFile(resolve(cli.out), 'utf8')));
-    } catch {
-      existing = null;
+      rawOut = await readFile(resolve(cli.out), 'utf8');
+    } catch (e) {
+      if (!isEnoent(e)) throw e;
+    }
+    if (rawOut !== null) {
+      existing = parsePublishedRatings(JSON.parse(rawOut));
     }
   }
 
   const outDoc = mergePublishedList(existing, result.list);
   await writeFile(resolve(cli.out), `${JSON.stringify(outDoc, null, 2)}\n`, 'utf8');
 
-  const totalBundles = loaded.length + parseErrors.length;
   console.log(
     `Consolidated ${result.accepted.length}/${totalBundles} bundles -> ${cli.out} (${result.list.rows.length} engines, ${result.list.games} games)`,
   );
-  for (const err of parseErrors) console.error(`  parse error: ${err}`);
   for (const r of result.rejected) {
     console.error(`  rejected ${r.label} (${r.tournamentId}): ${r.reasons.join('; ')}`);
   }

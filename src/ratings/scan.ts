@@ -13,9 +13,17 @@ const FORFEITS = new Set([
   'stalled connection',
 ]);
 
-/** True when a PGN Termination or game reason string denotes a forfeit rather than chess play. */
+/** True when a PGN Termination header value denotes a forfeit rather than chess play. */
 export const isForfeitTermination = (termination: string): boolean =>
   FORFEITS.has(termination.trim().toLowerCase());
+
+/** Matches referee prose reasons written to `GameRecord.reason` on abnormal endings. */
+const FORFEIT_REASON_RE =
+  /\bran out of time\b|\bplayed an illegal move\b|\bgave no move\b|(?:^|\s)failed:|\bcould not start\b/i;
+
+/** True when a PGN Termination token or `GameRecord.reason` prose denotes a forfeit. */
+export const isForfeitReason = (reason: string): boolean =>
+  isForfeitTermination(reason) || FORFEIT_REASON_RE.test(reason);
 
 /** one game as Ratings counts it */
 export interface ScannedGame {

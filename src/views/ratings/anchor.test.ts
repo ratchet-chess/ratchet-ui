@@ -3,6 +3,7 @@ import type { ServedEngine } from '../../engine/manifest.ts';
 import { ANCHOR_NAME, ANCHOR_RATING, type RatingList, type Row } from '../../ratings/list.ts';
 import {
   ANCHOR_LIMIT,
+  anchorFooterText,
   anchorOptions,
   anchorSetSummary,
   autoAnchorSet,
@@ -220,5 +221,87 @@ describe('anchor set helpers', () => {
     );
     expect(summary.active.map((x) => x.name)).toEqual(['a', 'b']);
     expect(summary.mean).toBe(2800);
+  });
+
+  it('falls back to the single largest pool in autoAnchorSet without merging disconnected pools', () => {
+    const engines = [
+      engine('p0-a', 3100),
+      engine('p1-a', 2400),
+      engine('p1-b', 2200),
+      engine('p1-c', 2000),
+      engine('p2-a', 1900),
+      engine('p2-b', 1700),
+    ];
+    // pool 0 has only 1 non-bound row; pool 1 has 3; pool 2 has 2
+    const list = listOf(
+      [
+        row('p0-a', { pool: 0 }),
+        row('p0-swept', { pool: 0, bound: 'floor' }),
+        row('p1-a', { pool: 1 }),
+        row('p1-b', { pool: 1 }),
+        row('p1-c', { pool: 1 }),
+        row('p2-a', { pool: 2 }),
+        row('p2-b', { pool: 2 }),
+      ],
+      false,
+    );
+    expect(autoAnchorSet(list, engines, 8).map((a) => a.name)).toEqual(['p1-a', 'p1-b', 'p1-c']);
+  });
+
+  it('formats anchorFooterText using only active pool-0 anchors', () => {
+    const list = listOf(
+      [
+        row('a', { anchor: true, elo: 3000, pool: 0 }),
+        row('b', { anchor: true, elo: 2600, pool: 0 }),
+        row('c', { anchor: false, elo: 0, pool: 1 }),
+      ],
+      true,
+    );
+    // partial active set averages only active anchors (3010 and 2590 -> 2800), ignoring pool-1 c
+    expect(
+      anchorFooterText(
+        [
+          { name: 'a', rating: 3010 },
+          { name: 'b', rating: 2590 },
+          { name: 'c', rating: 1500 },
+        ],
+        list,
+      ),
+    ).toBe('2/3 anchors · mean held at 2,800');
+    expect(
+      anchorFooterText(
+        [
+          { name: 'a', rating: 3010 },
+          { name: 'b', rating: 2590 },
+        ],
+        list,
+      ),
+    ).toBe('2 anchors · mean held at 2,800');
+    expect(
+      anchorFooterText(
+        [
+          { name: 'a', rating: 3010 },
+          { name: 'c', rating: 1500 },
+        ],
+        list,
+      ),
+    ).toBe('a held at 3,010 (1/2 anchors active)');
+    expect(anchorFooterText([{ name: 'a', rating: 3010 }], list)).toBe('a held at 3,010');
+    expect(anchorFooterText([{ name: 'missing', rating: 3000 }], listOf([], false))).toBe(
+      'missing not in these games · ratings average 0',
+    );
+    expect(
+      anchorFooterText(
+        [
+          { name: 'm1', rating: 3000 },
+          { name: 'm2', rating: 2500 },
+        ],
+        listOf([], false),
+      ),
+    ).toBe('No selected anchors in these games · ratings average 0');
+    expect(anchorFooterText([], listOf([], false))).toBe('Ratings average 0');
+    expect(anchorFooterText([], listOf([], false), 'missing')).toBe(
+      'missing not in these games · ratings average 0',
+    );
   });
 });

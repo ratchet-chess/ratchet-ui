@@ -20,19 +20,50 @@ export const usePublishedRatings = defineStore('published-ratings', () => {
   const lists = computed<PublishedList[]>(() => active.value?.lists ?? []);
   const localName = computed(() => local.value?.name ?? null);
 
+  let inflight: Promise<void> | null = null;
+
   async function load(): Promise<void> {
     if (loaded.value) return;
-    loaded.value = true;
-    try {
-      const res = await fetch(`${import.meta.env.BASE_URL}ratings.json`, { cache: 'no-cache' });
+    if (inflight) return inflight;
+    inflight = (async () => {
+      let res: Response;
+      try {
+        res = await fetch(`${import.meta.env.BASE_URL}ratings.json`, { cache: 'no-cache' });
+      } catch {
+        // Transient network failure: stay silent and allow a later retry
+        return;
+      }
+      if (res.status === 404) {
+        loaded.value = true;
+        return;
+      }
       if (!res.ok) return;
-      const type = res.headers.get('content-type') ?? '';
-      if (type && !type.includes('json') && !type.includes('text/plain')) return;
-      const parsed: unknown = await res.json();
-      served.value = parsePublishedRatings(parsed);
-    } catch {
-      // Optional static asset: absence or non-JSON fallback (e.g. SPA index.html) stays silent
-    }
+      const type = (res.headers.get('content-type') ?? '').toLowerCase();
+      if (type && !type.includes('json') && !type.includes('text/plain')) {
+        // Optional static asset absent behind an SPA HTML fallback
+        loaded.value = true;
+        return;
+      }
+      let text: string;
+      try {
+        text = await res.text();
+      } catch {
+        return;
+      }
+      loaded.value = true;
+      if (!type && text.trimStart().startsWith('<')) return;
+      try {
+        served.value = parsePublishedRatings(JSON.parse(text));
+        if (!local.value) error.value = '';
+      } catch (e) {
+        if (!local.value) {
+          error.value = `Could not read published ratings.json: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      }
+    })().finally(() => {
+      inflight = null;
+    });
+    return inflight;
   }
 
   async function openFile(file: File): Promise<boolean> {
