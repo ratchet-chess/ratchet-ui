@@ -37,7 +37,7 @@ import {
 import { basename, join, resolve } from 'node:path';
 import type { ServedEngine } from '../src/engine/manifest.ts';
 import { isEngineMeta, type EngineMeta } from '../src/engine/meta.ts';
-import { latestTags, releaseOf } from '../src/engine/releases.ts';
+import { latestMetaTag, latestTags, metaRevisionOf, releaseOf } from '../src/engine/releases.ts';
 import {
   at,
   download,
@@ -50,6 +50,16 @@ import {
   upsert,
   writeList,
 } from './lib.ts';
+
+/** optional combined metadata bundle release (`meta-r<N>`) overriding per-engine `.meta.json` assets */
+interface MetaBundlePin {
+  repo: string;
+  tag: string;
+  commit: string;
+  asset: string;
+  url: string;
+  sha256: string;
+}
 
 /** a GitHub release asset in engines.json */
 interface ReleaseEntry {
@@ -93,6 +103,8 @@ const vendorReadme = join(root, 'vendor/uci-over-wasi/README.md');
 const HOST = 'wasi-host.js';
 /** the repo `sync` reads by default: the adapted engines' releases */
 const ADAPTED = 'ratchet-chess/uci-over-wasi';
+/** asset filename inside a `meta-r<N>` metadata bundle release */
+const META_BUNDLE_ASSET = 'adapted-meta.json';
 
 /** reads `path` when it exists and matches `want`, or returns null on a miss or mismatch */
 function readCached(path: string, want: string): Uint8Array | null {
@@ -110,6 +122,44 @@ function parseMetaBytes(bytes: Uint8Array, what: string): EngineMeta {
   const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
   if (!isEngineMeta(parsed)) fail(`${what}: invalid EngineMeta JSON`);
   return parsed;
+}
+
+function parseMetaBundleBytes(bytes: Uint8Array, what: string): Map<string, EngineMeta> {
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  if (!isRecord(parsed) || parsed.format !== 1 || !isRecord(parsed.engines)) {
+    fail(`${what}: invalid metadata bundle JSON`);
+  }
+  const map = new Map<string, EngineMeta>();
+  for (const [id, entry] of Object.entries(parsed.engines)) {
+    if (!isEngineMeta(entry)) fail(`${what}: ${id} has invalid EngineMeta JSON`);
+    map.set(id, entry);
+  }
+  return map;
+}
+
+/** reads the optional top-level `metaBundle` pin from engines.json */
+function readMetaBundle(): MetaBundlePin | undefined {
+  if (!existsSync(listPath)) return undefined;
+  const raw: unknown = JSON.parse(readFileSync(listPath, 'utf8'));
+  const bundle = at(raw, 'metaBundle');
+  if (bundle === undefined) return undefined;
+  if (!isRecord(bundle)) fail(`${listPath}: metaBundle must be an object`);
+  const t = (k: string) => text(bundle, `${listPath} metaBundle`, k);
+  return {
+    repo: t('repo'),
+    tag: t('tag'),
+    commit: t('commit'),
+    asset: t('asset'),
+    url: t('url'),
+    sha256: t('sha256'),
+  };
+}
+
+/** writes engines.json sorted by id, preserving the optional top-level `metaBundle` pin */
+function writeReleasesFile(entries: ReleaseEntry[], metaBundle?: MetaBundlePin): void {
+  entries.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+  const payload = metaBundle ? { metaBundle, engines: entries } : { engines: entries };
+  writeFileSync(listPath, `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 /** a list file's entries, as records */
@@ -268,7 +318,7 @@ async function add(args: string[]): Promise<void> {
     version: opt('--version') ?? meta?.version ?? guess.version,
     license,
   });
-  writeList(listPath, 'engines', list);
+  writeReleasesFile(list, readMetaBundle());
   console.log(
     `engines.json: ${pin.id} from ${repo} ${tag} (${license}), sha256 ${pin.sha256.slice(0, 12)}…${pin.metaUrl ? ' + meta' : ''}`,
   );
@@ -335,6 +385,7 @@ async function syncReleases(args: string[]): Promise<void> {
 
   // every pin is checked before engines.json is written, so a mismatch leaves it as it was
   const list = readReleases();
+  let metaBundle = readMetaBundle();
   const changes: string[] = [];
   for (const [id, tag] of [...latestTags([...byTag.keys()])].toSorted(([a], [b]) =>
     a.localeCompare(b),
@@ -359,7 +410,34 @@ async function syncReleases(args: string[]): Promise<void> {
     upsert(list, { ...pin, ...named, license });
     changes.push(current ? `${id}: ${current.tag} to ${tag}` : `${id}: ${tag}, added`);
   }
-  if (changes.length > 0) writeList(listPath, 'engines', list);
+  const latestMeta = latestMetaTag([...byTag.keys()]);
+  if (latestMeta) {
+    const latestRev = metaRevisionOf(latestMeta) ?? 0;
+    const currentRev = metaBundle?.repo === repo ? (metaRevisionOf(metaBundle.tag) ?? 0) : 0;
+    if (latestRev > currentRev) {
+      const what = `${repo} ${latestMeta}`;
+      const assets = at(byTag.get(latestMeta), 'assets');
+      if (!Array.isArray(assets)) fail(`${what}: the release lists no assets`);
+      const asset: unknown = assets.find((x: unknown) => at(x, 'name') === META_BUNDLE_ASSET);
+      if (asset === undefined) fail(`${what} has no asset ${META_BUNDLE_ASSET}`);
+      const checked = await checkedAsset(asset, what);
+      parseMetaBundleBytes(checked.bytes, `${what} ${META_BUNDLE_ASSET}`);
+      const commit = await tagCommit(repo, latestMeta, what);
+      const prevTag = metaBundle?.tag;
+      metaBundle = {
+        repo,
+        tag: latestMeta,
+        commit,
+        asset: META_BUNDLE_ASSET,
+        url: checked.url,
+        sha256: checked.sha,
+      };
+      changes.push(
+        prevTag ? `metaBundle: ${prevTag} to ${latestMeta}` : `metaBundle: ${latestMeta}`,
+      );
+    }
+  }
+  if (changes.length > 0) writeReleasesFile(list, metaBundle);
   console.log(
     changes.length > 0
       ? `engines.json: ${changes.join('; ')}`
@@ -407,6 +485,27 @@ async function serve(): Promise<void> {
   let downloaded = 0;
   let reused = 0;
 
+  const metaBundle = readMetaBundle();
+  let bundleMeta: Map<string, EngineMeta> | undefined;
+  if (metaBundle) {
+    const bundleHit = readCached(join(metaCacheDir, metaBundle.asset), metaBundle.sha256);
+    let bundleBytes: Uint8Array;
+    if (bundleHit) {
+      bundleBytes = bundleHit;
+      cachedMeta.add(metaBundle.asset);
+    } else {
+      bundleBytes = await download(metaBundle.url);
+      const bundleGot = sha256(bundleBytes);
+      if (bundleGot !== metaBundle.sha256) {
+        fail(
+          `metaBundle: ${metaBundle.url} hashes to ${bundleGot}, and engines.json pins ${metaBundle.sha256}`,
+        );
+      }
+    }
+    bundleMeta = parseMetaBundleBytes(bundleBytes, metaBundle.asset);
+    metaFiles.set(metaBundle.asset, bundleBytes);
+  }
+
   // every build must match its pin before any file is written
   for (const e of readReleases()) {
     const wasmName = `${e.id}.wasm`;
@@ -424,8 +523,9 @@ async function serve(): Promise<void> {
       downloaded += 1;
     }
     files.set(wasmName, bytes);
-    let meta: EngineMeta | undefined;
-    if (e.metaUrl && e.metaSha256) {
+    let meta: EngineMeta | undefined =
+      metaBundle && e.repo === metaBundle.repo ? bundleMeta?.get(e.id) : undefined;
+    if (!meta && e.metaUrl && e.metaSha256) {
       const metaName = `${e.id}.meta.json`;
       const metaHit = readCached(join(metaCacheDir, metaName), e.metaSha256);
       let metaBytes: Uint8Array;
@@ -498,7 +598,7 @@ async function serve(): Promise<void> {
   if (metaFiles.size > 0 || existsSync(metaCacheDir)) {
     mkdirSync(metaCacheDir, { recursive: true });
     for (const entry of readdirSync(metaCacheDir)) {
-      if (entry.endsWith('.meta.json') && !metaFiles.has(entry)) {
+      if ((entry.endsWith('.meta.json') || entry === META_BUNDLE_ASSET) && !metaFiles.has(entry)) {
         unlinkSync(join(metaCacheDir, entry));
       }
     }
