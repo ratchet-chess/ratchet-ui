@@ -34,10 +34,10 @@ function goDefault(): void {
 
 function pickType(id: RunTypeId): void {
   close();
+  emit('newDefault');
   if (id === 'league') {
     void router.push('/tournaments/leagues/new');
   } else {
-    emit('newDefault');
     void router.push({ path: '/tournaments/new', query: { kind: id } });
   }
 }
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       role="menu"
-      class="absolute top-full right-0 z-30 mt-1.5 w-64 max-w-[90vw] rounded-md border border-line bg-popover py-1 shadow-xl"
+      class="absolute top-full right-0 z-30 mt-1.5 max-h-[70dvh] w-64 max-w-[90vw] overflow-y-auto rounded-md border border-line bg-popover py-1 shadow-xl"
     >
       <div class="subhead px-3 pt-1 pb-0.5">Match &amp; tournament</div>
       <button

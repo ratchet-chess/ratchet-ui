@@ -18,7 +18,7 @@ import { useServed } from './served.ts';
 import { planPlayoffs } from '../../match/league.ts';
 import {
   seasonProgress,
-  standingsNamesOf,
+  seasonStandings,
   useLeagues,
   type LeagueItem,
 } from '../../stores/leagues.ts';
@@ -41,6 +41,7 @@ import {
   type Group,
 } from './overview.ts';
 import { count } from '../../ui/format.ts';
+import { clampPage, pageCount, pageOffset, slicePage } from '../../ui/page.ts';
 import {
   formatShort,
   planned,
@@ -50,6 +51,7 @@ import {
   statusText,
 } from './show.ts';
 
+// ── state, clock, and tabs ────────────────────────────────────────────────
 const tournaments = useTournaments();
 const leagues = useLeagues();
 const route = useRoute();
@@ -86,6 +88,7 @@ function go(q: Record<string, string>): void {
   void router.replace({ query: next });
 }
 
+// ── groups, leagues, and notices ──────────────────────────────────────────
 const items = computed(() => tournaments.items);
 const byGroup = computed(() => {
   const out: Record<Group, Item[]> = {
@@ -123,12 +126,8 @@ const queuingPlayoffs = ref('');
 async function quickQueuePlayoffs(l: LeagueItem): Promise<void> {
   const latest = l.seasons.at(-1);
   if (!latest || queuingPlayoffs.value) return;
-  const standingsByDiv = new Map<number, readonly string[]>();
-  for (const d of latest.divisions) {
-    const t = d.tournamentId ? tournamentById.value.get(d.tournamentId) : undefined;
-    if (t && t.state.summary.standings.length > 0) standingsByDiv.set(d.index, standingsNamesOf(t));
-  }
-  const plans = planPlayoffs(latest, standingsByDiv, l.config);
+  const { divisions } = seasonStandings(latest, tournamentById.value);
+  const plans = planPlayoffs(latest, divisions, l.config);
   if (plans.length === 0) return;
   queuingPlayoffs.value = l.config.id;
   try {
@@ -159,23 +158,20 @@ const recent = computed(() =>
     .toSorted((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? '')),
 );
 const recentPage = ref(0);
-const recentPages = computed(() => Math.max(1, Math.ceil(recent.value.length / PAGE)));
+const recentPages = computed(() => pageCount(recent.value.length, PAGE));
 watch(recentPages, (p) => {
-  if (recentPage.value >= p) recentPage.value = p - 1;
+  recentPage.value = clampPage(recentPage.value, p);
 });
-const recentRows = computed(() => {
-  const page = Math.min(recentPage.value, recentPages.value - 1);
-  return recent.value.slice(page * PAGE, (page + 1) * PAGE);
-});
+const recentRows = computed(() => slicePage(recent.value, recentPage.value, PAGE));
 const months = computed(() => archiveMonths(items.value, now.value));
 const archivedCount = computed(() => months.value.reduce((n, [, l]) => n + l.length, 0));
 const openMonth = computed(() => query('month'));
 const openMonthPages = computed(() => {
   const list = months.value.find(([m]) => m === openMonth.value)?.[1];
-  return Math.max(1, Math.ceil((list?.length ?? 0) / PAGE));
+  return pageCount(list?.length ?? 0, PAGE);
 });
 const monthPage = computed({
-  get: () => Math.min(openMonthPages.value - 1, Math.max(0, Number(query('page')) - 1 || 0)),
+  get: () => clampPage(Number(query('page')) - 1 || 0, openMonthPages.value),
   set: (n) => go({ show: tab.value, month: openMonth.value, page: n > 0 ? String(n + 1) : '' }),
 });
 function toggleMonth(m: string): void {
@@ -212,16 +208,13 @@ const rowLine = 'num mt-0.5 flex gap-2 text-small text-dim';
 
 // ── the queue ─────────────────────────────────────────────────────────────
 const queuedPage = ref(0);
-const queuedPages = computed(() => Math.max(1, Math.ceil(byGroup.value.queued.length / PAGE)));
+const queuedPages = computed(() => pageCount(byGroup.value.queued.length, PAGE));
 watch(queuedPages, (p) => {
-  if (queuedPage.value >= p) queuedPage.value = p - 1;
+  queuedPage.value = clampPage(queuedPage.value, p);
 });
-const queuedRows = computed(() => {
-  const page = Math.min(queuedPage.value, queuedPages.value - 1);
-  return byGroup.value.queued.slice(page * PAGE, (page + 1) * PAGE);
-});
+const queuedRows = computed(() => slicePage(byGroup.value.queued, queuedPage.value, PAGE));
 /** a row's place in the whole queue, from its place on the page */
-const placeOf = (k: number) => Math.min(queuedPage.value, queuedPages.value - 1) * PAGE + k;
+const placeOf = (k: number) => pageOffset(byGroup.value.queued.length, queuedPage.value, PAGE) + k;
 const dragging = ref<number | null>(null);
 function drop(to: number): void {
   const from = dragging.value;
@@ -267,8 +260,12 @@ const icon = 'btn-sm w-[21px] px-0';
       <div
         v-for="{ league, season, progress: prog, engines: engCount } in leagueSummaries"
         :key="league.config.id"
+        role="button"
+        tabindex="0"
         class="row px-3 py-2"
         @click="router.push(`/tournaments/leagues/${league.config.id}`)"
+        @keydown.enter.self.prevent="router.push(`/tournaments/leagues/${league.config.id}`)"
+        @keydown.space.self.prevent="router.push(`/tournaments/leagues/${league.config.id}`)"
       >
         <div class="flex flex-wrap items-baseline gap-2">
           <span class="min-w-0 truncate font-medium">{{ league.config.name }}</span>
@@ -305,7 +302,7 @@ const icon = 'btn-sm w-[21px] px-0';
             :disabled="queuingPlayoffs === league.config.id"
             @click.stop="quickQueuePlayoffs(league)"
           >
-            {{ queuingPlayoffs === league.config.id ? 'Queueing…' : 'Queue playoffs' }}
+            {{ queuingPlayoffs === league.config.id ? 'Queuing…' : 'Queue playoffs' }}
           </button>
           <span v-else class="num text-small text-dim">
             {{ count(prog.divisionsDone) }}/{{ count(prog.divisionsTotal) }} divisions
@@ -341,7 +338,7 @@ const icon = 'btn-sm w-[21px] px-0';
         </div>
       </div>
       <div v-if="leagueSummaries.length === 0" class="px-3 py-2 text-dim">
-        No leagues yet. Click New league… to slice a field into divisions.
+        No leagues yet. Open New… → League to slice a field into divisions.
       </div>
     </Panel>
 
@@ -362,11 +359,11 @@ const icon = 'btn-sm w-[21px] px-0';
         Concurrent games exceed hardware threads; clocks may run slow.
       </div>
       <div class="grid gap-2 p-2 @3xl:grid-cols-2">
-        <div
+        <RouterLink
           v-for="i in byGroup.running"
           :key="i.config.id"
-          class="cursor-pointer rounded-md border border-line bg-panel2 px-2.5 py-2 hover:border-line-strong"
-          @click="open(i)"
+          :to="`/tournaments/${i.config.id}`"
+          class="block rounded-md border border-line bg-panel2 px-2.5 py-2 hover:border-line-strong"
         >
           <div class="flex items-baseline gap-2">
             <span class="min-w-0 flex-1 truncate font-medium">{{ i.config.name }}</span>
@@ -406,7 +403,7 @@ const icon = 'btn-sm w-[21px] px-0';
           <div v-else-if="standingText(i)" class="num mt-1.5 truncate text-small text-dim">
             {{ standingText(i) }}
           </div>
-        </div>
+        </RouterLink>
         <div v-if="byGroup.running.length === 0" class="px-1 py-1 text-dim">None running.</div>
       </div>
     </Panel>
@@ -424,10 +421,14 @@ const icon = 'btn-sm w-[21px] px-0';
       <div
         v-for="(i, k) in queuedRows"
         :key="i.config.id"
+        role="button"
+        tabindex="0"
         draggable="true"
         class="row px-3 py-2"
         :class="dragging === placeOf(k) ? 'opacity-40' : ''"
         @click="open(i)"
+        @keydown.enter.self.prevent="open(i)"
+        @keydown.space.self.prevent="open(i)"
         @dragstart="dragging = placeOf(k)"
         @dragover.prevent
         @drop.prevent="drop(placeOf(k))"
@@ -503,7 +504,16 @@ const icon = 'btn-sm w-[21px] px-0';
       v-if="shows('stopped') && (byGroup.stopped.length > 0 || tab === 'stopped')"
       title="Stopped"
     >
-      <div v-for="i in byGroup.stopped" :key="i.config.id" class="row px-3 py-2" @click="open(i)">
+      <div
+        v-for="i in byGroup.stopped"
+        :key="i.config.id"
+        role="button"
+        tabindex="0"
+        class="row px-3 py-2"
+        @click="open(i)"
+        @keydown.enter.self.prevent="open(i)"
+        @keydown.space.self.prevent="open(i)"
+      >
         <div class="flex items-baseline gap-2">
           <span class="min-w-0 flex-1 truncate">{{ i.config.name }}</span>
           <span class="tag" :class="statusClass(statusText(i))">{{ statusText(i) }}</span>
@@ -579,11 +589,11 @@ const icon = 'btn-sm w-[21px] px-0';
         >
           <span class="w-3 text-faint">{{ openMonth === m ? '▾' : '▸' }}</span>
           <span>{{ monthName(m) }}</span>
-          <span class="num text-small text-faint">{{ list.length }}</span>
+          <span class="num text-small text-faint">{{ count(list.length) }}</span>
         </button>
         <template v-if="openMonth === m">
           <FinishedRow
-            v-for="i in list.slice(monthPage * PAGE, (monthPage + 1) * PAGE)"
+            v-for="i in slicePage(list, monthPage, PAGE)"
             :key="i.config.id"
             :item="i"
             :now="now"
@@ -592,7 +602,7 @@ const icon = 'btn-sm w-[21px] px-0';
           <Pager
             v-if="list.length > PAGE"
             v-model="monthPage"
-            :pages="Math.ceil(list.length / PAGE)"
+            :pages="pageCount(list.length, PAGE)"
             class="border-t border-row px-3 py-1.5"
           />
         </template>

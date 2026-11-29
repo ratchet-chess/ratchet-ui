@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import PageHeader from '../components/PageHeader.vue';
 import Pager from '../components/Pager.vue';
 import Panel from '../components/Panel.vue';
@@ -29,7 +29,6 @@ const tournaments = useTournaments();
 const leagues = useLeagues();
 const books = useBooks();
 const route = useRoute();
-const router = useRouter();
 
 onMounted(() => Promise.all([tournaments.load(), leagues.load(), books.load()]));
 
@@ -62,16 +61,13 @@ function onKey(e: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', onKey));
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
-function openTournament(id: string): void {
-  listDrawerOpen.value = false;
-  void router.push(`/tournaments/${id}`);
-}
 /** a New pressed while the setup is open starts it over */
 const fresh = ref(0);
 const qStr = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] : '');
 const setupKey = computed(
   () => `${fresh.value}.${qStr('from')}.${qStr('kind')}.${qStr('template')}`,
 );
+const leagueSetupKey = computed(() => `${fresh.value}.${qStr('seedFrom')}`);
 const item = computed<Item | undefined>(() =>
   tournaments.items.find((i) => i.config.id === selected.value),
 );
@@ -105,8 +101,9 @@ const sidebarGroups = computed(() => {
   return { byGroup, archived: tournaments.items.length - shown.length };
 });
 
-/** keep the selected tournament visible on navigation, without snapping back while paging */
+/** keep the selected tournament visible on navigation or group change, without snapping back while paging */
 let syncedId = '';
+let syncedGroup: Group | '' = '';
 watch(
   [selected, sidebarGroups],
   ([id, { byGroup }]) => {
@@ -115,17 +112,22 @@ watch(
     }
     if (!id) {
       syncedId = '';
+      syncedGroup = '';
       return;
     }
-    if (id === syncedId) return;
     for (const [g] of GROUPS) {
       const idx = byGroup[g].findIndex((i) => i.config.id === id);
       if (idx >= 0) {
-        groupPage[g] = pageOfIndex(idx, SIDEBAR_PAGE);
-        syncedId = id;
+        if (id !== syncedId || g !== syncedGroup) {
+          groupPage[g] = pageOfIndex(idx, SIDEBAR_PAGE);
+          syncedId = id;
+          syncedGroup = g;
+        }
         return;
       }
     }
+    syncedId = '';
+    syncedGroup = '';
   },
   { immediate: true },
 );
@@ -179,7 +181,7 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
   <div v-if="tournaments.error" class="mb-3 text-bad">{{ tournaments.error }}</div>
   <div v-if="leagues.error" class="mb-3 text-bad">{{ leagues.error }}</div>
 
-  <LeagueSetup v-if="leagueMode === 'new'" />
+  <LeagueSetup v-if="leagueMode === 'new'" :key="leagueSetupKey" />
   <LeaguePage
     v-else-if="leagueMode === 'detail' && activeLeague"
     :key="activeLeague.config.id"
@@ -229,12 +231,13 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
               @update:model-value="groupPage[group.g] = $event"
             />
           </div>
-          <div
+          <RouterLink
             v-for="i in group.items"
             :key="i.config.id"
-            class="row px-3 py-2"
+            :to="`/tournaments/${i.config.id}`"
+            class="row block px-3 py-2"
             :class="i.config.id === selected ? 'bg-selected' : ''"
-            @click="openTournament(i.config.id)"
+            @click="listDrawerOpen = false"
           >
             <div class="flex items-baseline gap-2">
               <span class="flex-1 truncate">{{ i.config.name }}</span>
@@ -253,7 +256,7 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
               class="mt-1"
               :parts="[{ share: pct(i), tone: 'accent' }]"
             />
-          </div>
+          </RouterLink>
         </template>
         <RouterLink
           v-if="listed.archived > 0"
@@ -274,5 +277,11 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
       :list-drawer-open="listDrawerOpen"
       @toggle-list="listDrawerOpen = !listDrawerOpen"
     />
+    <Panel v-else>
+      <div class="px-3 py-3 text-dim">
+        Tournament not found.
+        <RouterLink to="/tournaments" class="text-accent">Back to Tourneys</RouterLink>
+      </div>
+    </Panel>
   </div>
 </template>

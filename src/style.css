@@ -35,6 +35,7 @@
   --color-bad-line: #7a3a30;
   --color-warn: #e0a83a;
   --color-warn-line: #7a5d24;
+  --color-warn-bg: #272115;
   /* bars: the empty track, and games in play beside those done */
   --color-track: #262c35;
   --color-live: #3a6f99;
@@ -97,6 +98,7 @@
     --color-bad-line: #e6a497;
     --color-warn: #965f00;
     --color-warn-line: #dcbf7d;
+    --color-warn-bg: #fdf6e7;
     --color-track: #e1e6ec;
     --color-live: #8dbbe3;
     --color-eval-white: #1a6bb0;

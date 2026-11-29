@@ -63,9 +63,9 @@ function inspectSelected(): void {
       v-if="failed.length > 0"
       class="rounded border border-warn-line bg-warn-bg px-2.5 py-1.5 text-warn"
     >
-      <strong class="font-medium">{{ failed.length }} selected</strong> failed the
+      <strong class="num font-medium">{{ failed.length }} selected</strong> failed the
       <span class="mono">go nodes</span> check and may ignore node limits or hang:
-      <span class="text-text">{{ failedSummary }}</span>. You can still start.
+      <span class="num text-text">{{ failedSummary }}</span>. You can still start.
     </div>
 
     <div
@@ -84,12 +84,12 @@ function inspectSelected(): void {
       v-else-if="uninspected.length > 0"
       class="flex flex-wrap items-center gap-2 rounded border border-line bg-panel2 px-2.5 py-1.5 text-dim"
     >
-      <span>
+      <span class="num">
         {{ uninspected.length }} selected
         {{ uninspected.length === 1 ? 'engine has' : 'engines have' }} not been checked for
         <span class="mono">go nodes</span>.
       </span>
-      <button type="button" class="btn-sm ml-auto" @click="inspectSelected">
+      <button type="button" class="btn-sm num ml-auto" @click="inspectSelected">
         <Search :size="12" /> Inspect selected ({{ uninspected.length }})
       </button>
     </div>

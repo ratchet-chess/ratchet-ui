@@ -325,6 +325,6 @@ describe('the overview', () => {
       { ...game(pr.pair, 'checkmate'), game: 1, white: pr.b, black: pr.a, result: '0-1' },
     ]);
     me.state = stateOf(me.config, mePairs, meGames);
-    expect(standingText(me)).toBe('Round 1 · 2 active, 2 out');
+    expect(standingText(me)).toBe('round 1 · 2 active, 2 out');
   });
 });

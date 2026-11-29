@@ -160,7 +160,7 @@ export function standingText(i: Item): string {
       return `top ${label(i, top.entrant)} · ${half(top.matchWins)}–${half(top.matchLosses)}`;
     }
     const out = me.rows.length - me.activeCount;
-    return `Round ${me.round + 1} · ${me.activeCount} active${out > 0 ? `, ${out} out` : ''}`;
+    return `round ${me.round + 1} · ${me.activeCount} active${out > 0 ? `, ${out} out` : ''}`;
   }
   const top = s.standings[0];
   if (!top) return '';
