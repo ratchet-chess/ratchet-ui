@@ -103,15 +103,24 @@ export function progressShort(i: Item): string {
     : `${n}/${count(planned(i))}`;
 }
 
+/** whether a format's planned game count is an upper bound, a lower bound, or exact */
+function formatBound(f: Format): 'max' | 'min' | 'exact' {
+  if ((f.kind === 'match' && f.sprt) || f.kind === 'placement' || f.kind === 'multielim') {
+    return 'max';
+  }
+  return f.kind === 'knockout' ? 'min' : 'exact';
+}
+
+/** human label for a format's game-count bound, or empty when exact */
+export function gamesBoundText(f: Format): string {
+  const b = formatBound(f);
+  return b === 'max' ? 'at most' : b === 'min' ? 'at least' : '';
+}
+
 /** the games a tournament plays, marked when it may play fewer or more */
 export function plannedText(i: Item): string {
-  const f = i.config.format;
-  const bound =
-    (f.kind === 'match' && f.sprt) || f.kind === 'placement' || f.kind === 'multielim'
-      ? '≤ '
-      : f.kind === 'knockout'
-        ? '≥ '
-        : '';
+  const b = formatBound(i.config.format);
+  const bound = b === 'max' ? '≤ ' : b === 'min' ? '≥ ' : '';
   return `${bound}${count(planned(i))}`;
 }
 
