@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { Check, Copy, Play, RotateCw, Search, Square, Trash2 } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Play,
+  RotateCw,
+  Search,
+  Square,
+  Trash2,
+} from '@lucide/vue';
+import { computed, ref, useId, watch } from 'vue';
 import Panel from '../../components/Panel.vue';
 import Segmented from '../../components/Segmented.vue';
 import {
@@ -58,9 +68,14 @@ const depth = ref(props.probe?.depth ?? defaultProbeDepth.value);
 const copied = ref(false);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** UCI options table opens rolled up on page load and on engine switch, matching EngineHistory.vue. */
+const uciExpanded = ref(false);
+const uciOptionsId = useId();
+
 watch(
   () => props.engine.id,
   () => {
+    uciExpanded.value = false;
     if (props.probe) {
       suite.value = props.probe.suite;
       depth.value = props.probe.depth;
@@ -99,6 +114,15 @@ async function copySha(): Promise<void> {
 const results = computed(() => engineResults(props.engine.id, tournaments.items));
 const caps = computed(() => engineCapabilities(props.inspection));
 const fullInspection = computed(() => hasFullInspection(props.inspection));
+const hasUciOptions = computed(() => (props.inspection?.options.length ?? 0) > 0);
+const uciOptionsLabel = computed(() => {
+  const n = props.inspection?.options.length ?? 0;
+  return n === 1 ? '1 option' : `${count(n)} options`;
+});
+/** Vue's HTMLAttributes['hidden'] types boolean/string, with until-found keeping options findable via Ctrl+F. */
+const uciOptionsHidden = computed<boolean | 'until-found'>(() =>
+  uciExpanded.value ? false : 'until-found',
+);
 
 const probeBusy = computed(
   () => props.probe?.state === 'starting' || props.probe?.state === 'running',
@@ -307,8 +331,22 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
       </div>
       <template v-else>
         <div
-          class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-row px-3 py-1.5 text-dense"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-row px-3 py-1.5 text-dense"
+          :class="hasUciOptions ? 'cursor-pointer hover:bg-hover' : ''"
+          @click="hasUciOptions && (uciExpanded = !uciExpanded)"
         >
+          <button
+            v-if="hasUciOptions"
+            type="button"
+            class="-ml-1 inline-flex items-center text-dim hover:text-text"
+            :title="uciExpanded ? 'Collapse UCI options' : 'Expand UCI options'"
+            :aria-expanded="uciExpanded"
+            :aria-controls="uciOptionsId"
+            @click.stop="uciExpanded = !uciExpanded"
+          >
+            <ChevronDown v-if="uciExpanded" :size="14" />
+            <ChevronRight v-else :size="14" />
+          </button>
           <span>
             <span class="text-dim">Name:</span>
             <span class="num ml-1 text-text">{{ inspection.idName || '—' }}</span>
@@ -320,13 +358,18 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           <span v-if="inspection.startMs !== null" class="num text-small text-dim">
             ready in {{ Math.round(inspection.startMs) }} ms
           </span>
-          <button class="btn-sm ml-auto" @click="emit('inspect', engine)">
+          <button type="button" class="btn-sm ml-auto" @click.stop="emit('inspect', engine)">
             <RotateCw :size="12" /> Re-inspect
           </button>
         </div>
 
         <div
-          class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-row bg-panel2 px-3 py-1.5 text-small"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-panel2 px-3 py-1.5 text-small"
+          :class="[
+            hasUciOptions && uciExpanded ? 'border-b border-row' : 'rounded-b-md',
+            hasUciOptions ? 'cursor-pointer hover:bg-hover' : '',
+          ]"
+          @click="hasUciOptions && (uciExpanded = !uciExpanded)"
         >
           <template v-if="fullInspection">
             <span
@@ -373,36 +416,48 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
             Re-inspect.
           </span>
           <span v-if="caps.chess960" class="tag tone-accent">Chess960</span>
+          <span
+            v-if="hasUciOptions"
+            class="num ml-auto"
+            :class="uciExpanded ? 'text-dim' : 'text-accent'"
+          >
+            {{ uciExpanded ? uciOptionsLabel : `Expand ${uciOptionsLabel}` }}
+          </span>
+          <span v-else class="ml-auto text-dim">No UCI options</span>
         </div>
 
-        <div v-if="inspection.options.length === 0" class="px-3 py-2.5 text-dense text-dim">
-          No UCI options declared.
-        </div>
-        <div v-else class="overflow-x-auto">
-          <table class="w-full border-collapse text-dense">
-            <thead>
-              <tr class="text-left text-small text-dim">
-                <th class="th">option</th>
-                <th class="th">type</th>
-                <th class="th">default</th>
-                <th class="th">range</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="opt in inspection.options"
-                :key="opt.name"
-                class="border-b border-row last:border-0"
-              >
-                <td class="num px-2 py-1 whitespace-nowrap text-text">{{ opt.name }}</td>
-                <td class="num px-2 py-1 whitespace-nowrap text-dim">{{ opt.type }}</td>
-                <td class="num px-2 py-1 whitespace-nowrap text-text">
-                  {{ opt.defaultValue || '—' }}
-                </td>
-                <td class="num px-2 py-1 text-dim">{{ opt.range || '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div
+          v-if="hasUciOptions"
+          :id="uciOptionsId"
+          :hidden="uciOptionsHidden"
+          @beforematch="uciExpanded = true"
+        >
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-dense">
+              <thead>
+                <tr class="text-left text-small text-dim">
+                  <th class="th">option</th>
+                  <th class="th">type</th>
+                  <th class="th">default</th>
+                  <th class="th">range</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="opt in inspection.options"
+                  :key="opt.name"
+                  class="border-b border-row last:border-0"
+                >
+                  <td class="num px-2 py-1 whitespace-nowrap text-text">{{ opt.name }}</td>
+                  <td class="num px-2 py-1 whitespace-nowrap text-dim">{{ opt.type }}</td>
+                  <td class="num px-2 py-1 whitespace-nowrap text-text">
+                    {{ opt.defaultValue || '—' }}
+                  </td>
+                  <td class="num px-2 py-1 text-dim">{{ opt.range || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </template>
     </Panel>
