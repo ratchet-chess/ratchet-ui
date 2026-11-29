@@ -12,6 +12,8 @@
  *   bun scripts/engines.ts sync [--repo <owner/repo>] [--from <owner/repo>] [--names <file>]
  *                                                   pins each wasi-adapted release engines.json lacks, and moves a
  *                                                   pin to its folder's latest revision
+ *   bun scripts/engines.ts probe [--force] [id...]  probes served WASI builds via vendored wasi.ts, updates
+ *                                                   engine-probes.json (keyed by sha256), and refreshes public/engines.json
  *   bun scripts/engines.ts add-local <package dir>  adds a Ratchet package's WASI build to engines.local.json
  *
  * `add` and `sync` check each downloaded file against the sha256 digest GitHub publishes for the asset, so
@@ -51,6 +53,9 @@ import {
   upsert,
   writeList,
 } from './lib.ts';
+import { probeCommand, readProbes } from './probe-engines.ts';
+
+// ── types and paths ──────────────────────────────────────────────────────────
 
 /** optional combined metadata bundle release (`meta-r<N>`) overriding per-engine `.meta.json` assets */
 interface MetaBundlePin {
@@ -97,6 +102,7 @@ interface LocalEntry {
 const root = resolve(import.meta.dir, '..');
 const listPath = join(root, 'engines.json');
 const localPath = join(root, 'engines.local.json');
+const probesPath = join(root, 'engine-probes.json');
 const outDir = join(root, 'public/engines');
 const metaCacheDir = join(root, 'node_modules/.cache/ratchet-ui/engines');
 const servedPath = join(root, 'public/engines.json');
@@ -108,6 +114,8 @@ const ADAPTED = 'ratchet-chess/wasi-adapted';
 const HOST_REPO = 'ratchet-chess/uci-over-wasi';
 /** asset filename inside a `meta-r<N>` metadata bundle release */
 const META_BUNDLE_ASSET = 'adapted-meta.json';
+
+// ── list and metadata readers ────────────────────────────────────────────────
 
 /** reads `path` when it exists and matches `want`, or returns null on a miss or mismatch */
 function readCached(path: string, want: string): Uint8Array | null {
@@ -225,6 +233,8 @@ function nameOf(id: string): { name: string; version: string | null } {
   const own = /^ratchet-(\d+\.\d+\.\d+)$/.exec(id);
   return own ? { name: 'Ratchet', version: own[1] ?? null } : { name: id, version: null };
 }
+
+// ── release pinning (`add`, `sync`, `add-local`) ─────────────────────────────
 
 /** a release asset's bytes, checked against the sha256 digest GitHub publishes for it */
 async function checkedAsset(
@@ -487,7 +497,11 @@ function addLocal(dir: string | undefined): void {
   console.log(`engines.local.json: ${id}${metaFields ? ' + meta' : ''}`);
 }
 
+// ── building `public/engines/` (`serve`) ─────────────────────────────────────
+
 async function serve(): Promise<void> {
+  const probes = readProbes(probesPath);
+  let missingProbes = 0;
   const served: ServedEngine[] = [];
   const files = new Map<string, Uint8Array>();
   const cachedWasm = new Set<string>();
@@ -554,6 +568,8 @@ async function serve(): Promise<void> {
       metaFiles.set(metaName, metaBytes);
     }
     const { id, name, version, sha256: pin, license } = e;
+    const probe = probes.get(pin);
+    if (!probe) missingProbes += 1;
     served.push({
       id,
       name,
@@ -564,6 +580,7 @@ async function serve(): Promise<void> {
       source: `${e.repo} ${e.tag}`,
       license,
       ...(meta ? { meta } : {}),
+      ...(probe ? { probe } : {}),
     });
   }
   for (const e of readLocals()) {
@@ -586,6 +603,7 @@ async function serve(): Promise<void> {
       meta = parseMetaBytes(metaBytes, resolvedMeta);
     }
     const { id, name, version, sha256: pin } = e;
+    const probe = probes.get(pin);
     served.push({
       id,
       name,
@@ -596,6 +614,7 @@ async function serve(): Promise<void> {
       source: 'local',
       license: null,
       ...(meta ? { meta } : {}),
+      ...(probe ? { probe } : {}),
     });
   }
 
@@ -629,11 +648,21 @@ async function serve(): Promise<void> {
   console.log(
     `public/engines/: ${HOST}, ${served.map((e) => e.id).join(', ') || 'no engines'}${summary}`,
   );
+  if (missingProbes > 0) {
+    console.log(
+      `Note: ${missingProbes} served build(s) lack static probes in engine-probes.json; run \`bun run engines probe\`.`,
+    );
+  }
 }
+
+// ── CLI entry point ──────────────────────────────────────────────────────────
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === 'add') await add(rest);
 else if (command === 'sync') await syncReleases(rest);
-else if (command === 'add-local') addLocal(rest[0]);
+else if (command === 'probe') {
+  await probeCommand(rest, { releases: readReleases(), outDir, probesPath, readCached });
+  await serve();
+} else if (command === 'add-local') addLocal(rest[0]);
 else if (command === undefined) await serve();
 else fail(`unknown command ${command}; see the header of scripts/engines.ts`);

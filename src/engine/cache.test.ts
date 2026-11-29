@@ -1,11 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  NODES_PROBE_CAP,
   engineCapabilities,
-  evaluateClockProbe,
-  evaluateNodesProbe,
   hasFullInspection,
-  isValidBestMove,
+  inspectionFromStatic,
   loadEngineCache,
   persistEngineInspection,
   persistEngineProbe,
@@ -14,6 +11,17 @@ import {
   type EngineProbe,
   type WasiCheckReport,
 } from './cache.ts';
+import {
+  NODES_PROBE_CAP,
+  ProbeTimeoutError,
+  evaluateClockProbe,
+  evaluateNodesProbe,
+  isStaticEngineProbe,
+  isValidBestMove,
+  runCapabilityProbes,
+  staticProbeFromResults,
+  type CapabilityProbeDriver,
+} from './probe.ts';
 
 const storage = new Map<string, string>();
 const fakeStorage: Storage = {
@@ -196,5 +204,131 @@ describe('capability probe evaluators', () => {
     expect(
       evaluateClockProbe({ move: null, nps: null, elapsedMs: 4000, timedOut: true }),
     ).toMatchObject({ status: 'fail', reportsNps: false });
+  });
+
+  it('converts live probe results into deterministic StaticEngineProbe and back into EngineInspection', () => {
+    const stat = staticProbeFromResults({
+      idName: 'BBC 1.1',
+      idAuthor: 'Maksim Korzh',
+      options: [{ name: 'UCI_Chess960', type: 'check', defaultValue: 'false', range: '' }],
+      nodesProbe: evaluateNodesProbe({ move: null, nodes: null, elapsedMs: 4000, timedOut: true }),
+      clockProbe: evaluateClockProbe({ move: 'e2e4', nps: null, elapsedMs: 112 }),
+    });
+    expect(isStaticEngineProbe(stat)).toBe(true);
+    expect(stat).toEqual({
+      idName: 'BBC 1.1',
+      idAuthor: 'Maksim Korzh',
+      options: [{ name: 'UCI_Chess960', type: 'check', defaultValue: 'false', range: '' }],
+      goNodes: 'fail',
+      goNodesDetail: 'Timed out after 4 s',
+      clock: 'pass',
+      reportsNps: false,
+    });
+    const insp = inspectionFromStatic(stat);
+    expect(hasFullInspection(insp)).toBe(true);
+    expect(insp.source).toBe('manifest');
+    expect(engineCapabilities(insp)).toEqual({
+      inspected: true,
+      chess960: true,
+      goNodes: 'fail',
+      clock: 'pass',
+      reportsNps: false,
+    });
+  });
+});
+
+describe('runCapabilityProbes', () => {
+  it('runs timed and node probes without respawning on normal completion', async () => {
+    const respawn = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const driver: CapabilityProbeDriver = {
+      prepare: vi.fn<CapabilityProbeDriver['prepare']>().mockResolvedValue(undefined),
+      search: vi.fn<CapabilityProbeDriver['search']>(async (_pos, limits, _ms, onInfo) => {
+        if (limits.startsWith('movetime')) {
+          onInfo({ nps: 450_000 });
+          return 'e2e4';
+        }
+        onInfo({ nodes: 10_200 });
+        return 'd2d4';
+      }),
+      respawn,
+    };
+
+    const { clockProbe, nodesProbe } = await runCapabilityProbes(driver);
+    expect(respawn).not.toHaveBeenCalled();
+    expect(clockProbe).toMatchObject({
+      status: 'pass',
+      move: 'e2e4',
+      reportsNps: true,
+      nps: 450_000,
+    });
+    expect(nodesProbe).toMatchObject({ status: 'pass', move: 'd2d4', nodes: 10_200 });
+  });
+
+  it('respawns before nodesProbe when clockProbe times out', async () => {
+    let instance = 1;
+    const respawn = vi.fn<() => Promise<void>>(async () => {
+      instance += 1;
+    });
+    const driver: CapabilityProbeDriver = {
+      prepare: vi.fn<CapabilityProbeDriver['prepare']>().mockResolvedValue(undefined),
+      search: vi.fn<CapabilityProbeDriver['search']>(async (_pos, limits, _ms, onInfo) => {
+        if (limits.startsWith('movetime')) throw new ProbeTimeoutError();
+        expect(instance).toBe(2);
+        onInfo({ nodes: 10_000 });
+        return 'e2e4';
+      }),
+      respawn,
+    };
+
+    const { clockProbe, nodesProbe } = await runCapabilityProbes(driver);
+    expect(respawn).toHaveBeenCalledTimes(1);
+    expect(clockProbe.status).toBe('fail');
+    expect(clockProbe.detail).toMatch(/Timed out/);
+    expect(nodesProbe).toMatchObject({ status: 'pass', move: 'e2e4', nodes: 10_000 });
+  });
+
+  it('respawns before nodesProbe when clockProbe crashes with a non-timeout error', async () => {
+    let alive = true;
+    const respawn = vi.fn<() => Promise<void>>(async () => {
+      alive = true;
+    });
+    const driver: CapabilityProbeDriver = {
+      prepare: vi.fn<CapabilityProbeDriver['prepare']>(async () => {
+        if (!alive) throw new Error('engine exited (1)');
+      }),
+      search: vi.fn<CapabilityProbeDriver['search']>(async (_pos, limits, _ms, onInfo) => {
+        if (!alive) throw new Error('engine exited (1)');
+        if (limits.startsWith('movetime')) {
+          alive = false;
+          throw new Error('engine exited (1)');
+        }
+        onInfo({ nodes: 10_500 });
+        return 'g1f3';
+      }),
+      respawn,
+    };
+
+    const { clockProbe, nodesProbe } = await runCapabilityProbes(driver);
+    expect(respawn).toHaveBeenCalledTimes(1);
+    expect(clockProbe).toMatchObject({ status: 'fail', detail: 'engine exited (1)' });
+    expect(nodesProbe).toMatchObject({ status: 'pass', move: 'g1f3', nodes: 10_500 });
+  });
+
+  it('does not respawn when clockProbe returns an invalid move without throwing', async () => {
+    const respawn = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const driver: CapabilityProbeDriver = {
+      prepare: vi.fn<CapabilityProbeDriver['prepare']>().mockResolvedValue(undefined),
+      search: vi.fn<CapabilityProbeDriver['search']>(async (_pos, limits, _ms, onInfo) => {
+        if (limits.startsWith('movetime')) return '0000';
+        onInfo({ nodes: 10_000 });
+        return 'e2e4';
+      }),
+      respawn,
+    };
+
+    const { clockProbe, nodesProbe } = await runCapabilityProbes(driver);
+    expect(respawn).not.toHaveBeenCalled();
+    expect(clockProbe.status).toBe('fail');
+    expect(nodesProbe.status).toBe('pass');
   });
 });

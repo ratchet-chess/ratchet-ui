@@ -1,4 +1,8 @@
 import { isEngineMeta, type EngineMeta } from './meta.ts';
+import { isStaticEngineProbe, type StaticEngineProbe } from './probe.ts';
+
+/** `ServedEngine.source` for a visitor's build stored in browser OPFS (distinct from `local`). */
+export const IN_BROWSER_SOURCE = 'in browser';
 
 /** One engine the app serves: a WASI build that speaks UCI, run in the app's own host. */
 export interface ServedEngine {
@@ -17,6 +21,8 @@ export interface ServedEngine {
   license: string | null;
   /** optional provenance, history, and CPW features from `<id>.meta.json` */
   meta?: EngineMeta;
+  /** optional static UCI identity, options, and capability probes from `engine-probes.json` */
+  probe?: StaticEngineProbe;
 }
 
 /** public/engines.json, which scripts/engines.ts writes from engines.json and engines.local.json */
@@ -34,7 +40,7 @@ const isNumberOrNull = (x: unknown) => x === undefined || x === null || typeof x
 
 function isEngine(x: unknown): x is ServedEngine {
   if (!isRecord(x)) return false;
-  const { id, name, version, wasm, bytes, sha256, source, license, meta } = x;
+  const { id, name, version, wasm, bytes, sha256, source, license, meta, probe } = x;
   return (
     isText(id) &&
     isText(name) &&
@@ -44,7 +50,8 @@ function isEngine(x: unknown): x is ServedEngine {
     isText(sha256) &&
     isText(source) &&
     isTextOrNull(license) &&
-    (meta === undefined || isEngineMeta(meta))
+    (meta === undefined || isEngineMeta(meta)) &&
+    (probe === undefined || isStaticEngineProbe(probe))
   );
 }
 

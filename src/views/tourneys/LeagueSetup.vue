@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import Segmented from '../../components/Segmented.vue';
 import { resolveControl } from '../../chess/clock.ts';
+import { familyOf, ratingsByEngine } from '../../engine/filter.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
 import { gamesPerPair, plannedGames } from '../../match/format.ts';
 import {
@@ -34,7 +35,7 @@ import ControlPicker from './ControlPicker.vue';
 import EnginePicker from './EnginePicker.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
-import { familyOf, ratingsByEngine, referenceEloOf } from './picker.ts';
+import { referenceEloOf } from './picker.ts';
 import type { RunTypeId } from './runTypes.ts';
 
 const engines = useEngines();
@@ -57,7 +58,7 @@ onMounted(async () => {
   void ratings.load();
   await Promise.all([engines.load(), books.load(), leagues.load(), tournaments.load()]);
   if (!booksEdited.value) {
-    bookRules.value = defaultBookRules(new Set(books.pulled.keys()));
+    bookRules.value = defaultBookRules(new Set(books.downloaded.keys()));
   }
   const seedId = typeof route.query['seedFrom'] === 'string' ? route.query['seedFrom'] : '';
   if (seedId) applySeedTournament(seedId);

@@ -245,7 +245,7 @@ export const useSettings = defineStore('settings', () => {
     else writeStorage(BACKUP_BOOKS_KEY, 'false');
   });
 
-  /** whether a backup, the export and the mirror folder, holds the user's in-browser engines */
+  /** whether a backup, the export and the mirror folder, holds the user's uploaded engines */
   const backupEngines = ref(readStorage(BACKUP_ENGINES_KEY) !== 'false');
   watch(backupEngines, (b) => {
     if (b) removeStorage(BACKUP_ENGINES_KEY);

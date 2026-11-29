@@ -12,8 +12,8 @@ import {
 import { readText, removeFile, writeStream, writeText } from '../storage/opfs.ts';
 import { unzipFirst } from '../storage/zip.ts';
 
-/** a pulled book, as this browser keeps it */
-export interface Pulled {
+/** a downloaded book, as this browser keeps it */
+export interface DownloadedBook {
   bytes: number;
   /** ms since the epoch */
   modified: number;
@@ -50,8 +50,8 @@ export interface Storage {
   quota: number;
 }
 
-/** the OPFS folder of pulled books, which a pull makes again, so no backup holds them */
-const PULLED = 'books';
+/** the OPFS folder of downloaded books, which a download fetches again, so no backup holds them */
+const DOWNLOADED = 'books';
 /** the OPFS folder of the user's books; it also holds their list */
 export const USER = 'user-books';
 export const USER_LIST = 'list.json';
@@ -86,16 +86,16 @@ const hex = (buf: ArrayBuffer) =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
- * The opening books: the committed list (books.json), the books this browser has pulled into its
- * private file system (OPFS), and the user's books. A pull downloads the book's zip archive from
- * its repo at the pinned commit, checks its sha256, and unzips it into OPFS as it streams, so a
- * large book is not held in memory. A user's book is copied into OPFS from a file of theirs, and
- * kept only once every opening in it reads.
+ * The opening books: the committed list (books.json), the books this browser has downloaded into
+ * its private file system (OPFS), and the user's local books. A download fetches the book's zip
+ * archive from its repo at the pinned commit, checks its sha256, and unzips it into OPFS as it
+ * streams, so a large book is not held in memory. A local book is copied into OPFS from a file of
+ * the user's, and kept only once every opening in it reads.
  */
 export const useBooks = defineStore('books', () => {
   const list: BookEntry[] = parseBooks(listed);
-  const pulled = ref(new Map<string, Pulled>());
-  /** a pull's progress, by book: bytes downloaded of the archive's size */
+  const downloaded = ref(new Map<string, DownloadedBook>());
+  /** a download's progress, by book: bytes downloaded of the archive's size */
   const progress = reactive(new Map<string, number>());
   const user = ref<UserBook[]>([]);
   const adding = ref<Adding | null>(null);
@@ -110,7 +110,7 @@ export const useBooks = defineStore('books', () => {
   async function folder(): Promise<FileSystemDirectoryHandle> {
     dir ??= await (
       await navigator.storage.getDirectory()
-    ).getDirectoryHandle(PULLED, { create: true });
+    ).getDirectoryHandle(DOWNLOADED, { create: true });
     return dir;
   }
 
@@ -122,7 +122,7 @@ export const useBooks = defineStore('books', () => {
   }
 
   const usable = computed<UsableBook[]>(() => [
-    ...list.filter((b) => pulled.value.has(b.id)),
+    ...list.filter((b) => downloaded.value.has(b.id)),
     ...user.value,
   ]);
 
@@ -150,7 +150,7 @@ export const useBooks = defineStore('books', () => {
   /** reads which books are in OPFS */
   async function load(): Promise<void> {
     try {
-      const found = new Map<string, Pulled>();
+      const found = new Map<string, DownloadedBook>();
       const d = await folder();
       for (const b of list) {
         const file = await d
@@ -160,7 +160,7 @@ export const useBooks = defineStore('books', () => {
         if (file && file.size === b.bytes)
           found.set(b.id, { bytes: file.size, modified: file.lastModified });
       }
-      pulled.value = found;
+      downloaded.value = found;
 
       const saved = await readUserList();
       const u = await userFolder();
@@ -175,7 +175,7 @@ export const useBooks = defineStore('books', () => {
     await estimate();
   }
 
-  async function pull(book: BookEntry): Promise<void> {
+  async function download(book: BookEntry): Promise<void> {
     if (progress.has(book.id)) return;
     progress.set(book.id, 0);
     error.value = '';
@@ -198,12 +198,12 @@ export const useBooks = defineStore('books', () => {
       if (sha !== book.sha256) throw new Error(`the archive hashes to ${sha}, not to its pin`);
 
       const { stream } = await unzipFirst(new Blob([zip]));
-      await writeStream([PULLED], book.id, stream);
+      await writeStream([DOWNLOADED], book.id, stream);
       indexes.delete(book.id);
       await load();
     } catch (e) {
-      await removeFile([PULLED], book.id).catch(() => undefined);
-      error.value = `${book.id} was not pulled: ${message(e)}`;
+      await removeFile([DOWNLOADED], book.id).catch(() => undefined);
+      error.value = `${book.id} was not downloaded: ${message(e)}`;
     } finally {
       progress.delete(book.id);
       await estimate();
@@ -211,7 +211,7 @@ export const useBooks = defineStore('books', () => {
   }
 
   async function remove(book: BookEntry): Promise<void> {
-    await removeFile([PULLED], book.id).catch(() => undefined);
+    await removeFile([DOWNLOADED], book.id).catch(() => undefined);
     indexes.delete(book.id);
     await load();
   }
@@ -312,7 +312,7 @@ export const useBooks = defineStore('books', () => {
   }
 
   /**
-   * An opening of a pulled book, chosen by `u` in [0, 1): the same `u` gives the same opening, so
+   * An opening of a downloaded book, chosen by `u` in [0, 1): the same `u` gives the same opening, so
    * a pair's two games share one. The book's index is built on first use.
    */
   async function openingAt(id: string, u: number): Promise<Opening> {
@@ -341,14 +341,14 @@ export const useBooks = defineStore('books', () => {
     );
   }
 
-  /** a random opening from a pulled book */
+  /** a random opening from a downloaded book */
   function randomOpening(id: string): Promise<Opening> {
     return openingAt(id, Math.random());
   }
 
   return {
     list,
-    pulled,
+    downloaded,
     user,
     usable,
     adding,
@@ -357,7 +357,7 @@ export const useBooks = defineStore('books', () => {
     error,
     loaded,
     load,
-    pull,
+    download,
     remove,
     add,
     removeUser,

@@ -1,35 +1,24 @@
 <script setup lang="ts">
 /**
  * A tournament's field picked from the available engines, designed for lists of a hundred or more:
- * search, family, Elo range, and kind/rating filters above a sortable engine list with Ratings'
- * Elo; the selected field beside or below it in seeding order, reordered by headers, drag, or
- * arrows, with duplicates added through +.
+ * search, family, Elo range, and kind/eval/year/capability/rating filters above a sortable engine
+ * list with Ratings' Elo; the selected field beside or below it in seeding order, reordered by
+ * headers, drag, or arrows, with duplicates added through +.
  */
 import { computed, ref, watch } from 'vue';
+import EngineFilterBar from '../../components/EngineFilterBar.vue';
+import {
+  emptyEngineFilter,
+  filterEngines,
+  formatEngineElo,
+  ratingsByEngine,
+  sortEngines,
+  type EngineFilter,
+} from '../../engine/filter.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import type { RatingList } from '../../ratings/list.ts';
 import { useEngines } from '../../stores/engines.ts';
-import {
-  CAPABILITY_FILTERS,
-  EVAL_FILTERS,
-  KIND_FILTERS,
-  capabilityCountsOf,
-  evalCountsOf,
-  familiesOf,
-  filterEngines,
-  formatPickerElo,
-  kindCountsOf,
-  ratingsByEngine,
-  sortEngines,
-  sortFieldIds,
-  yearBoundsOf,
-  type CapabilityFilter,
-  type EngineKindFilter,
-  type EvalFilter,
-  type PickerSort,
-  type PickerSortKey,
-  type RatedFilter,
-} from './picker.ts';
+import { sortFieldIds, type PickerSort, type PickerSortKey } from './picker.ts';
 
 const props = defineProps<{
   engines: readonly ServedEngine[];
@@ -51,154 +40,21 @@ watch(field, (f) => (model.value = [...f]));
 
 // ── filters and sorting ────────────────────────────────────────────────────
 const engineStore = useEngines();
-const query = ref('');
-const familiesAll = ref(true);
-const familiesSelected = ref(new Set<string>());
-const familyQuery = ref('');
-const kinds = ref(new Set<EngineKindFilter>());
-const evals = ref(new Set<EvalFilter>());
-const yearMin = ref('');
-const yearMax = ref('');
-const capabilities = ref(new Set<CapabilityFilter>());
-const rated = ref<RatedFilter>('any');
-const eloMin = ref('');
-const eloMax = ref('');
-const openPopover = ref<'family' | 'filters' | null>(null);
+const filter = ref<EngineFilter>(emptyEngineFilter());
 
 const leftSort = ref<PickerSort>({ key: 'name', dir: 'asc' });
 /** active one-shot reorder of the selected field; null after any manual order change */
 const rightSort = ref<PickerSort | null>(null);
 
 const ratingsMap = computed(() => ratingsByEngine(props.ratings));
-const families = computed(() => familiesOf(props.engines));
-const kindCounts = computed(() => kindCountsOf(props.engines));
-const evalCounts = computed(() => evalCountsOf(props.engines));
-const yearBounds = computed(() => yearBoundsOf(props.engines));
-const capabilityCounts = computed(() => capabilityCountsOf(props.engines, engineStore.inspections));
-
-const visibleKinds = computed(() =>
-  KIND_FILTERS.filter((k) => kindCounts.value[k.key] > 0 || kinds.value.has(k.key)),
-);
-const visibleEvals = computed(() =>
-  EVAL_FILTERS.filter((ev) => evalCounts.value[ev.key] > 0 || evals.value.has(ev.key)),
-);
-const hasYearBound = computed(() => yearMin.value.trim() !== '' || yearMax.value.trim() !== '');
-const showYear = computed(() => yearBounds.value !== null || hasYearBound.value);
-const visibleCapabilities = computed(() =>
-  CAPABILITY_FILTERS.filter(
-    (c) => capabilityCounts.value[c.key] > 0 || capabilities.value.has(c.key),
-  ),
-);
-
-const shownFamilies = computed(() => {
-  const q = familyQuery.value.trim().toLowerCase();
-  return q ? families.value.filter(([f]) => f.toLowerCase().includes(q)) : families.value;
-});
-
-const moreCount = computed(
-  () =>
-    (kinds.value.size > 0 ? 1 : 0) +
-    (evals.value.size > 0 ? 1 : 0) +
-    (hasYearBound.value ? 1 : 0) +
-    (capabilities.value.size > 0 ? 1 : 0) +
-    (rated.value !== 'any' ? 1 : 0),
-);
-const hasActiveFilters = computed(
-  () =>
-    !familiesAll.value ||
-    eloMin.value.trim() !== '' ||
-    eloMax.value.trim() !== '' ||
-    moreCount.value > 0,
-);
 
 const filtered = computed(() =>
-  filterEngines(
-    props.engines,
-    ratingsMap.value,
-    {
-      query: query.value,
-      familiesAll: familiesAll.value,
-      families: familiesSelected.value,
-      kinds: kinds.value,
-      evals: evals.value,
-      yearMin: yearMin.value,
-      yearMax: yearMax.value,
-      capabilities: capabilities.value,
-      rated: rated.value,
-      eloMin: eloMin.value,
-      eloMax: eloMax.value,
-    },
-    engineStore.inspections,
-  ),
+  filterEngines(props.engines, ratingsMap.value, filter.value, engineStore.inspections),
 );
 const shown = computed(() => sortEngines(filtered.value, ratingsMap.value, leftSort.value));
 
 const inField = computed(() => new Set(field.value));
 const addable = computed(() => shown.value.filter((e) => !inField.value.has(e.id)));
-
-function toggleFamily(fam: string, on: boolean): void {
-  const all = families.value.map(([f]) => f);
-  if (familiesAll.value) {
-    familiesAll.value = false;
-    familiesSelected.value = new Set(all.filter((f) => f !== fam));
-    return;
-  }
-  const next = new Set(familiesSelected.value);
-  if (on) next.add(fam);
-  else next.delete(fam);
-  if (next.size === all.length) {
-    familiesAll.value = true;
-    familiesSelected.value = new Set();
-  } else {
-    familiesSelected.value = next;
-  }
-}
-
-function setAllFamilies(on: boolean): void {
-  if (on) {
-    familiesAll.value = true;
-    familiesSelected.value = new Set();
-  } else {
-    familiesAll.value = false;
-    familiesSelected.value = new Set();
-  }
-}
-
-function toggleKind(k: EngineKindFilter, on: boolean): void {
-  const next = new Set(kinds.value);
-  if (on) next.add(k);
-  else next.delete(k);
-  kinds.value = next;
-}
-
-function toggleEval(ev: EvalFilter, on: boolean): void {
-  const next = new Set(evals.value);
-  if (on) next.add(ev);
-  else next.delete(ev);
-  evals.value = next;
-}
-
-function toggleCapability(c: CapabilityFilter, on: boolean): void {
-  const next = new Set(capabilities.value);
-  if (on) next.add(c);
-  else next.delete(c);
-  capabilities.value = next;
-}
-
-function resetFilters(): void {
-  familiesAll.value = true;
-  familiesSelected.value = new Set();
-  familyQuery.value = '';
-  kinds.value = new Set();
-  evals.value = new Set();
-  yearMin.value = '';
-  yearMax.value = '';
-  capabilities.value = new Set();
-  rated.value = 'any';
-  eloMin.value = '';
-  eloMax.value = '';
-  openPopover.value = null;
-}
 
 function toggleLeftSort(key: PickerSortKey): void {
   if (leftSort.value.key === key) {
@@ -261,13 +117,7 @@ function drop(to: number): void {
   dragging.value = null;
 }
 
-const eloOf = (id: string) => formatPickerElo(ratingsMap.value.get(id));
-
-const RATED_OPTIONS: readonly { value: RatedFilter; label: string }[] = [
-  { value: 'any', label: 'Any' },
-  { value: 'rated', label: 'Rated only' },
-  { value: 'unrated', label: 'Unrated only' },
-];
+const eloOf = (id: string) => formatEngineElo(ratingsMap.value.get(id));
 
 const head =
   'flex min-h-10 items-center gap-1.5 border-b border-row px-2 py-1.5 text-dense text-dim';
@@ -277,7 +127,7 @@ const sortBtn =
 </script>
 
 <template>
-  <div class="@container" @keydown.escape="openPopover = null">
+  <div class="@container">
     <div
       class="grid rounded-md border border-line bg-panel2 @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-line"
     >
@@ -285,7 +135,7 @@ const sortBtn =
       <div class="flex min-w-0 flex-col max-@2xl:border-b max-@2xl:border-line">
         <div :class="head">
           <input
-            v-model="query"
+            v-model="filter.query"
             type="search"
             :placeholder="`Search ${engines.length} engines`"
             class="field-sm num min-w-0 flex-1 placeholder:text-faint placeholder:italic"
@@ -301,216 +151,15 @@ const sortBtn =
           </button>
         </div>
 
-        <!-- filter bar -->
-        <div
-          class="flex flex-wrap items-center gap-1.5 border-b border-row bg-panel px-2 py-1.5 text-small text-dim"
-        >
-          <!-- Family dropdown -->
-          <span v-if="families.length > 1" class="relative inline-block">
-            <button
-              type="button"
-              class="btn-sm"
-              :class="!familiesAll ? 'border-accent-line bg-selected text-accent' : ''"
-              :aria-expanded="openPopover === 'family'"
-              @click="openPopover = openPopover === 'family' ? null : 'family'"
-            >
-              Family
-              <span v-if="!familiesAll" class="num text-label">
-                {{ familiesSelected.size }}/{{ families.length }}
-              </span>
-              <span class="text-dim">▾</span>
-            </button>
-            <template v-if="openPopover === 'family'">
-              <span class="fixed inset-0 z-10" @click="openPopover = null" />
-              <span
-                class="absolute top-7 left-0 z-20 flex w-64 max-w-[85vw] flex-col rounded-md border border-line bg-popover shadow-lg"
-              >
-                <span class="flex gap-1 border-b border-row p-1.5">
-                  <input
-                    v-model="familyQuery"
-                    type="search"
-                    placeholder="Search families"
-                    class="field-sm min-w-0 flex-1"
-                  />
-                  <button type="button" class="btn-sm" @click="setAllFamilies(true)">All</button>
-                  <button type="button" class="btn-sm" @click="setAllFamilies(false)">None</button>
-                </span>
-                <span class="max-h-60 overflow-auto py-1">
-                  <label
-                    v-for="[fam, n] in shownFamilies"
-                    :key="fam"
-                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
-                  >
-                    <input
-                      type="checkbox"
-                      class="accent-accent"
-                      :checked="familiesAll || familiesSelected.has(fam)"
-                      @change="toggleFamily(fam, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <span class="truncate" :title="fam">{{ fam }}</span>
-                    <span class="num text-small text-faint">{{ n }}</span>
-                  </label>
-                  <span
-                    v-if="shownFamilies.length === 0"
-                    class="block px-2.5 py-1.5 text-dense text-faint"
-                  >
-                    No matching families.
-                  </span>
-                </span>
-              </span>
-            </template>
-          </span>
-
-          <!-- Elo range -->
-          <span class="num inline-flex items-center gap-1">
-            <span>Elo</span>
-            <input
-              :value="eloMin"
-              type="number"
-              placeholder="min"
-              aria-label="minimum Elo"
-              class="field-sm no-spin num w-14 text-right placeholder:text-faint"
-              @input="eloMin = ($event.target as HTMLInputElement).value"
-            />
-            <span>–</span>
-            <input
-              :value="eloMax"
-              type="number"
-              placeholder="max"
-              aria-label="maximum Elo"
-              class="field-sm no-spin num w-14 text-right placeholder:text-faint"
-              @input="eloMax = ($event.target as HTMLInputElement).value"
-            />
-          </span>
-
-          <span class="flex-1" />
-
-          <!-- More filters popover (Kind, Rating, future options) -->
-          <span class="relative inline-block">
-            <button
-              type="button"
-              class="btn-sm"
-              :class="moreCount > 0 ? 'border-accent-line bg-selected text-accent' : ''"
-              :aria-expanded="openPopover === 'filters'"
-              @click="openPopover = openPopover === 'filters' ? null : 'filters'"
-            >
-              Filters
-              <span v-if="moreCount > 0" class="num text-label">{{ moreCount }}</span>
-              <span class="text-dim">▾</span>
-            </button>
-            <template v-if="openPopover === 'filters'">
-              <span class="fixed inset-0 z-10" @click="openPopover = null" />
-              <span
-                class="absolute top-7 right-0 z-20 flex max-h-[75vh] w-60 max-w-[85vw] flex-col overflow-y-auto rounded-md border border-line bg-popover py-1 shadow-lg"
-              >
-                <span
-                  v-if="visibleKinds.length > 0"
-                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
-                >
-                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Kind</span>
-                  <label
-                    v-for="k in visibleKinds"
-                    :key="k.key"
-                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
-                  >
-                    <input
-                      type="checkbox"
-                      class="accent-accent"
-                      :checked="kinds.has(k.key)"
-                      @change="toggleKind(k.key, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <span class="truncate">{{ k.label }}</span>
-                    <span class="num text-small text-faint">{{ kindCounts[k.key] }}</span>
-                  </label>
-                </span>
-                <span
-                  v-if="visibleEvals.length > 0"
-                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
-                >
-                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Evaluation</span>
-                  <label
-                    v-for="ev in visibleEvals"
-                    :key="ev.key"
-                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
-                  >
-                    <input
-                      type="checkbox"
-                      class="accent-accent"
-                      :checked="evals.has(ev.key)"
-                      @change="toggleEval(ev.key, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <span class="truncate">{{ ev.label }}</span>
-                    <span class="num text-small text-faint">{{ evalCounts[ev.key] }}</span>
-                  </label>
-                </span>
-                <span
-                  v-if="showYear"
-                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
-                >
-                  <span class="subhead block px-2.5 pt-0.5 pb-1">Year</span>
-                  <span class="num flex items-center gap-1.5 px-2.5 pb-0.5 text-small text-dim">
-                    <input
-                      :value="yearMin"
-                      type="number"
-                      :placeholder="yearBounds ? String(yearBounds.min) : 'min'"
-                      aria-label="minimum year"
-                      class="field-sm no-spin num min-w-0 flex-1 text-right placeholder:text-faint"
-                      @input="yearMin = ($event.target as HTMLInputElement).value"
-                    />
-                    <span>–</span>
-                    <input
-                      :value="yearMax"
-                      type="number"
-                      :placeholder="yearBounds ? String(yearBounds.max) : 'max'"
-                      aria-label="maximum year"
-                      class="field-sm no-spin num min-w-0 flex-1 text-right placeholder:text-faint"
-                      @input="yearMax = ($event.target as HTMLInputElement).value"
-                    />
-                  </span>
-                </span>
-                <span
-                  v-if="visibleCapabilities.length > 0"
-                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
-                >
-                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Capabilities</span>
-                  <label
-                    v-for="c in visibleCapabilities"
-                    :key="c.key"
-                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
-                  >
-                    <input
-                      type="checkbox"
-                      class="accent-accent"
-                      :checked="capabilities.has(c.key)"
-                      @change="toggleCapability(c.key, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <span class="truncate">{{ c.label }}</span>
-                    <span class="num text-small text-faint">{{ capabilityCounts[c.key] }}</span>
-                  </label>
-                </span>
-                <span class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5">
-                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Rating</span>
-                  <label
-                    v-for="opt in RATED_OPTIONS"
-                    :key="opt.value"
-                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
-                  >
-                    <input v-model="rated" type="radio" :value="opt.value" class="accent-accent" />
-                    <span>{{ opt.label }}</span>
-                  </label>
-                </span>
-              </span>
-            </template>
-          </span>
-
-          <button
-            v-if="hasActiveFilters"
-            type="button"
-            class="text-small text-accent hover:underline"
-            @click="resetFilters"
-          >
-            Reset
-          </button>
+        <!-- shared filter bar -->
+        <div class="border-b border-row bg-panel px-2 py-1.5">
+          <EngineFilterBar
+            v-model="filter"
+            :engines="engines"
+            :inspections="engineStore.inspections"
+            show-elo-range
+            show-rating-filter
+          />
         </div>
 
         <div

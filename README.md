@@ -18,9 +18,11 @@ bun run engines sync [--from <owner/repo>] [--names <file>]
                                  # pin each wasi-adapted release engines.json lacks, move a pin to its latest
                                  # revision, and warn when vendor/uci-over-wasi/ is older than its source;
                                  # --from moves the entries served from that repo to wasi-adapted's releases
+bun run engines probe [--force]  # probe pinned WASI builds into engine-probes.json and refresh public/engines.json
 bun run engines add-local <package dir>
                                  # add a build on this machine to engines.local.json, which is not committed
 bun run books add <book>         # add a book from official-stockfish/books to books.json, pinned to a commit
+bun run consolidate --in <path>  # verify submission bundles and fit a published ratings.json list
 bun run dev                      # the app, cross-origin isolated, on Vite's dev server
 bun run build                    # the static site, in dist/
 BASE=/ratchet-ui/ bun run build  # the static site for a path below the host's root
@@ -28,7 +30,7 @@ BASE=/ratchet-ui/ bun run build  # the static site for a path below the host's r
 
 `.github/workflows/pages.yml` publishes the static site to [ratchetchess.com](https://ratchetchess.com/) via GitHub Pages on a push to main (guarded by `github.server_url` so Gitea ignores it). An engine runs threads only on a cross-origin isolated page, and Pages sends no headers. So a first visit registers `public/isolation-sw.js`, a service worker that adds the headers to the site's own responses, and reloads once.
 
-`books.json` lists the opening books the app can pull. The browser pulls a book from its repo at the pinned commit,
+`books.json` lists the opening books the app can download. The browser downloads a book from its repo at the pinned commit,
 checks the archive's sha256, and keeps the book in its private file system. A user can also add a book from a file of
 their own: a `.pgn` or `.epd` file, or a zip archive that holds one. The browser copies it into the same file system and
 keeps it only once every opening in it reads. The file's name names the book, so it must not match another book's.
@@ -36,7 +38,9 @@ keeps it only once every opening in it reads. The file's name names the book, so
 Tourneys plays matches and tournaments between served engines in the browser. The formats are:
 
 - a match of fixed pairs, or an SPRT;
-- a round robin, a gauntlet, a Swiss or a knockout.
+- a round robin, a gauntlet, a Swiss or a knockout;
+- a `placement` run, which bisects a rated ladder and settles against nearby rungs;
+- a `multielim` qualifier, which pairs engines in equal loss buckets until elimination.
 
 A match, a round robin or a gauntlet may play each opening once, colors alternating, instead of as a pair; a match's
 statistics then count games (trinomial) instead of pairs (pentanomial). A time control is a built-in one or one typed
@@ -73,6 +77,11 @@ and Elo over the pairs. Copy puts a match's statistics, in OpenBench's stat bloc
 the clipboard as text. PGN downloads the games played so far. A game in Last games opens in Games, found by its
 PGN `Round` tag.
 
+Leagues group engines into rated divisions across seasons, stored under `leagues/` in the browser's private file system.
+Each season runs round-robin divisions linked by boundary playoffs or overlap seams. A new season advances by promotion
+and relegation or by re-slicing on Elo. Finished tournaments can export a submission bundle as a zip archive. Each
+bundle holds the tournament records, PGN, engine and book hashes, calibration, and speed-drift checks.
+
 Ratings rates every engine from the games in Games, a tournament's or a PGN file's, and needs no manager. It reads
 only each game's tags. The fit is logistic maximum likelihood with a draw as half a win, as fastchess-gui's rating
 list and ratchet-bench's `tools/fit-rating.ts` fit it, and a test pins it to the latter. The interval comes from the
@@ -81,9 +90,13 @@ spread reads narrow, the wider of it and the model's interval stands. A tourname
 numbers give its pairs; in any other collection, two adjacent games with colors swapped are a pair. An engine is known
 by its PGN name. An engine that won or lost every game has no finite rating; as Ordo does, it is
 fitted out and shown at the floor (`>`) or ceiling (`<`) one draw would give. Engines that never met, through any chain of opponents, form separate pools, and a rating compares
-only within its pool. The chosen anchor (Stockfish 10 at its CCRL Blitz rating by default), at its rating, fixes its pool's scale; every other pool, or an unanchored list, averages 0. Played
+only within its pool. A single anchor (Stockfish 10 at its CCRL Blitz rating by default) or a rigid-shift anchor set
+fixes its pool's scale. A rigid-shift anchor set shifts the pool so its active anchors average their target ratings;
+every other pool, or an unanchored list, averages 0. Played
 games are a person's, so they are left out until chosen. A forfeit counts as a loss unless a filter leaves it out. An engine's ± is against the anchor, or its pool's average;
-LOS and Head to head read the gap between two engines, from the whole fit.
+LOS and Head to head read the gap between two engines, from the whole fit. Ratings can also load published lists from
+`ratings.json`, built by `bun run consolidate` from verified submission bundles. Each published list holds either a
+WASI pool or a native pool, without downloading full PGN archives.
 
 The browser may delete its private file system: clearing site data or losing the profile loses it. The first write
 asks the browser to keep it, and Settings shows whether it agreed. Settings also backs the data up, in the file
@@ -93,7 +106,7 @@ system's own layout plus a `settings.json`:
 - In Chrome and Edge, a mirror folder the user picks receives a copy of each change.
 
 Both hold the tournaments, the collections of games, the settings and, unless Settings leaves them out, the user's
-books and in-browser engines. Pulled books are left out, because a pull fetches them again. A merge adds what is new, and takes the copy
+books and uploaded engines. Downloaded books and downloaded engines are left out, because a download fetches them again. A merge adds what is new, and takes the copy
 with more games when one copy is the other with games added. It asks about every other difference: keep this
 browser's copy, replace it, or keep both. At startup, a mirror folder that holds nothing this browser lacks
 receives this browser's changes. Any other folder waits for the user to review it. After a reload the browser asks

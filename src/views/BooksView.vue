@@ -27,10 +27,10 @@ const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** how many listed books show while the rest are folded away */
 const LISTED_SHOWN = 5;
 const listedOpen = ref(false);
-/** the listed books, those in this browser first, each group in the list's order */
+/** the listed books, downloaded ones first, each group in the list's order */
 const listed = computed(() => [
-  ...books.list.filter((b) => books.pulled.has(b.id)),
-  ...books.list.filter((b) => !books.pulled.has(b.id)),
+  ...books.list.filter((b) => books.downloaded.has(b.id)),
+  ...books.list.filter((b) => !books.downloaded.has(b.id)),
 ]);
 const listedRows = computed(() =>
   listedOpen.value ? listed.value : listed.value.slice(0, LISTED_SHOWN),
@@ -58,7 +58,7 @@ function dropped(e: DragEvent): void {
 </script>
 
 <template>
-  <PageHeader title="Books" sub="pulled on demand or imported locally · stored in browser" />
+  <PageHeader title="Books" sub="downloaded on demand or imported locally · stored in browser" />
   <div v-if="books.error" class="mb-3 text-bad">{{ books.error }}</div>
 
   <Panel title="Listed" note="pinned by sha256">
@@ -101,14 +101,14 @@ function dropped(e: DragEvent): void {
                   {{ Math.round((100 * (books.progress.get(b.id) ?? 0)) / b.zipBytes) }}%
                 </span>
               </template>
-              <template v-else-if="books.pulled.has(b.id)">
-                <span class="mr-2 text-dense text-good">In browser</span>
-                <button class="btn-sm" title="Remove from browser" @click="books.remove(b)">
+              <template v-else-if="books.downloaded.has(b.id)">
+                <span class="mr-2 text-dense text-good">Downloaded</span>
+                <button class="btn-sm" title="Remove download" @click="books.remove(b)">
                   <Trash2 :size="13" />
                 </button>
               </template>
-              <button v-else class="btn-sm" @click="books.pull(b)">
-                <Download :size="13" /> Pull
+              <button v-else class="btn-sm" @click="books.download(b)">
+                <Download :size="13" /> Download
               </button>
             </td>
           </tr>
@@ -203,7 +203,7 @@ function dropped(e: DragEvent): void {
   </Panel>
 
   <p class="text-dense text-faint">
-    Pulled books are verified by sha256. Local books are validated before saving.
+    Downloaded books are verified by sha256. Local books are validated before saving.
     <template v-if="books.storage">
       Storage: {{ bytes(books.storage.usage) }} of {{ bytes(books.storage.quota) }}.
     </template>

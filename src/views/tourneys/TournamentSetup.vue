@@ -9,6 +9,7 @@ import HelpTip from '../../components/HelpTip.vue';
 import OpeningSelect from '../../components/OpeningSelect.vue';
 import Segmented from '../../components/Segmented.vue';
 import { resolveControl } from '../../chess/clock.ts';
+import { familyOf, ratingsByEngine } from '../../engine/filter.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
 import {
   defaultMultiElimRounds,
@@ -31,13 +32,7 @@ import NodesControlNotice from './NodesControlNotice.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
 import { groupOf } from './overview.ts';
 import { isFormatKind, type RunTypeId } from './runTypes.ts';
-import {
-  autoLadder,
-  familyOf,
-  ratingsByEngine,
-  referenceEloOf,
-  type LadderRung,
-} from './picker.ts';
+import { autoLadder, referenceEloOf, type LadderRung } from './picker.ts';
 import { cloneName } from './show.ts';
 
 const tournaments = useTournaments();
@@ -377,7 +372,7 @@ function reset(): void {
   meMaxRounds.value = 6;
   meMaxRoundsEdited.value = false;
   control.value = '10+0.1';
-  book.value = books.pulled.has('8moves_v3.pgn') ? '8moves_v3.pgn' : '';
+  book.value = books.downloaded.has('8moves_v3.pgn') ? '8moves_v3.pgn' : '';
   adjudicationChoice.value = 'standard';
   concurrencyEdited.value = false;
   concurrency.value = defaultConcurrency();

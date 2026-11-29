@@ -31,14 +31,15 @@ The rows for **release**, **own engine**, **WASI build** and **condition** quote
 - **Fonts:** Use bundled Geist (`--font-sans`) across the UI, with `.num` for proportional tabular figures (tables, clocks, stats, SAN moves, time controls, UCI options). Reserve `.mono` for code literals (hashes, commits, CLI commands, `.wasm` filenames, raw FEN/PGN, license text).
 - **Standard words:**
 
-| Concept                | Use                                       | Avoid                                  |
-| ---------------------- | ----------------------------------------- | -------------------------------------- |
-| Browser storage        | `in browser`, `browser storage`           | `here`, `kept in this browser`         |
-| User-uploaded engines  | `Uploaded`, `Uploaded engines`            | `In browser`, `In-browser engines`     |
-| User-uploaded books    | `local books`                             | `Yours`, `a book of yours`             |
-| Parallel games / slots | `concurrent`                              | `at once`                              |
-| Loading / polling      | `Loading…`, `Retry`, `Refresh`, `Updated` | `Reading…`, `Read again`, `read HH:MM` |
-| Saving / validation    | `Saving…`, `Invalid …`                    | `Keeping…`, `does not read`            |
+| Concept                | Use                                                            | Avoid                                      |
+| ---------------------- | -------------------------------------------------------------- | ------------------------------------------ |
+| Browser storage        | `in browser`, `browser storage`                                | `here`, `kept in this browser`             |
+| Downloaded assets      | `Downloaded`, `Download`, `Remove download`, `Clear downloads` | `Pulled`, `Pull`, `Engine cache`, `Cached` |
+| User-uploaded engines  | `Uploaded`, `Uploaded engines`                                 | `In browser`, `In-browser engines`         |
+| User-uploaded books    | `local books`                                                  | `Yours`, `a book of yours`                 |
+| Parallel games / slots | `concurrent`                                                   | `at once`                                  |
+| Loading / polling      | `Loading…`, `Retry`, `Refresh`, `Updated`                      | `Reading…`, `Read again`, `read HH:MM`     |
+| Saving / validation    | `Saving…`, `Invalid …`                                         | `Keeping…`, `does not read`                |
 
 ## Rules
 
@@ -51,7 +52,7 @@ The rows for **release**, **own engine**, **WASI build** and **condition** quote
 - **Every engine runs in one host, `vendor/uci-over-wasi/`.** It is a copy of uci-over-wasi's host, so fix it in uci-over-wasi.
 - **After a fix in uci-over-wasi, refresh the copy** with the command that the copy's `README.md` states.
 - **Add a book to `books.json` with `bun run books add`.** It checks the book against its repo's own record where one exists.
-- **The browser pulls each book from its repo at the pinned commit.** The app serves no copy of a book.
+- **The browser downloads each book from its repo at the pinned commit.** The app serves no copy of a book.
 - **Keep games and books in OPFS or IndexedDB.** localStorage holds about 5 MB, so it keeps only settings.
 - **Serve the app cross-origin isolated.** Without isolation, no engine runs threads, and the Worker uses a slower input mode.
 - **A host that cannot send the isolation headers gets them from `public/isolation-sw.js`.** The page reloads once on a first visit.

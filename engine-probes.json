@@ -1,0 +1,4178 @@
+{
+  "format": 1,
+  "probes": {
+    "c1e8a82f0a03a4b81a2a7ed62789f0a9a7081db96b7badfdd78fd6ca185c0d5e": {
+      "idName": "Altair 7.0.0",
+      "idAuthor": "Alexander Tian",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UseNNUE",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "92489eb0c6b12e73c25d06666b7412433e3bf1bc248405a4cc53059d6263758b": {
+      "idName": "Avalanche 5.0.0",
+      "idAuthor": "Yinuo Huang",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "AspirationDeltaPercent",
+          "type": "spin",
+          "defaultValue": "29",
+          "range": "10..60",
+          "min": 10,
+          "max": 60
+        },
+        {
+          "name": "AspirationDepth",
+          "type": "spin",
+          "defaultValue": "6",
+          "range": "4..9",
+          "min": 4,
+          "max": 9
+        },
+        {
+          "name": "AspirationWindow",
+          "type": "spin",
+          "defaultValue": "12",
+          "range": "5..30",
+          "min": 5,
+          "max": 30
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Contempt",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-100..100",
+          "min": -100,
+          "max": 100
+        },
+        {
+          "name": "ContHistWeight1",
+          "type": "spin",
+          "defaultValue": "194",
+          "range": "32..256",
+          "min": 32,
+          "max": 256
+        },
+        {
+          "name": "ContHistWeight2",
+          "type": "spin",
+          "defaultValue": "133",
+          "range": "32..256",
+          "min": 32,
+          "max": 256
+        },
+        {
+          "name": "ContHistWeight4",
+          "type": "spin",
+          "defaultValue": "128",
+          "range": "32..256",
+          "min": 32,
+          "max": 256
+        },
+        {
+          "name": "EvalScale",
+          "type": "spin",
+          "defaultValue": "1000",
+          "range": "500..2000",
+          "min": 500,
+          "max": 2000
+        },
+        {
+          "name": "FPBase",
+          "type": "spin",
+          "defaultValue": "51",
+          "range": "20..200",
+          "min": 20,
+          "max": 200
+        },
+        {
+          "name": "FPDepth",
+          "type": "spin",
+          "defaultValue": "8",
+          "range": "4..12",
+          "min": 4,
+          "max": 12
+        },
+        {
+          "name": "FPMargin",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "20..160",
+          "min": 20,
+          "max": 160
+        },
+        {
+          "name": "HistoryBonusMax",
+          "type": "spin",
+          "defaultValue": "1997",
+          "range": "768..3072",
+          "min": 768,
+          "max": 3072
+        },
+        {
+          "name": "HistoryBonusMultiplier",
+          "type": "spin",
+          "defaultValue": "404",
+          "range": "160..700",
+          "min": 160,
+          "max": 700
+        },
+        {
+          "name": "HistoryBonusOffset",
+          "type": "spin",
+          "defaultValue": "329",
+          "range": "0..768",
+          "min": 0,
+          "max": 768
+        },
+        {
+          "name": "HistoryGravityMax",
+          "type": "spin",
+          "defaultValue": "15649",
+          "range": "8192..29000",
+          "min": 8192,
+          "max": 29000
+        },
+        {
+          "name": "HistPruningDepth",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "2..8",
+          "min": 2,
+          "max": 8
+        },
+        {
+          "name": "HistPruningMargin",
+          "type": "spin",
+          "defaultValue": "1713",
+          "range": "600..4000",
+          "min": 600,
+          "max": 4000
+        },
+        {
+          "name": "IIRDepth",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "2..5",
+          "min": 2,
+          "max": 5
+        },
+        {
+          "name": "LMPBase",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "1..8",
+          "min": 1,
+          "max": 8
+        },
+        {
+          "name": "LMPDepth",
+          "type": "spin",
+          "defaultValue": "5",
+          "range": "3..8",
+          "min": 3,
+          "max": 8
+        },
+        {
+          "name": "LMPImprovingBase",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "LMPImprovingPercent",
+          "type": "spin",
+          "defaultValue": "47",
+          "range": "20..100",
+          "min": 20,
+          "max": 100
+        },
+        {
+          "name": "LMPMultiplier",
+          "type": "spin",
+          "defaultValue": "73",
+          "range": "50..180",
+          "min": 50,
+          "max": 180
+        },
+        {
+          "name": "LMRBias",
+          "type": "spin",
+          "defaultValue": "644",
+          "range": "300..900",
+          "min": 300,
+          "max": 900
+        },
+        {
+          "name": "LMRCheck",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "LMRCutnode",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..3",
+          "min": 0,
+          "max": 3
+        },
+        {
+          "name": "LMRDepth",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "2..5",
+          "min": 2,
+          "max": 5
+        },
+        {
+          "name": "LMRHistoryDivisor",
+          "type": "spin",
+          "defaultValue": "8020",
+          "range": "3072..16384",
+          "min": 3072,
+          "max": 16384
+        },
+        {
+          "name": "LMRImproving",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "LMRMinMoveNonPV",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "1..6",
+          "min": 1,
+          "max": 6
+        },
+        {
+          "name": "LMRMinMovePV",
+          "type": "spin",
+          "defaultValue": "5",
+          "range": "2..8",
+          "min": 2,
+          "max": 8
+        },
+        {
+          "name": "LMRNonPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "LMRTTDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "LMRWeight",
+          "type": "spin",
+          "defaultValue": "457",
+          "range": "250..700",
+          "min": 250,
+          "max": 700
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "25",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "MovepickSEEMargin",
+          "type": "spin",
+          "defaultValue": "91",
+          "range": "0..220",
+          "min": 0,
+          "max": 220
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "NMPBase",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "2..6",
+          "min": 2,
+          "max": 6
+        },
+        {
+          "name": "NMPBetaDivisor",
+          "type": "spin",
+          "defaultValue": "171",
+          "range": "90..320",
+          "min": 90,
+          "max": 320
+        },
+        {
+          "name": "NMPBetaMax",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "2..8",
+          "min": 2,
+          "max": 8
+        },
+        {
+          "name": "NMPDepth",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "2..6",
+          "min": 2,
+          "max": 6
+        },
+        {
+          "name": "NMPDepthFactor",
+          "type": "spin",
+          "defaultValue": "76",
+          "range": "32..128",
+          "min": 32,
+          "max": 128
+        },
+        {
+          "name": "NMPImprovingMargin",
+          "type": "spin",
+          "defaultValue": "98",
+          "range": "20..160",
+          "min": 20,
+          "max": 160
+        },
+        {
+          "name": "NMPVerifyDepth",
+          "type": "spin",
+          "defaultValue": "12",
+          "range": "8..18",
+          "min": 8,
+          "max": 18
+        },
+        {
+          "name": "NMPVerifyPlyFactor",
+          "type": "spin",
+          "defaultValue": "70",
+          "range": "40..100",
+          "min": 40,
+          "max": 100
+        },
+        {
+          "name": "NodeTmBase",
+          "type": "spin",
+          "defaultValue": "144",
+          "range": "100..250",
+          "min": 100,
+          "max": 250
+        },
+        {
+          "name": "NodeTmDepth",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "2..8",
+          "min": 2,
+          "max": 8
+        },
+        {
+          "name": "NodeTmMax",
+          "type": "spin",
+          "defaultValue": "200",
+          "range": "110..350",
+          "min": 110,
+          "max": 350
+        },
+        {
+          "name": "NodeTmMin",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "20..90",
+          "min": 20,
+          "max": 90
+        },
+        {
+          "name": "NodeTmMultiplier",
+          "type": "spin",
+          "defaultValue": "174",
+          "range": "80..260",
+          "min": 80,
+          "max": 260
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "ProbCutDepth",
+          "type": "spin",
+          "defaultValue": "5",
+          "range": "3..8",
+          "min": 3,
+          "max": 8
+        },
+        {
+          "name": "ProbCutMargin",
+          "type": "spin",
+          "defaultValue": "237",
+          "range": "100..400",
+          "min": 100,
+          "max": 400
+        },
+        {
+          "name": "ProbCutReduction",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "3..6",
+          "min": 3,
+          "max": 6
+        },
+        {
+          "name": "ProbCutTTDepthMargin",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "1..5",
+          "min": 1,
+          "max": 5
+        },
+        {
+          "name": "QSSEEMargin",
+          "type": "spin",
+          "defaultValue": "28",
+          "range": "0..120",
+          "min": 0,
+          "max": 120
+        },
+        {
+          "name": "RazoringBase",
+          "type": "spin",
+          "defaultValue": "126",
+          "range": "20..180",
+          "min": 20,
+          "max": 180
+        },
+        {
+          "name": "RazoringDepth",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "1..5",
+          "min": 1,
+          "max": 5
+        },
+        {
+          "name": "RazoringMargin",
+          "type": "spin",
+          "defaultValue": "212",
+          "range": "120..450",
+          "min": 120,
+          "max": 450
+        },
+        {
+          "name": "RFPDepth",
+          "type": "spin",
+          "defaultValue": "8",
+          "range": "5..12",
+          "min": 5,
+          "max": 12
+        },
+        {
+          "name": "RFPImprovingDeduction",
+          "type": "spin",
+          "defaultValue": "102",
+          "range": "20..150",
+          "min": 20,
+          "max": 150
+        },
+        {
+          "name": "RFPMultiplier",
+          "type": "spin",
+          "defaultValue": "85",
+          "range": "30..130",
+          "min": 30,
+          "max": 130
+        },
+        {
+          "name": "SEBetaMultiplier",
+          "type": "spin",
+          "defaultValue": "87",
+          "range": "30..220",
+          "min": 30,
+          "max": 220
+        },
+        {
+          "name": "SECutnodeReduction",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..3",
+          "min": 0,
+          "max": 3
+        },
+        {
+          "name": "SEDepth",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "5..10",
+          "min": 5,
+          "max": 10
+        },
+        {
+          "name": "SEDoubleMargin",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "10..90",
+          "min": 10,
+          "max": 90
+        },
+        {
+          "name": "SEENoisyMargin",
+          "type": "spin",
+          "defaultValue": "34",
+          "range": "10..90",
+          "min": 10,
+          "max": 90
+        },
+        {
+          "name": "SEEPruningDepth",
+          "type": "spin",
+          "defaultValue": "8",
+          "range": "4..12",
+          "min": 4,
+          "max": 12
+        },
+        {
+          "name": "SEEQuietMargin",
+          "type": "spin",
+          "defaultValue": "45",
+          "range": "15..110",
+          "min": 15,
+          "max": 110
+        },
+        {
+          "name": "SEFailHighReduction",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "SETripleMargin",
+          "type": "spin",
+          "defaultValue": "89",
+          "range": "30..200",
+          "min": 30,
+          "max": 200
+        },
+        {
+          "name": "SETTDepthMargin",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "1..5",
+          "min": 1,
+          "max": 5
+        },
+        {
+          "name": "Skill Level",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..20",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "TmHardFactor",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "32..140",
+          "min": 32,
+          "max": 140
+        },
+        {
+          "name": "TmScoreJumpMultiplier",
+          "type": "spin",
+          "defaultValue": "110",
+          "range": "100..150",
+          "min": 100,
+          "max": 150
+        },
+        {
+          "name": "TmScoreJumpThreshold",
+          "type": "spin",
+          "defaultValue": "14",
+          "range": "5..40",
+          "min": 5,
+          "max": 40
+        },
+        {
+          "name": "TmSoftFactor",
+          "type": "spin",
+          "defaultValue": "37",
+          "range": "18..70",
+          "min": 18,
+          "max": 70
+        },
+        {
+          "name": "TmStabilityBase",
+          "type": "spin",
+          "defaultValue": "110",
+          "range": "95..135",
+          "min": 95,
+          "max": 135
+        },
+        {
+          "name": "TmStabilityMin",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "30..70",
+          "min": 30,
+          "max": 70
+        },
+        {
+          "name": "TmStabilityMultiplier",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "1..8",
+          "min": 1,
+          "max": 8
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Elo",
+          "type": "spin",
+          "defaultValue": "3000",
+          "range": "1320..3000",
+          "min": 1320,
+          "max": 3000
+        },
+        {
+          "name": "UCI_LimitStrength",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "39b4ab698357cd040222c3563f6624baf229e63c686a17283865d9f893151543": {
+      "idName": "BBC 1.1",
+      "idAuthor": "Code Monkey King",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "4..128",
+          "min": 4,
+          "max": 128
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": false,
+      "goNodesDetail": "Timed out after 4 s"
+    },
+    "29349f2d51224c3a2e6b3fdda0193c8474e3fcb7e64cb3e98e3c33cd0cc847e1": {
+      "idName": "Black Marlin 9.0",
+      "idAuthor": "Doruk S.",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "8d71d5affe6da7b63b61087c3d16ca9943d5c27ba1b0930b419ac32280162da1": {
+      "idName": "Blunder 8.5.5",
+      "idAuthor": "Christian Dean",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "BookMoveDelay",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..10",
+          "min": 0,
+          "max": 10
+        },
+        {
+          "name": "BookPath",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Clear Counters",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Clear History",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Clear Killers",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "UseBook",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "e752f346d339fe854323db773ed76275796287010b033af9c703485417d19e28": {
+      "idName": "Caissa 2.0 legacy",
+      "idAuthor": "Michal Witanowski",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "ColorConsoleOutput",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "EvalFile",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "EvalRandomization",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..280",
+          "min": 1,
+          "max": 280
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "6",
+          "range": "4..7",
+          "min": 4,
+          "max": 7
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UseSAN",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "d091c17938593f2b78290fac51cf15c700fcd10a58b90af18fdfbb6d8c301fcc": {
+      "idName": "Carp 3.0.1",
+      "idAuthor": "Andrea Sgobbi",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "00829ca3f5eec441dda0082682efe810adbc47c93c0f916558f30a35d49a0483": {
+      "idName": "Cinder 0.6.1",
+      "idAuthor": "Bruno Dutra",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "0..1024",
+          "min": 0,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "6582eceffef7fc9eb79023cd998b216ccf14fe36873402cc8528bed8b154fdde": {
+      "idName": "Cinnamon 2.4",
+      "idAuthor": "Giuseppe Cannella",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "GaviotaTbCache",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "GaviotaTbPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "GaviotaTbScheme",
+          "type": "combo",
+          "defaultValue": "cp4",
+          "range": "none, cp1, cp2, cp3, cp4",
+          "vars": ["none", "cp1", "cp2", "cp3", "cp4"]
+        },
+        {
+          "name": "Nullmove",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "TB Pieces installed",
+          "type": "combo",
+          "defaultValue": "3",
+          "range": "none, 3, 4, 5",
+          "vars": ["none", "3", "4", "5"]
+        },
+        {
+          "name": "TB Restart",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Timed out after 4 s"
+    },
+    "58ae72e394e54fbb4a2760e583e403033456442e60859447df3b3d4934e349b5": {
+      "idName": "Clover 9.1",
+      "idAuthor": "Luca Metehau",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "8",
+          "range": "2..1024",
+          "min": 2,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "MinNodes",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..255",
+          "min": 1,
+          "max": 255
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "460c8e0499809fcfbcbba0e989a46470f65ef565f4194826171f4b01384da9f8": {
+      "idName": "Clovis III",
+      "idAuthor": "Jonathan McDermid",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Searched 1,306,843 nodes (cap 250,000)"
+    },
+    "8e542eba2c24136ae0da2eeb992e8d16f08785c623337e5bf3e2acd3e01584aa": {
+      "idName": "Combusken 2.0.0",
+      "idAuthor": "Marcin Henryk Bartkowiak",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "4..1024",
+          "min": 4,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..128",
+          "min": 1,
+          "max": 128
+        },
+        {
+          "name": "PawnHash",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..8",
+          "min": 0,
+          "max": 8
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Timed out after 4 s"
+    },
+    "72b235bf1003372e0c0ed8075d1014440cd10ade306466a5f2748a9385c8530c": {
+      "idName": "Ethereal 12.75",
+      "idAuthor": "Andrew Grant, Alayan & Laldon",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "2..1024",
+          "min": 2,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "AnalysisMode",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "ContemptComplexity",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-100..100",
+          "min": -100,
+          "max": 100
+        },
+        {
+          "name": "ContemptDrawPenalty",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-300..300",
+          "min": -300,
+          "max": 300
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..127",
+          "min": 0,
+          "max": 127
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "e4b6fba472a98fa56fbdb867c18c61b3e286c66558402328d4332e3b363e2174": {
+      "idName": "Floyd 0.9",
+      "idAuthor": "Marcel van Kervinck",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "128",
+          "range": "0..1024",
+          "min": 0,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "50ef75ab5149d975e15dbceeca81fc5f044050f92f0e48d1212118e9cad816e8": {
+      "idName": "Glaurung 2.2",
+      "idAuthor": "Tord Romstad",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "4..1024",
+          "min": 4,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Aggressiveness",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Bishop Check Bonus",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "Book File",
+          "type": "string",
+          "defaultValue": "book.bin",
+          "range": ""
+        },
+        {
+          "name": "Check Extension (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Check Extension (PV nodes)",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Cowardice",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Discovered Check Bonus",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "0..8",
+          "min": 0,
+          "max": 8
+        },
+        {
+          "name": "Full Depth Moves (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "Full Depth Moves (PV nodes)",
+          "type": "spin",
+          "defaultValue": "14",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "Futility Margin 0",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "Futility Margin 1",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "Futility Margin 2",
+          "type": "spin",
+          "defaultValue": "200",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "Futility Pruning (Main Search)",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Futility Pruning (Quiescence Search)",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "King Safety Coefficient",
+          "type": "spin",
+          "defaultValue": "40",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "King Safety Curve",
+          "type": "combo",
+          "defaultValue": "Quadratic",
+          "range": "Quadratic, Linear",
+          "vars": ["Quadratic", "Linear"]
+        },
+        {
+          "name": "King Safety Max Slope",
+          "type": "spin",
+          "defaultValue": "30",
+          "range": "10..100",
+          "min": 10,
+          "max": 100
+        },
+        {
+          "name": "King Safety Max Value",
+          "type": "spin",
+          "defaultValue": "500",
+          "range": "100..1000",
+          "min": 100,
+          "max": 1000
+        },
+        {
+          "name": "King Safety X Intercept",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..20",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "Knight Check Bonus",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "Mate Threat Bonus",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "0..8",
+          "min": 0,
+          "max": 8
+        },
+        {
+          "name": "Mate Threat Extension (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Mate Threat Extension (PV nodes)",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Maximum Number of Threads per Split Point",
+          "type": "spin",
+          "defaultValue": "5",
+          "range": "4..8",
+          "min": 4,
+          "max": 8
+        },
+        {
+          "name": "Maximum Razoring Depth",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "Minimum Split Depth",
+          "type": "spin",
+          "defaultValue": "4",
+          "range": "4..7",
+          "min": 4,
+          "max": 7
+        },
+        {
+          "name": "Mobility (Endgame)",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Mobility (Middle Game)",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..500",
+          "min": 1,
+          "max": 500
+        },
+        {
+          "name": "OwnBook",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Passed Pawn Extension (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Passed Pawn Extension (PV nodes)",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Passed Pawns (Endgame)",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Passed Pawns (Middle Game)",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Pawn Endgame Extension (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Pawn Endgame Extension (PV nodes)",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Pawn Push to 7th Extension (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Pawn Push to 7th Extension (PV nodes)",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Pawn Structure (Endgame)",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Pawn Structure (Middle Game)",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Queen Check Bonus",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "Queen Contact Check Bonus",
+          "type": "spin",
+          "defaultValue": "3",
+          "range": "0..8",
+          "min": 0,
+          "max": 8
+        },
+        {
+          "name": "Randomness",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..10",
+          "min": 0,
+          "max": 10
+        },
+        {
+          "name": "Razoring Margin",
+          "type": "spin",
+          "defaultValue": "300",
+          "range": "150..600",
+          "min": 150,
+          "max": 600
+        },
+        {
+          "name": "Rook Check Bonus",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..4",
+          "min": 0,
+          "max": 4
+        },
+        {
+          "name": "Search Log Filename",
+          "type": "string",
+          "defaultValue": "SearchLog.txt",
+          "range": ""
+        },
+        {
+          "name": "Selective Plies",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..10",
+          "min": 0,
+          "max": 10
+        },
+        {
+          "name": "Single Reply Extension (non-PV nodes)",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Single Reply Extension (PV nodes)",
+          "type": "spin",
+          "defaultValue": "2",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "Space",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..200",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "name": "Threat Depth",
+          "type": "spin",
+          "defaultValue": "5",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowCurrLine",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Use Search Log",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "66eacbd1e0d9acdd47ed66040429cef5497c889306291d105a349a76379609b2": {
+      "idName": "Halogen 16.0.0",
+      "idAuthor": "Kieren Pearson",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "OutputLevel",
+          "type": "combo",
+          "defaultValue": "Default",
+          "range": "None, Minimal, Default",
+          "vars": ["None", "Minimal", "Default"]
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "8ed0eec353510632e8551140c9f2faa5573452e68677ca98d421164751a2e2de": {
+      "idName": "Koivisto 9.0",
+      "idAuthor": "K. Kahre, F. Eggers",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "BookPath",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "MoveOverheadType",
+          "type": "combo",
+          "defaultValue": "PerMove",
+          "range": "PerMove, PerGame",
+          "vars": ["PerMove", "PerGame"]
+        },
+        {
+          "name": "OwnBook",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "020cb188726bd0a2f9e050c7eff08585b844e74e1986ad251ee4acb82c405328": {
+      "idName": "Laser 1.7",
+      "idAuthor": "Jeffrey An and Michael An",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "BufferTime",
+          "type": "spin",
+          "defaultValue": "300",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "ScaleKingSafety",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..500",
+          "min": 0,
+          "max": 500
+        },
+        {
+          "name": "ScaleMaterial",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..500",
+          "min": 0,
+          "max": 500
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "e23b091a8f331180520f615994f4268c6f891f1858e6145e23734532f6183df6": {
+      "idName": "Mantissa v3.7.2",
+      "idAuthor": "jtwright",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "1..1000",
+          "min": 1,
+          "max": 1000
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Timed out after 4 s"
+    },
+    "82bbf213b647bea03f91c6615043075e3feb9e6d2c225f5397afff2cafd415d7": {
+      "idName": "Marvin 6.3.0",
+      "idAuthor": "Martin Danielsson",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "EvalFile",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "LogLevel",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..2",
+          "min": 0,
+          "max": 2
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "0..2000",
+          "min": 0,
+          "max": 2000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..32",
+          "min": 1,
+          "max": 32
+        },
+        {
+          "name": "OwnBook",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UseNNUE",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "634d1a08cd7acfd4441f8c7cb3b89c7445f3153b51f3cefe27e943b12bfa831b": {
+      "idName": "Patricia 5.0",
+      "idAuthor": "Adam Kulju",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..255",
+          "min": 1,
+          "max": 255
+        },
+        {
+          "name": "Skill_Level",
+          "type": "spin",
+          "defaultValue": "21",
+          "range": "1..21",
+          "min": 1,
+          "max": 21
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "null",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Elo",
+          "type": "spin",
+          "defaultValue": "3001",
+          "range": "500..3001",
+          "min": 500,
+          "max": 3001
+        },
+        {
+          "name": "UCI_LimitStrength",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "1d2f4389b662b0773e38a3f0380201a33079c6033cbf47472d3300e0c5cb0047": {
+      "idName": "pawnocchio 2.0",
+      "idAuthor": "Jonathan Hallström",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Contempt",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-10000..10000",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "name": "EnableWeirdTCs",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "MinDepth",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..255",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "Minimal",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "1..10000",
+          "min": 1,
+          "max": 10000
+        },
+        {
+          "name": "NormalizeEval",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "SoftNodes",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..255",
+          "min": 1,
+          "max": 255
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "276dda4037445d7af42ef6cc61ca5ebbb1dedc1541dab8fd4daea083ba5d4139": {
+      "idName": "PlentyChess 8.0.0",
+      "idAuthor": "Yoshie2000",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Datagen",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Minimal",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "10..10000",
+          "min": 10,
+          "max": 10000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..218",
+          "min": 1,
+          "max": 218
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..7",
+          "min": 0,
+          "max": 7
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "807c65abe304d3115107dd84861a39b4cd07af3d0fdc997dc9b61ce4c673e706": {
+      "idName": "Prune 4.0.1",
+      "idAuthor": "tgirolami09 & jbienvenue",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimal",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "nnueFile",
+          "type": "string",
+          "defaultValue": "embed",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..7",
+          "min": 0,
+          "max": 7
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "27cfa7d1267dd212ace12db979fcdbf68ffc09fea7f6286be228688b161e5a94": {
+      "idName": "Pulse C++ 1.7.1",
+      "idAuthor": "Phokham Nonava",
+      "options": [],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": false
+    },
+    "cb996e3214b8f22974a5a23013acee4c781fb3e7cead61683950b1f0f249e3f3": {
+      "idName": "RatchetHCE 0.4.0",
+      "idAuthor": "the Ratchet contributors",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "128",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "TimeRecord",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "f4ed2336c244fd1d07148ba61ccaea6087a20d6208364b9156b6a32332b7f727": {
+      "idName": "Renegade 1.3.0",
+      "idAuthor": "Krisztian Peocz",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "9b02c7b7892ff46d538de8e8b1be2b6fdeb4cc65d4380778430d37334052279e": {
+      "idName": "Rustic Alpha 3.0.0",
+      "idAuthor": "Marcel Vanthoor",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "0..1024",
+          "min": 0,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "07e4d4f96616502eb179fffea8b5de6f15b118d3673478ae6087f947251beb01": {
+      "idName": "Sentinel 2.0",
+      "idAuthor": "Daniel Samek",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "128",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Timed out after 4 s"
+    },
+    "e27775ab81f5d063054efd677f2d1706197affc907f4d2f6e14b09bab5178776": {
+      "idName": "Simbelmyne 1.10.0",
+      "idAuthor": "Sam Roelants",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "4..1024",
+          "min": 4,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "c26208a41ed4e3208998a66070b879679b6b30507fb502e135099b65be929fd6": {
+      "idName": "Stash v9.0.1",
+      "idAuthor": "Morgan Houppin (@mhouppin)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..4096",
+          "min": 1,
+          "max": 4096
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "0c0908f0f915f7b385f25dea440fb12bdf0ece94ac4ae9fd537fa60aafb9c40b": {
+      "idName": "Stash v11.0.1",
+      "idAuthor": "Morgan Houppin (@mhouppin)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "821189d27b2012c3e59a2c552bffe1c2902f76bb228affd1c68ea59e93fa1d55": {
+      "idName": "Stash v13.0.1",
+      "idAuthor": "Morgan Houppin (@mhouppin)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "dc5f6788b1cbb41c8e072d58afd592ba7f1063737213e15e963e696ba39abbb0": {
+      "idName": "Stash v15.3",
+      "idAuthor": "Morgan Houppin (@mhouppin)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "722daaf2a1da6b6464fa4e246bb9c633b6fac1800b9f21dfb5cf75c6f3edc2c7": {
+      "idName": "Stash v19.0",
+      "idAuthor": "Morgan Houppin (@mhouppin)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "0f07145fbb10463be89c166b3f1421139ee67ad18674e057e4e08a33def33b8d": {
+      "idName": "Stash v21.0",
+      "idAuthor": "Morgan Houppin (@mhouppin)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "ec23d61857cd45c26c24ca9a9ec215d5a8a2d6aa64ce2ae38a69a29f278221eb": {
+      "idName": "Stash v25.0",
+      "idAuthor": "Morgan Houppin",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..500",
+          "min": 1,
+          "max": 500
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "6fb3222c607993f1c59cb92e2f1e0193c43feaab6180ce74e4a07bdeded56ed5": {
+      "idName": "Stash v30.0",
+      "idAuthor": "Morgan Houppin",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "100",
+          "range": "0..30000",
+          "min": 0,
+          "max": 30000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..500",
+          "min": 1,
+          "max": 500
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "5d4846d5597fdcc189ee241991930feb45ea4a148fea81d859b3f104bc177856": {
+      "idName": "Stash v37.0",
+      "idAuthor": "Morgan Houppin et al. (see AUTHORS file)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "30",
+          "range": "1..5000",
+          "min": 1,
+          "max": 5000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..500",
+          "min": 1,
+          "max": 500
+        },
+        {
+          "name": "NormalizeScore",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "04aa397cf7934040e9c4cb82d52bb4d6e874dfa2c6a161ba98da5510ce030ef4": {
+      "idName": "Stockfish 10 64 POPCNT",
+      "idAuthor": "T. Romstad, M. Costalba, J. Kiiski, G. Linscott",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Analysis Contempt",
+          "type": "combo",
+          "defaultValue": "Both",
+          "range": "Off, White, Black, Both",
+          "vars": ["Off", "White", "Black", "Both"]
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Contempt",
+          "type": "spin",
+          "defaultValue": "24",
+          "range": "-100..100",
+          "min": -100,
+          "max": 100
+        },
+        {
+          "name": "Debug Log File",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "30",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..500",
+          "min": 1,
+          "max": 500
+        },
+        {
+          "name": "nodestime",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Skill Level",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..20",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "Slow Mover",
+          "type": "spin",
+          "defaultValue": "84",
+          "range": "10..1000",
+          "min": 10,
+          "max": 1000
+        },
+        {
+          "name": "Syzygy50MoveRule",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..7",
+          "min": 0,
+          "max": 7
+        },
+        {
+          "name": "UCI_AnalyseMode",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "c3d7ac93e9762a5fcab9b7e6b9bc751f7eca86e9625ac0a9cbf233c85a9cce04": {
+      "idName": "Stockfish 11 64 POPCNT",
+      "idAuthor": "T. Romstad, M. Costalba, J. Kiiski, G. Linscott",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Analysis Contempt",
+          "type": "combo",
+          "defaultValue": "Both",
+          "range": "Off, White, Black, Both",
+          "vars": ["Off", "White", "Black", "Both"]
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Contempt",
+          "type": "spin",
+          "defaultValue": "24",
+          "range": "-100..100",
+          "min": -100,
+          "max": 100
+        },
+        {
+          "name": "Debug Log File",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Minimum Thinking Time",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "30",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..500",
+          "min": 1,
+          "max": 500
+        },
+        {
+          "name": "nodestime",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Skill Level",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..20",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "Slow Mover",
+          "type": "spin",
+          "defaultValue": "84",
+          "range": "10..1000",
+          "min": 10,
+          "max": 1000
+        },
+        {
+          "name": "Syzygy50MoveRule",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..7",
+          "min": 0,
+          "max": 7
+        },
+        {
+          "name": "UCI_AnalyseMode",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Elo",
+          "type": "spin",
+          "defaultValue": "1350",
+          "range": "1350..2850",
+          "min": 1350,
+          "max": 2850
+        },
+        {
+          "name": "UCI_LimitStrength",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "e96701cfaf856db3d0e61687c516a4edfedc0ebb24c3ee0f8ca505c1a8d48afb": {
+      "idName": "Stockfish 19",
+      "idAuthor": "the Stockfish developers (see AUTHORS file)",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Debug Log File",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "EvalFile",
+          "type": "string",
+          "defaultValue": "nn-1a298aa575a0.nnue",
+          "range": ""
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "10",
+          "range": "0..5000",
+          "min": 0,
+          "max": 5000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "nodestime",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "NumaPolicy",
+          "type": "string",
+          "defaultValue": "auto",
+          "range": ""
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Skill Level",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..20",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "Syzygy50MoveRule",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..7",
+          "min": 0,
+          "max": 7
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Elo",
+          "type": "spin",
+          "defaultValue": "1320",
+          "range": "1320..3190",
+          "min": 1320,
+          "max": 3190
+        },
+        {
+          "name": "UCI_LimitStrength",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_ShowWDL",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "02bcc1dfad8a64b7facae91f3ebc315e8f7c1ff55c3668d38efc3c51a33b1c09": {
+      "idName": "Texel 1.12 32-bit",
+      "idAuthor": "Peter Osterlund",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "AnalysisAgeHash",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "AnalyzeContempt",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-2000..2000",
+          "min": -2000,
+          "max": 2000
+        },
+        {
+          "name": "AutoContempt",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "BookFile",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "BufferTime",
+          "type": "spin",
+          "defaultValue": "1000",
+          "range": "1..10000",
+          "min": 1,
+          "max": 10000
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Contempt",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-2000..2000",
+          "min": -2000,
+          "max": 2000
+        },
+        {
+          "name": "ContemptFile",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "GaviotaTbCache",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..2047",
+          "min": 1,
+          "max": 2047
+        },
+        {
+          "name": "GaviotaTbPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "MaxNPS",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..10000000",
+          "min": 0,
+          "max": 10000000
+        },
+        {
+          "name": "MinProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "MinProbeDepth6",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "MinProbeDepth6dtz",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "MinProbeDepth7",
+          "type": "spin",
+          "defaultValue": "12",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "MinProbeDepth7dtz",
+          "type": "spin",
+          "defaultValue": "12",
+          "range": "0..100",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..256",
+          "min": 1,
+          "max": 256
+        },
+        {
+          "name": "OwnBook",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "Strength",
+          "type": "spin",
+          "defaultValue": "1000",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "UCI_AnalyseMode",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Elo",
+          "type": "spin",
+          "defaultValue": "1500",
+          "range": "-625..2900",
+          "min": -625,
+          "max": 2900
+        },
+        {
+          "name": "UCI_EngineAbout",
+          "type": "string",
+          "defaultValue": "Texel 1.12 32-bit by Peter Osterlund, see https://github.com/peterosterlund2/texel",
+          "range": ""
+        },
+        {
+          "name": "UCI_LimitStrength",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Opponent",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "UseNullMove",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "96a9dc5824c2cfd8b9ab85e8859b6d7ddd901cec21dc938ac2b1c89b7f6ea4a7": {
+      "idName": "Topple 0.8.1",
+      "idAuthor": "Vincent Tang",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "128",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "MoveOverhead",
+          "type": "spin",
+          "defaultValue": "50",
+          "range": "0..10000",
+          "min": 0,
+          "max": 10000
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "fb44981ec89a6cc302f6d0590d3c84905ae3faf527ac862f19d633b294a20553": {
+      "idName": "Trinket 3.5.0",
+      "idAuthor": "DkeRee",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "0..1024",
+          "min": 0,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Timed out after 4 s"
+    },
+    "4d8ee93a9cabb85d65d898d4c3d94882ccc65e6b375b198a880316c9e47b7cf5": {
+      "idName": "Velvet v8.1.1",
+      "idAuthor": "Martin Honert",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "32",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Clear Hash",
+          "type": "button",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "Move Overhead",
+          "type": "spin",
+          "defaultValue": "20",
+          "range": "0..1000",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..218",
+          "min": 1,
+          "max": 218
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "RatingAdvAdaptiveStyle",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "RatingAdvRiskyStyleThreshold",
+          "type": "spin",
+          "defaultValue": "150",
+          "range": "-10000..10000",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "name": "SimulateThinkingTime",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "Style",
+          "type": "combo",
+          "defaultValue": "Normal",
+          "range": "Normal, Risky",
+          "vars": ["Normal", "Risky"]
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Elo",
+          "type": "spin",
+          "defaultValue": "1225",
+          "range": "1225..3000",
+          "min": 1225,
+          "max": 3000
+        },
+        {
+          "name": "UCI_EngineAbout",
+          "type": "string",
+          "defaultValue": "Velvet Chess Engine (https://github.com/mhonert/velvet-chess)",
+          "range": ""
+        },
+        {
+          "name": "UCI_LimitStrength",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "UCI_Opponent",
+          "type": "string",
+          "defaultValue": "",
+          "range": ""
+        },
+        {
+          "name": "UCI_RatingAdv",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-10000..10000",
+          "min": -10000,
+          "max": 10000
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "afc1f7d36bba1540eeb288ca56f740aa6cb9edf463cc3903df0b8d7ba3883c05": {
+      "idName": "Viridithas 20.0.0-dev",
+      "idAuthor": "Cosmo",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Contempt",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "-10000..10000",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "PrettyPrint",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "SyzygyProbeLimit",
+          "type": "spin",
+          "defaultValue": "7",
+          "range": "0..7",
+          "min": 0,
+          "max": 7
+        },
+        {
+          "name": "UCI_Chess960",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "81f57331aa5d462d12397e733e14559e171568496b60dfe3a0f01c1622f4041c": {
+      "idName": "Wahoo v4.0.0",
+      "idAuthor": "Andrew Hockman",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "16",
+          "range": "0..1024",
+          "min": 0,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Overhead",
+          "type": "spin",
+          "defaultValue": "25",
+          "range": "0..500",
+          "min": 0,
+          "max": 500
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "69ff95bd0de4ec9341cf4962b30c7ba65a4d5012907f3df234943409c9f81def": {
+      "idName": "Xiphos 0.6 SSE",
+      "idAuthor": "Milos Tatarevic",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "128",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Threads",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..1",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        },
+        {
+          "name": "SyzygyPath",
+          "type": "string",
+          "defaultValue": "<empty>",
+          "range": ""
+        },
+        {
+          "name": "SyzygyProbeDepth",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..100",
+          "min": 1,
+          "max": 100
+        }
+      ],
+      "goNodes": "pass",
+      "clock": "pass",
+      "reportsNps": true
+    },
+    "882c599cc39a7c6d8389797ccd3e04f472e6db5dea7fdfe3e35f578db218795c": {
+      "idName": "zurichess neuchatel",
+      "idAuthor": "Alexandru Moșoi",
+      "options": [
+        {
+          "name": "Hash",
+          "type": "spin",
+          "defaultValue": "64",
+          "range": "1..1024",
+          "min": 1,
+          "max": 1024
+        },
+        {
+          "name": "Handicap Level",
+          "type": "spin",
+          "defaultValue": "0",
+          "range": "0..20",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "MultiPV",
+          "type": "spin",
+          "defaultValue": "1",
+          "range": "1..16",
+          "min": 1,
+          "max": 16
+        },
+        {
+          "name": "Ponder",
+          "type": "check",
+          "defaultValue": "true",
+          "range": ""
+        },
+        {
+          "name": "UCI_AnalyseMode",
+          "type": "check",
+          "defaultValue": "false",
+          "range": ""
+        }
+      ],
+      "goNodes": "fail",
+      "clock": "pass",
+      "reportsNps": true,
+      "goNodesDetail": "Timed out after 4 s"
+    }
+  }
+}

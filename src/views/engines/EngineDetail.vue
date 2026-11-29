@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Play,
   RotateCw,
   Search,
@@ -21,7 +22,7 @@ import {
   type WasiCheckReport,
 } from '../../engine/cache.ts';
 import type { Info } from '../../engine/info.ts';
-import type { ServedEngine } from '../../engine/manifest.ts';
+import { IN_BROWSER_SOURCE, type ServedEngine } from '../../engine/manifest.ts';
 import {
   buildBasisLabel,
   cpwUrl,
@@ -31,7 +32,6 @@ import {
 } from '../../engine/meta.ts';
 import { engineResults, type ProbeSuite } from '../../engine/options.ts';
 import { inputMode } from '../../engine/uci.ts';
-import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
 import { useTournaments } from '../../stores/tournaments.ts';
 import { bytes, count, sentence, thousands } from '../../ui/format.ts';
 import { formatShort } from '../tourneys/show.ts';
@@ -39,15 +39,22 @@ import { canSpawnBrowserThreads } from '../../../vendor/uci-over-wasi/check-brow
 import EngineHistory from './EngineHistory.vue';
 import WasiChecker from './WasiChecker.vue';
 
+// ── props and emits ─────────────────────────────────────────────────────────
+
 const props = defineProps<{
   engine: ServedEngine;
   inspection: EngineInspection | undefined;
   probe: EngineProbe | undefined;
   wasi: WasiCheckReport | undefined;
   wasiLoading: boolean;
+  downloaded: boolean;
+  downloading: boolean;
+  downloadError: string;
 }>();
 
 const emit = defineEmits<{
+  download: [engine: ServedEngine];
+  removeDownload: [engine: ServedEngine];
   inspect: [engine: ServedEngine];
   probe: [engine: ServedEngine, suite: ProbeSuite, depth: number];
   stopProbe: [engine: ServedEngine];
@@ -56,41 +63,14 @@ const emit = defineEmits<{
   remove: [engine: ServedEngine];
 }>();
 
-const tournaments = useTournaments();
+// ── metadata ────────────────────────────────────────────────────────────────
+
 const mode = inputMode();
 const threadsOk = canSpawnBrowserThreads();
-
-const DEFAULT_DEPTHS = [8, 10, 12, 14, 16];
-const SUITE_OPTIONS = [
-  { value: 'startpos' as const, label: 'Startpos' },
-  { value: 'three' as const, label: '3 positions' },
-];
-
-const probeDepths = computed(() => props.engine.meta?.probe?.depths ?? DEFAULT_DEPTHS);
-const defaultProbeDepth = computed(() => props.engine.meta?.probe?.defaultDepth ?? 12);
-
-const suite = ref<ProbeSuite>(props.probe?.suite ?? 'startpos');
-const depth = ref(props.probe?.depth ?? defaultProbeDepth.value);
 const copied = ref(false);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** UCI options table opens rolled up on page load and on engine switch, matching EngineHistory.vue. */
-const uciExpanded = ref(false);
-const uciOptionsId = useId();
-
-watch(
-  () => props.engine.id,
-  () => {
-    uciExpanded.value = false;
-    if (props.probe) {
-      suite.value = props.probe.suite;
-      depth.value = props.probe.depth;
-    } else {
-      depth.value = defaultProbeDepth.value;
-    }
-  },
-);
-
+const evalType = computed(() => evalTypeOf(props.engine));
 const hasDualLicense = computed(
   () =>
     Boolean(props.engine.meta?.originalLicense) &&
@@ -117,8 +97,12 @@ async function copySha(): Promise<void> {
   }
 }
 
-const results = computed(() => engineResults(props.engine.id, tournaments.items));
-const evalType = computed(() => evalTypeOf(props.engine));
+// ── UCI options ─────────────────────────────────────────────────────────────
+
+/** UCI options table opens rolled up on page load and on engine switch, matching EngineHistory.vue. */
+const uciExpanded = ref(false);
+const uciOptionsId = useId();
+
 const caps = computed(() => engineCapabilities(props.inspection));
 const fullInspection = computed(() => hasFullInspection(props.inspection));
 const hasUciOptions = computed(() => (props.inspection?.options.length ?? 0) > 0);
@@ -129,6 +113,39 @@ const uciOptionsLabel = computed(() => {
 /** Vue's HTMLAttributes['hidden'] types boolean/string, with until-found keeping options findable via Ctrl+F. */
 const uciOptionsHidden = computed<boolean | 'until-found'>(() =>
   uciExpanded.value ? false : 'until-found',
+);
+const uciPanelNote = computed(() => {
+  if (props.inspection?.state === 'done') {
+    return props.inspection.source === 'manifest' ? 'from manifest' : 'in browser';
+  }
+  return 'on demand';
+});
+
+// ── speed probe ─────────────────────────────────────────────────────────────
+
+const DEFAULT_DEPTHS = [8, 10, 12, 14, 16];
+const SUITE_OPTIONS = [
+  { value: 'startpos' as const, label: 'Startpos' },
+  { value: 'three' as const, label: '3 positions' },
+];
+
+const probeDepths = computed(() => props.engine.meta?.probe?.depths ?? DEFAULT_DEPTHS);
+const defaultProbeDepth = computed(() => props.engine.meta?.probe?.defaultDepth ?? 12);
+
+const suite = ref<ProbeSuite>(props.probe?.suite ?? 'startpos');
+const depth = ref(props.probe?.depth ?? defaultProbeDepth.value);
+
+watch(
+  () => props.engine.id,
+  () => {
+    uciExpanded.value = false;
+    if (props.probe) {
+      suite.value = props.probe.suite;
+      depth.value = props.probe.depth;
+    } else {
+      depth.value = defaultProbeDepth.value;
+    }
+  },
 );
 
 const probeBusy = computed(
@@ -156,11 +173,17 @@ const probeTotals = computed(() => {
 const scoreText = (i: Info | null) =>
   i === null ? '—' : i.mate !== undefined ? `mate ${i.mate}` : `${((i.cp ?? 0) / 100).toFixed(2)}`;
 const kn = (n: number | null | undefined) => (n === null || n === undefined ? '—' : thousands(n));
+
+// ── local tournaments ───────────────────────────────────────────────────────
+
+const tournaments = useTournaments();
+const results = computed(() => engineResults(props.engine.id, tournaments.items));
 const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
 </script>
 
 <template>
   <div class="min-w-0">
+    <!-- ── Metadata ──────────────────────────────────────────────────────── -->
     <Panel title="Engine" :note="engine.id">
       <div class="flex flex-wrap items-center gap-2 border-b border-row px-3 py-2">
         <span class="text-title font-semibold text-text">
@@ -191,10 +214,41 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           }}
         </span>
         <span v-if="engine.license" class="tag tone-dim">{{ engine.license }}</span>
+        <span v-if="engine.source !== IN_BROWSER_SOURCE && downloaded" class="tag tone-good">
+          Downloaded
+        </span>
         <span v-if="engine.bytes !== null" class="num text-small text-dim">
           {{ bytes(engine.bytes) }}
         </span>
         <div class="ml-auto flex items-center gap-1.5">
+          <template v-if="engine.source !== IN_BROWSER_SOURCE">
+            <button
+              v-if="downloaded"
+              type="button"
+              class="btn-sm"
+              title="Remove downloaded .wasm from browser storage"
+              @click="emit('removeDownload', engine)"
+            >
+              Remove download
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn-sm"
+              :disabled="downloading"
+              title="Download this .wasm build into browser storage for offline use"
+              @click="emit('download', engine)"
+            >
+              <Download :size="12" />
+              {{
+                downloading
+                  ? 'Downloading…'
+                  : engine.bytes !== null
+                    ? `Download (${bytes(engine.bytes)})`
+                    : 'Download'
+              }}
+            </button>
+          </template>
           <RouterLink :to="{ path: '/play', query: { black: engine.id } }" class="btn-sm">
             Play
           </RouterLink>
@@ -216,6 +270,22 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           <span v-if="engine.bytes !== null" class="num text-dim">
             ({{ count(engine.bytes) }} bytes)
           </span>
+        </dd>
+        <dt class="text-dim">Library</dt>
+        <dd class="text-text">
+          <template v-if="engine.source === IN_BROWSER_SOURCE">
+            Uploaded <span class="text-dim">· stored in browser (included in backups)</span>
+          </template>
+          <template v-else-if="downloaded">
+            <span class="text-good">Downloaded</span>
+            <span class="text-dim"> · ready offline (excluded from backups)</span>
+          </template>
+          <template v-else>
+            <span class="text-dim">
+              Not downloaded · downloads automatically on Play or Tourneys
+            </span>
+          </template>
+          <div v-if="downloadError" class="mt-0.5 text-small text-bad">{{ downloadError }}</div>
         </dd>
         <dt class="text-dim">Source</dt>
         <dd class="text-text">
@@ -325,7 +395,8 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
 
     <EngineHistory v-if="engine.meta" :engine="engine" :meta="engine.meta" />
 
-    <Panel title="UCI" note="on demand">
+    <!-- ── UCI options ───────────────────────────────────────────────────── -->
+    <Panel title="UCI" :note="uciPanelNote">
       <div
         v-if="!inspection"
         class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-dense text-dim"
@@ -374,8 +445,14 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           <span v-if="inspection.startMs !== null" class="num text-small text-dim">
             ready in {{ Math.round(inspection.startMs) }} ms
           </span>
-          <button type="button" class="btn-sm ml-auto" @click.stop="emit('inspect', engine)">
-            <RotateCw :size="12" /> Re-inspect
+          <button
+            type="button"
+            class="btn-sm ml-auto"
+            title="Run live UCI handshake and capability probes in this browser without saving the .wasm to downloads"
+            @click.stop="emit('inspect', engine)"
+          >
+            <RotateCw :size="12" />
+            {{ inspection.source === 'manifest' ? 'Inspect in browser' : 'Re-inspect' }}
           </button>
         </div>
 
@@ -478,7 +555,11 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
       </template>
     </Panel>
 
-    <Panel title="Speed probe">
+    <!-- ── Speed probe ───────────────────────────────────────────────────── -->
+    <Panel
+      title="Speed probe"
+      :note="engine.source !== IN_BROWSER_SOURCE && !downloaded ? 'downloads build if needed' : ''"
+    >
       <div
         class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-row px-3 py-2 text-dense"
       >
@@ -575,6 +656,7 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
       </template>
     </Panel>
 
+    <!-- ── WASI check ────────────────────────────────────────────────────── -->
     <WasiChecker
       mode="served"
       :target-key="engine.id"
@@ -586,6 +668,7 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
       @cancel="emit('cancelWasi', engine)"
     />
 
+    <!-- ── Local tournaments ─────────────────────────────────────────────── -->
     <Panel title="Local tournaments" note="in browser">
       <div v-if="results.tournaments.length === 0" class="px-3 py-2.5 text-dense text-dim">
         No local tournaments played with this engine yet.

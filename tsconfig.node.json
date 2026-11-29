@@ -18,10 +18,13 @@
   "include": [
     "vite.config.ts",
     "scripts/**/*.ts",
+    "scripts/**/*.d.ts",
     "src/chess/clock.ts",
     "src/engine/calibrate.ts",
+    "src/engine/info.ts",
     "src/engine/manifest.ts",
     "src/engine/meta.ts",
+    "src/engine/probe.ts",
     "src/engine/releases.ts",
     "src/books/list.ts",
     "src/match/adjudicate.ts",
@@ -36,6 +39,7 @@
     "src/ratings/published.ts",
     "src/ratings/scan.ts",
     "src/storage/zip.ts",
-    "src/ui/format.ts"
+    "src/ui/format.ts",
+    "vendor/uci-over-wasi/wasi.ts"
   ]
 }

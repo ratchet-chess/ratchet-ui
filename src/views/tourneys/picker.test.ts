@@ -1,29 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import type { EngineInspection } from '../../engine/cache.ts';
 import {
-  evaluateClockProbe,
-  evaluateNodesProbe,
-  type EngineInspection,
-} from '../../engine/cache.ts';
-import type { ServedEngine } from '../../engine/manifest.ts';
-import type { RatingList, Row } from '../../ratings/list.ts';
-import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
-import {
-  autoLadder,
   capabilityCountsOf,
   evalCountsOf,
   familiesOf,
   familyOf,
   filterEngines,
-  formatPickerElo,
+  formatEngineElo,
   kindCountsOf,
   kindsOf,
   ratingsByEngine,
-  referenceEloOf,
   sortEngines,
-  sortFieldIds,
   yearBoundsOf,
-  type PickerFilter,
-} from './picker.ts';
+  type EngineFilter,
+} from '../../engine/filter.ts';
+import { IN_BROWSER_SOURCE, type ServedEngine } from '../../engine/manifest.ts';
+import { evaluateClockProbe, evaluateNodesProbe } from '../../engine/probe.ts';
+import type { RatingList, Row } from '../../ratings/list.ts';
+import { autoLadder, referenceEloOf, sortFieldIds } from './picker.ts';
 
 function makeEngine(
   id: string,
@@ -88,7 +82,7 @@ function makeRow(name: string, elo: number, overrides: Partial<Row> = {}): Row {
   };
 }
 
-const emptyFilter = (overrides: Partial<PickerFilter> = {}): PickerFilter => ({
+const emptyFilter = (overrides: Partial<EngineFilter> = {}): EngineFilter => ({
   query: '',
   familiesAll: true,
   families: new Set(),
@@ -330,42 +324,42 @@ describe('sortEngines and sortFieldIds', () => {
   });
 });
 
-describe('formatPickerElo', () => {
+describe('formatEngineElo', () => {
   const ratings = ratingsByEngine(LIST);
 
   it('formats anchor, normal, model-interval, bounded, secondary pool, and unrated', () => {
-    expect(formatPickerElo(ratings.get('stockfish-10'))).toMatchObject({
+    expect(formatEngineElo(ratings.get('stockfish-10'))).toMatchObject({
       text: '3,509',
       errorText: '',
       errorWarn: false,
       dimmed: false,
       unrated: false,
     });
-    expect(formatPickerElo(ratings.get('ratchetHCE-0.4.0'))).toMatchObject({
+    expect(formatEngineElo(ratings.get('ratchetHCE-0.4.0'))).toMatchObject({
       text: '2,645',
       errorText: '±14',
       errorWarn: false,
       dimmed: false,
     });
-    expect(formatPickerElo(ratings.get('stash-15.3'))).toMatchObject({
+    expect(formatEngineElo(ratings.get('stash-15.3'))).toMatchObject({
       text: '2,630',
       errorText: '±24',
       errorWarn: true,
       dimmed: false,
     });
-    expect(formatPickerElo(ratings.get('stockfish-11'))).toMatchObject({
+    expect(formatEngineElo(ratings.get('stockfish-11'))).toMatchObject({
       text: '>3,588',
       errorText: '',
       errorWarn: false,
       dimmed: false,
     });
-    expect(formatPickerElo(ratings.get('chess-4.6'))).toMatchObject({
+    expect(formatEngineElo(ratings.get('chess-4.6'))).toMatchObject({
       text: '+42',
       errorText: '±35',
       dimmed: true,
       unrated: false,
     });
-    expect(formatPickerElo(undefined)).toMatchObject({
+    expect(formatEngineElo(undefined)).toMatchObject({
       text: '—',
       errorText: '',
       unrated: true,

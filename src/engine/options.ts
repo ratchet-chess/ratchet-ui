@@ -1,20 +1,9 @@
 import type { Format } from '../match/format.ts';
 import { summarize } from '../match/summary.ts';
 import type { Item } from '../stores/tournaments.ts';
+import { parseOption, parseOptionsList, sortOptions, type UciOption } from './probe.ts';
 
-/** One parsed UCI `option` declaration. */
-export interface UciOption {
-  name: string;
-  type: string;
-  defaultValue: string;
-  range: string;
-  /** lower bound for a `spin` option */
-  min?: number;
-  /** upper bound for a `spin` option */
-  max?: number;
-  /** choices for a `combo` option */
-  vars?: string[];
-}
+export { parseOption, parseOptionsList, sortOptions, type UciOption };
 
 /** One user-configured UCI option value. */
 export type OptionValue = string | number | boolean;
@@ -26,99 +15,6 @@ export type OptionValues = Record<string, OptionValue>;
 export interface EngineOptionPreset {
   options: OptionValues;
   limit?: string;
-}
-
-const AFTER_TYPE = new Set(['default', 'min', 'max', 'var']);
-
-/**
- * Parses one UCI `option name ... type ...` line.
- * Returns null if the line lacks a name or type.
- */
-export function parseOption(line: string): UciOption | null {
-  const tokens = line.trim().split(/\s+/);
-  if (tokens[0] !== 'option') return null;
-
-  let section = '';
-  const name: string[] = [];
-  let type = '';
-  const def: string[] = [];
-  let min = '';
-  let max = '';
-  const vars: string[] = [];
-  let currentVar: string[] = [];
-
-  const flushVar = () => {
-    if (currentVar.length > 0) {
-      vars.push(currentVar.join(' '));
-      currentVar = [];
-    }
-  };
-
-  for (const tok of tokens.slice(1)) {
-    const startsSection =
-      (section === '' && tok === 'name') ||
-      (section === 'name' && tok === 'type') ||
-      (section === 'type' && Boolean(type) && AFTER_TYPE.has(tok)) ||
-      (section === 'default' &&
-        type !== 'string' &&
-        (type === 'combo' ? tok === 'var' : AFTER_TYPE.has(tok))) ||
-      (section === 'var' && tok === 'var') ||
-      ((section === 'min' || section === 'max') && AFTER_TYPE.has(tok));
-    if (startsSection) {
-      if (section === 'var') flushVar();
-      section = tok;
-      continue;
-    }
-    if (section === 'name') name.push(tok);
-    else if (section === 'type' && !type) type = tok;
-    else if (section === 'default') def.push(tok);
-    else if (section === 'min' && !min) min = tok;
-    else if (section === 'max' && !max) max = tok;
-    else if (section === 'var') currentVar.push(tok);
-  }
-  if (section === 'var') flushVar();
-
-  if (name.length === 0 || !type) return null;
-  let range = '';
-  if (min !== '' || max !== '') range = `${min}..${max}`;
-  else if (vars.length > 0) range = vars.join(', ');
-
-  const opt: UciOption = {
-    name: name.join(' '),
-    type,
-    defaultValue: def.join(' '),
-    range,
-  };
-  const minNum = min !== '' ? Number(min) : Number.NaN;
-  const maxNum = max !== '' ? Number(max) : Number.NaN;
-  if (Number.isFinite(minNum)) opt.min = minNum;
-  if (Number.isFinite(maxNum)) opt.max = maxNum;
-  if (vars.length > 0) opt.vars = vars;
-  return opt;
-}
-
-/** Sorts UCI options with Hash and Threads first, then alphabetically. */
-export function sortOptions(options: readonly UciOption[]): UciOption[] {
-  const rank = (name: string) => {
-    const lo = name.toLowerCase();
-    if (lo === 'hash') return 0;
-    if (lo === 'threads') return 1;
-    return 2;
-  };
-  return [...options].toSorted((a, b) => {
-    const d = rank(a.name) - rank(b.name);
-    return d !== 0 ? d : a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
-  });
-}
-
-/** Parses and sorts a list of raw UCI `option` lines. */
-export function parseOptionsList(raw: readonly string[]): UciOption[] {
-  const out: UciOption[] = [];
-  for (const line of raw) {
-    const parsed = parseOption(line);
-    if (parsed) out.push(parsed);
-  }
-  return sortOptions(out);
 }
 
 /** Reads structured bounds for an option, falling back to `range` for older cached entries. */

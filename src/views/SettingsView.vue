@@ -58,17 +58,17 @@ function picked(e: Event): void {
 
 const userBytes = computed(() => books.user.reduce((n, b) => n + b.bytes, 0));
 const userEngineBytes = computed(() => engines.user.reduce((n, e) => n + e.bytes, 0));
-const clearingCache = ref(false);
+const clearingDownloads = ref(false);
 const when = (ms: number | null) =>
   ms === null ? 'never' : whenText(new Date(ms).toISOString(), Date.now());
 
-async function clearEngineCache(): Promise<void> {
-  clearingCache.value = true;
+async function clearEngineDownloads(): Promise<void> {
+  clearingDownloads.value = true;
   try {
-    await engines.clearCache();
+    await engines.clearDownloads();
     await backup.readStorage();
   } finally {
-    clearingCache.value = false;
+    clearingDownloads.value = false;
   }
 }
 
@@ -148,26 +148,26 @@ onMounted(() => {
           </HelpTip>
         </template>
       </span>
-      <span class="text-dim">Engine cache</span>
+      <span class="text-dim">Downloaded engines</span>
       <span class="flex flex-wrap items-center gap-2">
         <span class="num">
-          <template v-if="engines.cachedCount > 0">
-            {{ bytes(engines.cachedBytes) }} · {{ engines.cachedCount }}
-            {{ engines.cachedCount === 1 ? 'engine' : 'engines' }}
+          <template v-if="engines.downloadedCount > 0">
+            {{ bytes(engines.downloadedBytes) }} · {{ engines.downloadedCount }}
+            {{ engines.downloadedCount === 1 ? 'engine' : 'engines' }}
           </template>
-          <template v-else>Empty</template>
+          <template v-else>None</template>
         </span>
         <button
           type="button"
           class="btn-sm"
-          :disabled="clearingCache || engines.cachedCount === 0"
-          @click="clearEngineCache"
+          :disabled="clearingDownloads || engines.downloadedCount === 0"
+          @click="clearEngineDownloads"
         >
-          {{ clearingCache ? 'Clearing…' : 'Clear engine cache' }}
+          {{ clearingDownloads ? 'Clearing…' : 'Clear downloads' }}
         </button>
         <HelpTip>
-          Served WASI builds cached in browser storage so matches and tournaments do not re-download
-          them. Clearing re-downloads engines on next use.
+          Served WASI builds downloaded into browser storage so matches and tournaments do not
+          re-download them. Clearing re-downloads engines on next use.
         </HelpTip>
       </span>
     </div>
@@ -175,7 +175,7 @@ onMounted(() => {
 
   <BackupReview v-if="backup.review" :review="backup.review" />
 
-  <Panel title="Backup" note="excludes pulled books and engine cache">
+  <Panel title="Backup" note="excludes downloaded books and engines">
     <div
       class="grid grid-cols-[max-content_1fr] items-center gap-x-3.5 gap-y-2 px-3 py-2.5 text-dense"
     >

@@ -10,6 +10,7 @@ import ProgressBar from '../../components/ProgressBar.vue';
 import Segmented from '../../components/Segmented.vue';
 import Tabs from '../../components/Tabs.vue';
 import { resolveControl } from '../../chess/clock.ts';
+import { familyOf, ratingsByEngine } from '../../engine/filter.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
 import { plannedGames } from '../../match/format.ts';
 import {
@@ -39,7 +40,7 @@ import RatingTable from '../ratings/RatingTable.vue';
 import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
 import SeasonBundleModal from './SeasonBundleModal.vue';
-import { familyOf, ratingsByEngine, referenceEloOf } from './picker.ts';
+import { referenceEloOf } from './picker.ts';
 import { pct, progressShort, statusClass, statusText } from './show.ts';
 
 const props = defineProps<{ league: LeagueItem }>();
