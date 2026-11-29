@@ -22,7 +22,13 @@ import {
 } from '../../engine/cache.ts';
 import type { Info } from '../../engine/info.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
-import { buildBasisLabel, cpwUrl, kindLabel } from '../../engine/meta.ts';
+import {
+  buildBasisLabel,
+  cpwUrl,
+  evalTypeLabel,
+  evalTypeOf,
+  kindLabel,
+} from '../../engine/meta.ts';
 import { engineResults, type ProbeSuite } from '../../engine/options.ts';
 import { inputMode } from '../../engine/uci.ts';
 import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
@@ -112,6 +118,7 @@ async function copySha(): Promise<void> {
 }
 
 const results = computed(() => engineResults(props.engine.id, tournaments.items));
+const evalType = computed(() => evalTypeOf(props.engine));
 const caps = computed(() => engineCapabilities(props.inspection));
 const fullInspection = computed(() => hasFullInspection(props.inspection));
 const hasUciOptions = computed(() => (props.inspection?.options.length ?? 0) > 0);
@@ -166,13 +173,20 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
         >
           {{ kindLabel(engine.meta.kind) }}
         </span>
+        <span
+          v-if="engine.meta && engine.meta.kind !== 'release' && engine.meta.historical"
+          class="tag tone-accent"
+        >
+          Historical
+        </span>
+        <span v-if="evalType" class="tag tone-dim">{{ evalTypeLabel(evalType) }}</span>
         <span v-if="engine.meta" class="tag tone-dim">{{ engine.meta.year }}</span>
         <span class="tag" :class="engine.source === IN_BROWSER_SOURCE ? 'tone-accent' : 'tone-dim'">
           {{
             engine.source === 'local'
               ? 'Local'
               : engine.source === IN_BROWSER_SOURCE
-                ? 'In browser'
+                ? 'Uploaded'
                 : engine.source
           }}
         </span>
@@ -204,7 +218,9 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           </span>
         </dd>
         <dt class="text-dim">Source</dt>
-        <dd class="text-text">{{ engine.source }}</dd>
+        <dd class="text-text">
+          {{ engine.source === IN_BROWSER_SOURCE ? 'Uploaded' : engine.source }}
+        </dd>
         <dt class="text-dim">{{ hasDualLicense ? 'Build license' : 'License' }}</dt>
         <dd class="text-text">
           {{ engine.license ?? '—' }}

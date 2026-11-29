@@ -190,7 +190,7 @@ onMounted(() => {
         </button>
         <span class="text-dim">Last export: {{ when(backup.exportedAt) }}</span>
         <HelpTip>
-          Zip archive containing tournaments, games, settings, local books, and in-browser engines.
+          Zip archive containing tournaments, games, settings, local books, and uploaded engines.
           Import adds new items and prompts on conflicts.
         </HelpTip>
       </span>
@@ -236,7 +236,7 @@ onMounted(() => {
         <span class="num text-dim">· {{ bytes(userBytes) }}</span>
       </label>
 
-      <span class="text-dim">In-browser engines</span>
+      <span class="text-dim">Uploaded engines</span>
       <label class="flex items-center gap-1.5">
         <input v-model="settings.backupEngines" type="checkbox" class="accent-accent" />
         Include in backup

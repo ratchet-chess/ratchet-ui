@@ -14,6 +14,7 @@ import {
   type WasiCheckReport,
 } from '../engine/cache.ts';
 import type { ServedEngine } from '../engine/manifest.ts';
+import { evalTypeOf, isHistoricalMeta, type EngineMeta } from '../engine/meta.ts';
 import { PROBE_SUITES, parseOptionsList, type ProbeSuite } from '../engine/options.ts';
 import { UciEngine } from '../engine/uci.ts';
 import { IN_BROWSER_SOURCE, useEngines } from '../stores/engines.ts';
@@ -81,7 +82,9 @@ const filtered = computed(() => {
       e.id.toLowerCase().includes(q) ||
       e.name.toLowerCase().includes(q) ||
       e.source.toLowerCase().includes(q) ||
-      (e.license?.toLowerCase().includes(q) ?? false)
+      (e.source === IN_BROWSER_SOURCE && 'uploaded'.includes(q)) ||
+      (e.license?.toLowerCase().includes(q) ?? false) ||
+      (evalTypeOf(e)?.includes(q) ?? false)
     ) {
       return true;
     }
@@ -90,6 +93,7 @@ const filtered = computed(() => {
     return (
       String(m.year).includes(q) ||
       m.kind.includes(q) ||
+      (isHistoricalMeta(m) && 'historical'.includes(q)) ||
       m.originalAuthors.some((a) => a.toLowerCase().includes(q)) ||
       m.features.some((f) => f.label.toLowerCase().includes(q) || f.key.toLowerCase().includes(q))
     );
@@ -412,6 +416,12 @@ function uploadVerdict(state: WasiCheckReport['state']): { text: string; tone: s
   }
 }
 
+function listKindTag(meta: EngineMeta): string {
+  if (isHistoricalMeta(meta)) return 'Historical';
+  if (meta.kind === 'own') return 'Ratchet';
+  return 'Adapted';
+}
+
 function listHint(id: string): { text: string; tone: string } | null {
   const insp = inspections.get(id);
   if (insp?.state === 'loading') return { text: 'inspecting…', tone: 'text-accent' };
@@ -534,7 +544,7 @@ onUnmounted(() => {
             <div
               class="subhead flex items-center justify-between border-b border-line bg-panel2 px-3 py-1"
             >
-              <span>In browser</span>
+              <span>Uploaded</span>
               <span class="num font-normal text-faint">
                 {{ filteredUser.length }} · {{ bytes(userBytes) }}
               </span>
@@ -562,7 +572,7 @@ onUnmounted(() => {
                 </span>
               </div>
               <div class="mt-0.5 flex items-center gap-2 text-label text-dim">
-                <span class="truncate">{{ e.name !== e.id ? e.name : 'in browser' }}</span>
+                <span class="truncate">{{ e.name !== e.id ? e.name : 'uploaded' }}</span>
                 <span v-if="e.bytes !== null" class="num ml-auto shrink-0">
                   {{ bytes(e.bytes) }}
                 </span>
@@ -612,9 +622,9 @@ onUnmounted(() => {
               <span
                 v-if="e.meta"
                 class="tag shrink-0"
-                :class="e.meta.kind === 'release' ? 'tone-accent' : 'tone-dim'"
+                :class="isHistoricalMeta(e.meta) ? 'tone-accent' : 'tone-dim'"
               >
-                {{ e.meta.year }} · {{ sentence(e.meta.kind) }}
+                {{ e.meta.year }} · {{ listKindTag(e.meta) }}
               </span>
               <span v-if="e.bytes !== null" class="num ml-auto shrink-0">
                 {{ bytes(e.bytes) }}

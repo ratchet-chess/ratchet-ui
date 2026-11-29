@@ -10,23 +10,32 @@ import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
 import {
   autoLadder,
   capabilityCountsOf,
+  evalCountsOf,
   familiesOf,
   familyOf,
   filterEngines,
   formatPickerElo,
   kindCountsOf,
-  kindOf,
+  kindsOf,
   ratingsByEngine,
   referenceEloOf,
   sortEngines,
   sortFieldIds,
+  yearBoundsOf,
   type PickerFilter,
 } from './picker.ts';
 
 function makeEngine(
   id: string,
   name: string,
-  opts: { source?: string; metaKind?: 'own' | 'adapted' | 'release' } = {},
+  opts: {
+    source?: string;
+    metaKind?: 'own' | 'adapted' | 'release';
+    year?: number;
+    historical?: boolean;
+    eval?: 'hce' | 'nnue' | 'hybrid';
+    nnueFeature?: boolean;
+  } = {},
 ): ServedEngine {
   return {
     id,
@@ -42,12 +51,16 @@ function makeEngine(
           meta: {
             kind: opts.metaKind,
             buildBasis: 'adapted-from-code',
-            date: '2026-01-01',
-            year: 2026,
+            ...(opts.historical !== undefined ? { historical: opts.historical } : {}),
+            ...(opts.eval !== undefined ? { eval: opts.eval } : {}),
+            date: `${opts.year ?? 2026}-01-01`,
+            year: opts.year ?? 2026,
             originalAuthors: ['Author'],
             sources: [],
             blurb: 'blurb',
-            features: [],
+            features: opts.nnueFeature
+              ? [{ key: 'NNUE', label: 'NNUE', group: 'Evaluation', implementation: 'NNUE net' }]
+              : [],
           },
         }
       : {}),
@@ -86,12 +99,23 @@ const emptyFilter = (overrides: Partial<PickerFilter> = {}): PickerFilter => ({
   ...overrides,
 });
 
-const SF10 = makeEngine('stockfish-10', 'Stockfish', { metaKind: 'adapted' });
-const SF11 = makeEngine('stockfish-11', 'Stockfish', { metaKind: 'adapted' });
-const STASH9 = makeEngine('stash-9.0.1', 'Stash', { metaKind: 'adapted' });
-const STASH15 = makeEngine('stash-15.3', 'Stash', { metaKind: 'adapted' });
+const SF10 = makeEngine('stockfish-10', 'Stockfish', {
+  metaKind: 'adapted',
+  year: 2018,
+  historical: true,
+});
+const SF11 = makeEngine('stockfish-11', 'Stockfish', {
+  metaKind: 'adapted',
+  year: 2020,
+});
+const STASH9 = makeEngine('stash-9.0.1', 'Stash', { metaKind: 'adapted', year: 2020 });
+const STASH15 = makeEngine('stash-15.3', 'Stash', {
+  metaKind: 'adapted',
+  year: 2024,
+  nnueFeature: true,
+});
 const RATCHET = makeEngine('ratchetHCE-0.4.0', 'RatchetHCE');
-const CHESS46 = makeEngine('chess-4.6', 'Chess 4.x', { metaKind: 'release' });
+const CHESS46 = makeEngine('chess-4.6', 'Chess 4.x', { metaKind: 'release', year: 1977 });
 const USER = makeEngine('my-engine-1.2', 'My Engine 1.2', { source: IN_BROWSER_SOURCE });
 
 const ENGINES: ServedEngine[] = [SF10, SF11, STASH9, STASH15, RATCHET, CHESS46, USER];
@@ -123,12 +147,16 @@ describe('familyOf and kindOf', () => {
     ]);
   });
 
-  it('infers own engine when ratchet build lacks meta, and browser for user builds', () => {
-    expect(kindOf(SF10)).toBe('adapted');
-    expect(kindOf(RATCHET)).toBe('own');
-    expect(kindOf(CHESS46)).toBe('release');
-    expect(kindOf(USER)).toBe('browser');
-    expect(kindCountsOf(ENGINES)).toEqual({ own: 1, adapted: 4, release: 1, browser: 1 });
+  it('infers Ratchet when build lacks meta, uploaded for user builds, and overlaps historical adapted engines', () => {
+    expect(kindsOf(SF10)).toEqual(['adapted', 'historical']);
+    expect(kindsOf(SF11)).toEqual(['adapted']);
+    expect(kindsOf(RATCHET)).toEqual(['own']);
+    expect(kindsOf(CHESS46)).toEqual(['historical']);
+    expect(kindsOf(USER)).toEqual(['browser']);
+    expect(kindCountsOf(ENGINES)).toEqual({ own: 1, adapted: 4, historical: 2, browser: 1 });
+    expect(evalCountsOf(ENGINES)).toEqual({ hce: 5, nnue: 1, hybrid: 0 });
+    expect(yearBoundsOf(ENGINES)).toEqual({ min: 1977, max: 2024 });
+    expect(yearBoundsOf([RATCHET, USER])).toBeNull();
   });
 });
 
@@ -172,6 +200,28 @@ describe('filterEngines', () => {
     expect(
       filterEngines(ENGINES, ratings, emptyFilter({ rated: 'rated' })).map((e) => e.id),
     ).toEqual(['stockfish-10', 'stockfish-11', 'stash-15.3', 'ratchetHCE-0.4.0', 'chess-4.6']);
+
+    expect(
+      filterEngines(ENGINES, ratings, emptyFilter({ kinds: new Set(['historical']) })).map(
+        (e) => e.id,
+      ),
+    ).toEqual(['stockfish-10', 'chess-4.6']);
+  });
+
+  it('filters by evaluation paradigm and year range', () => {
+    expect(
+      filterEngines(ENGINES, ratings, emptyFilter({ evals: new Set(['nnue']) })).map((e) => e.id),
+    ).toEqual(['stash-15.3']);
+
+    expect(
+      filterEngines(ENGINES, ratings, emptyFilter({ evals: new Set(['hce']) })).map((e) => e.id),
+    ).toEqual(['stockfish-10', 'stockfish-11', 'stash-9.0.1', 'ratchetHCE-0.4.0', 'chess-4.6']);
+
+    expect(
+      filterEngines(ENGINES, ratings, emptyFilter({ yearMin: '1970', yearMax: '2019' })).map(
+        (e) => e.id,
+      ),
+    ).toEqual(['stockfish-10', 'chess-4.6']);
   });
 
   it('hides unrated and secondary-pool engines when an Elo bound is set', () => {

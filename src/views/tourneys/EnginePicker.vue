@@ -11,8 +11,10 @@ import type { RatingList } from '../../ratings/list.ts';
 import { useEngines } from '../../stores/engines.ts';
 import {
   CAPABILITY_FILTERS,
+  EVAL_FILTERS,
   KIND_FILTERS,
   capabilityCountsOf,
+  evalCountsOf,
   familiesOf,
   filterEngines,
   formatPickerElo,
@@ -20,8 +22,10 @@ import {
   ratingsByEngine,
   sortEngines,
   sortFieldIds,
+  yearBoundsOf,
   type CapabilityFilter,
   type EngineKindFilter,
+  type EvalFilter,
   type PickerSort,
   type PickerSortKey,
   type RatedFilter,
@@ -52,6 +56,9 @@ const familiesAll = ref(true);
 const familiesSelected = ref(new Set<string>());
 const familyQuery = ref('');
 const kinds = ref(new Set<EngineKindFilter>());
+const evals = ref(new Set<EvalFilter>());
+const yearMin = ref('');
+const yearMax = ref('');
 const capabilities = ref(new Set<CapabilityFilter>());
 const rated = ref<RatedFilter>('any');
 const eloMin = ref('');
@@ -65,7 +72,23 @@ const rightSort = ref<PickerSort | null>(null);
 const ratingsMap = computed(() => ratingsByEngine(props.ratings));
 const families = computed(() => familiesOf(props.engines));
 const kindCounts = computed(() => kindCountsOf(props.engines));
+const evalCounts = computed(() => evalCountsOf(props.engines));
+const yearBounds = computed(() => yearBoundsOf(props.engines));
 const capabilityCounts = computed(() => capabilityCountsOf(props.engines, engineStore.inspections));
+
+const visibleKinds = computed(() =>
+  KIND_FILTERS.filter((k) => kindCounts.value[k.key] > 0 || kinds.value.has(k.key)),
+);
+const visibleEvals = computed(() =>
+  EVAL_FILTERS.filter((ev) => evalCounts.value[ev.key] > 0 || evals.value.has(ev.key)),
+);
+const hasYearBound = computed(() => yearMin.value.trim() !== '' || yearMax.value.trim() !== '');
+const showYear = computed(() => yearBounds.value !== null || hasYearBound.value);
+const visibleCapabilities = computed(() =>
+  CAPABILITY_FILTERS.filter(
+    (c) => capabilityCounts.value[c.key] > 0 || capabilities.value.has(c.key),
+  ),
+);
 
 const shownFamilies = computed(() => {
   const q = familyQuery.value.trim().toLowerCase();
@@ -75,6 +98,8 @@ const shownFamilies = computed(() => {
 const moreCount = computed(
   () =>
     (kinds.value.size > 0 ? 1 : 0) +
+    (evals.value.size > 0 ? 1 : 0) +
+    (hasYearBound.value ? 1 : 0) +
     (capabilities.value.size > 0 ? 1 : 0) +
     (rated.value !== 'any' ? 1 : 0),
 );
@@ -95,6 +120,9 @@ const filtered = computed(() =>
       familiesAll: familiesAll.value,
       families: familiesSelected.value,
       kinds: kinds.value,
+      evals: evals.value,
+      yearMin: yearMin.value,
+      yearMax: yearMax.value,
       capabilities: capabilities.value,
       rated: rated.value,
       eloMin: eloMin.value,
@@ -143,6 +171,13 @@ function toggleKind(k: EngineKindFilter, on: boolean): void {
   kinds.value = next;
 }
 
+function toggleEval(ev: EvalFilter, on: boolean): void {
+  const next = new Set(evals.value);
+  if (on) next.add(ev);
+  else next.delete(ev);
+  evals.value = next;
+}
+
 function toggleCapability(c: CapabilityFilter, on: boolean): void {
   const next = new Set(capabilities.value);
   if (on) next.add(c);
@@ -155,6 +190,9 @@ function resetFilters(): void {
   familiesSelected.value = new Set();
   familyQuery.value = '';
   kinds.value = new Set();
+  evals.value = new Set();
+  yearMin.value = '';
+  yearMax.value = '';
   capabilities.value = new Set();
   rated.value = 'any';
   eloMin.value = '';
@@ -363,49 +401,104 @@ const sortBtn =
             <template v-if="openPopover === 'filters'">
               <span class="fixed inset-0 z-10" @click="openPopover = null" />
               <span
-                class="absolute top-7 right-0 z-20 flex w-60 max-w-[85vw] flex-col rounded-md border border-line bg-popover py-1 shadow-lg"
+                class="absolute top-7 right-0 z-20 flex max-h-[75vh] w-60 max-w-[85vw] flex-col overflow-y-auto rounded-md border border-line bg-popover py-1 shadow-lg"
               >
-                <span class="subhead block px-2.5 pt-1 pb-0.5">Kind</span>
-                <label
-                  v-for="k in KIND_FILTERS"
-                  :key="k.key"
-                  class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                <span
+                  v-if="visibleKinds.length > 0"
+                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
                 >
-                  <input
-                    type="checkbox"
-                    class="accent-accent"
-                    :checked="kinds.has(k.key)"
-                    @change="toggleKind(k.key, ($event.target as HTMLInputElement).checked)"
-                  />
-                  <span class="truncate">{{ k.label }}</span>
-                  <span class="num text-small text-faint">{{ kindCounts[k.key] }}</span>
-                </label>
-                <span class="my-1 border-t border-row" />
-                <span class="subhead block px-2.5 pt-1 pb-0.5">Capabilities</span>
-                <label
-                  v-for="c in CAPABILITY_FILTERS"
-                  :key="c.key"
-                  class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Kind</span>
+                  <label
+                    v-for="k in visibleKinds"
+                    :key="k.key"
+                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-accent"
+                      :checked="kinds.has(k.key)"
+                      @change="toggleKind(k.key, ($event.target as HTMLInputElement).checked)"
+                    />
+                    <span class="truncate">{{ k.label }}</span>
+                    <span class="num text-small text-faint">{{ kindCounts[k.key] }}</span>
+                  </label>
+                </span>
+                <span
+                  v-if="visibleEvals.length > 0"
+                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
                 >
-                  <input
-                    type="checkbox"
-                    class="accent-accent"
-                    :checked="capabilities.has(c.key)"
-                    @change="toggleCapability(c.key, ($event.target as HTMLInputElement).checked)"
-                  />
-                  <span class="truncate">{{ c.label }}</span>
-                  <span class="num text-small text-faint">{{ capabilityCounts[c.key] }}</span>
-                </label>
-                <span class="my-1 border-t border-row" />
-                <span class="subhead block px-2.5 pt-1 pb-0.5">Rating</span>
-                <label
-                  v-for="opt in RATED_OPTIONS"
-                  :key="opt.value"
-                  class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Evaluation</span>
+                  <label
+                    v-for="ev in visibleEvals"
+                    :key="ev.key"
+                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-accent"
+                      :checked="evals.has(ev.key)"
+                      @change="toggleEval(ev.key, ($event.target as HTMLInputElement).checked)"
+                    />
+                    <span class="truncate">{{ ev.label }}</span>
+                    <span class="num text-small text-faint">{{ evalCounts[ev.key] }}</span>
+                  </label>
+                </span>
+                <span
+                  v-if="showYear"
+                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
                 >
-                  <input v-model="rated" type="radio" :value="opt.value" class="accent-accent" />
-                  <span>{{ opt.label }}</span>
-                </label>
+                  <span class="subhead block px-2.5 pt-0.5 pb-1">Year</span>
+                  <span class="num flex items-center gap-1.5 px-2.5 pb-0.5 text-small text-dim">
+                    <input
+                      :value="yearMin"
+                      type="number"
+                      :placeholder="yearBounds ? String(yearBounds.min) : 'min'"
+                      aria-label="minimum year"
+                      class="field-sm no-spin num min-w-0 flex-1 text-right placeholder:text-faint"
+                      @input="yearMin = ($event.target as HTMLInputElement).value"
+                    />
+                    <span>–</span>
+                    <input
+                      :value="yearMax"
+                      type="number"
+                      :placeholder="yearBounds ? String(yearBounds.max) : 'max'"
+                      aria-label="maximum year"
+                      class="field-sm no-spin num min-w-0 flex-1 text-right placeholder:text-faint"
+                      @input="yearMax = ($event.target as HTMLInputElement).value"
+                    />
+                  </span>
+                </span>
+                <span
+                  v-if="visibleCapabilities.length > 0"
+                  class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5"
+                >
+                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Capabilities</span>
+                  <label
+                    v-for="c in visibleCapabilities"
+                    :key="c.key"
+                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-accent"
+                      :checked="capabilities.has(c.key)"
+                      @change="toggleCapability(c.key, ($event.target as HTMLInputElement).checked)"
+                    />
+                    <span class="truncate">{{ c.label }}</span>
+                    <span class="num text-small text-faint">{{ capabilityCounts[c.key] }}</span>
+                  </label>
+                </span>
+                <span class="border-t border-row py-1 first:border-t-0 first:pt-0.5 last:pb-0.5">
+                  <span class="subhead block px-2.5 pt-0.5 pb-0.5">Rating</span>
+                  <label
+                    v-for="opt in RATED_OPTIONS"
+                    :key="opt.value"
+                    class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-2 px-2.5 py-0.5 text-dense text-text hover:bg-hover"
+                  >
+                    <input v-model="rated" type="radio" :value="opt.value" class="accent-accent" />
+                    <span>{{ opt.label }}</span>
+                  </label>
+                </span>
               </span>
             </template>
           </span>

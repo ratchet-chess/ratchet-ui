@@ -586,7 +586,7 @@ export const useEngines = defineStore('engines', () => {
       }
       const existing = user.value.find((u) => u.id === id);
       if (existing && !input.replace) {
-        throw new Error(`${id} is already in browser; choose Replace or another ID`);
+        throw new Error(`${id} is already uploaded; choose Replace or another ID`);
       }
 
       const copy = new Uint8Array(input.bytes);

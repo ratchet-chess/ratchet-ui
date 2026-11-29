@@ -34,6 +34,7 @@ The rows for **release**, **own engine**, **WASI build** and **condition** quote
 | Concept                | Use                                       | Avoid                                  |
 | ---------------------- | ----------------------------------------- | -------------------------------------- |
 | Browser storage        | `in browser`, `browser storage`           | `here`, `kept in this browser`         |
+| User-uploaded engines  | `Uploaded`, `Uploaded engines`            | `In browser`, `In-browser engines`     |
 | User-uploaded books    | `local books`                             | `Yours`, `a book of yours`             |
 | Parallel games / slots | `concurrent`                              | `at once`                              |
 | Loading / polling      | `Loading…`, `Retry`, `Refresh`, `Updated` | `Reading…`, `Read again`, `read HH:MM` |

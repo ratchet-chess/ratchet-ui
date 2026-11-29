@@ -1,5 +1,6 @@
 import { engineCapabilities, type EngineInspection } from '../../engine/cache.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
+import { evalTypeOf, isHistoricalMeta, type EvalType } from '../../engine/meta.ts';
 import type { RatingList, Row } from '../../ratings/list.ts';
 import { boundMark } from '../../ratings/report.ts';
 import { IN_BROWSER_SOURCE } from '../../stores/engines.ts';
@@ -9,7 +10,8 @@ import { count, signed } from '../../ui/format.ts';
  * Filtering, sorting, and Elo formatting for the tournament field picker.
  */
 
-export type EngineKindFilter = 'own' | 'adapted' | 'release' | 'browser';
+export type EngineKindFilter = 'own' | 'adapted' | 'historical' | 'browser';
+export type EvalFilter = EvalType;
 export type CapabilityFilter = 'go-nodes' | 'nps' | 'chess960' | 'inspected';
 export type RatedFilter = 'any' | 'rated' | 'unrated';
 export type PickerSortKey = 'name' | 'elo';
@@ -26,6 +28,11 @@ export interface PickerFilter {
   families: ReadonlySet<string>;
   /** empty selects every kind */
   kinds: ReadonlySet<EngineKindFilter>;
+  /** empty ignores evaluation paradigm; non-empty requires one of the selected types */
+  evals?: ReadonlySet<EvalFilter>;
+  /** optional inclusive `meta.year` bounds */
+  yearMin?: string;
+  yearMax?: string;
   /** empty ignores capabilities; non-empty requires every selected capability */
   capabilities?: ReadonlySet<CapabilityFilter>;
   rated: RatedFilter;
@@ -48,10 +55,16 @@ export interface FormattedPickerElo {
 }
 
 export const KIND_FILTERS: readonly { key: EngineKindFilter; label: string }[] = [
-  { key: 'own', label: 'Own engine' },
+  { key: 'own', label: 'Ratchet' },
   { key: 'adapted', label: 'Adapted' },
-  { key: 'release', label: 'Historical release' },
-  { key: 'browser', label: 'In browser' },
+  { key: 'historical', label: 'Historical' },
+  { key: 'browser', label: 'Uploaded' },
+];
+
+export const EVAL_FILTERS: readonly { key: EvalFilter; label: string }[] = [
+  { key: 'hce', label: 'HCE' },
+  { key: 'nnue', label: 'NNUE' },
+  { key: 'hybrid', label: 'Hybrid' },
 ];
 
 export const CAPABILITY_FILTERS: readonly { key: CapabilityFilter; label: string }[] = [
@@ -104,11 +117,15 @@ export function familyOf(engine: ServedEngine): string {
   return engine.source !== IN_BROWSER_SOURCE && name ? name : programOf(engine.id);
 }
 
-/** an engine's kind bucket for filtering */
-export function kindOf(engine: ServedEngine): EngineKindFilter {
-  if (engine.source === IN_BROWSER_SOURCE) return 'browser';
-  if (engine.meta?.kind) return engine.meta.kind;
-  return /^ratchet(?:HCE)?-/i.test(engine.id) ? 'own' : 'adapted';
+/** every kind bucket an engine belongs to (an adapted engine flagged `historical` matches both) */
+export function kindsOf(engine: ServedEngine): EngineKindFilter[] {
+  if (engine.source === IN_BROWSER_SOURCE) return ['browser'];
+  if (engine.meta) {
+    if (engine.meta.kind === 'release') return ['historical'];
+    const base: EngineKindFilter = engine.meta.kind;
+    return isHistoricalMeta(engine.meta) ? [base, 'historical'] : [base];
+  }
+  return [/^ratchet(?:HCE)?-/i.test(engine.id) ? 'own' : 'adapted'];
 }
 
 /** every family represented in `engines`, sorted alphabetically with its count */
@@ -123,9 +140,41 @@ export function familiesOf(engines: readonly ServedEngine[]): [string, number][]
 
 /** engine count per kind bucket */
 export function kindCountsOf(engines: readonly ServedEngine[]): Record<EngineKindFilter, number> {
-  const counts: Record<EngineKindFilter, number> = { own: 0, adapted: 0, release: 0, browser: 0 };
-  for (const e of engines) counts[kindOf(e)]++;
+  const counts: Record<EngineKindFilter, number> = {
+    own: 0,
+    adapted: 0,
+    historical: 0,
+    browser: 0,
+  };
+  for (const e of engines) {
+    for (const k of kindsOf(e)) counts[k]++;
+  }
   return counts;
+}
+
+/** engine count per evaluation paradigm */
+export function evalCountsOf(engines: readonly ServedEngine[]): Record<EvalFilter, number> {
+  const counts: Record<EvalFilter, number> = { hce: 0, nnue: 0, hybrid: 0 };
+  for (const e of engines) {
+    const ev = evalTypeOf(e);
+    if (ev) counts[ev]++;
+  }
+  return counts;
+}
+
+/** minimum and maximum `meta.year` across `engines`, or null when none carry a year */
+export function yearBoundsOf(
+  engines: readonly ServedEngine[],
+): { min: number; max: number } | null {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const e of engines) {
+    const y = e.meta?.year;
+    if (y === undefined) continue;
+    if (y < min) min = y;
+    if (y > max) max = y;
+  }
+  return min <= max ? { min, max } : null;
 }
 
 /** indexes a RatingList by engine PGN name for picker lookups */
@@ -142,7 +191,7 @@ function parseBound(raw: string | number): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** filters `engines` by name, family, kind, capabilities, rated status, and Elo range */
+/** filters `engines` by name, family, kind, eval, year, capabilities, rated status, and Elo range */
 export function filterEngines(
   engines: readonly ServedEngine[],
   ratings: ReadonlyMap<string, PickerRating>,
@@ -153,13 +202,27 @@ export function filterEngines(
   const min = parseBound(filter.eloMin);
   const max = parseBound(filter.eloMax);
   const hasEloBound = min !== null || max !== null;
+  const yearMin = parseBound(filter.yearMin ?? '');
+  const yearMax = parseBound(filter.yearMax ?? '');
+  const hasYearBound = yearMin !== null || yearMax !== null;
+  const evals = filter.evals;
   const caps = filter.capabilities;
 
   return engines.filter((e) => {
     if (q && !e.id.toLowerCase().includes(q) && !familyOf(e).toLowerCase().includes(q))
       return false;
     if (!filter.familiesAll && !filter.families.has(familyOf(e))) return false;
-    if (filter.kinds.size > 0 && !filter.kinds.has(kindOf(e))) return false;
+    if (filter.kinds.size > 0 && !kindsOf(e).some((k) => filter.kinds.has(k))) return false;
+    if (evals && evals.size > 0) {
+      const ev = evalTypeOf(e);
+      if (!ev || !evals.has(ev)) return false;
+    }
+    if (hasYearBound) {
+      const y = e.meta?.year;
+      if (y === undefined) return false;
+      if (yearMin !== null && y < yearMin) return false;
+      if (yearMax !== null && y > yearMax) return false;
+    }
     if (caps && caps.size > 0) {
       const insp = inspections?.get(e.id);
       for (const cap of caps) {

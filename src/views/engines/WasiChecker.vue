@@ -271,7 +271,7 @@ function rowTone(status: CheckResult['status']): string {
           Matches a served engine — choose another ID
         </span>
         <span v-else-if="isUserCollision" class="text-small text-warn">
-          Replaces existing in-browser build
+          Replaces existing uploaded build
         </span>
         <span v-else class="text-small text-dim">Stored in browser for Play and Tourneys</span>
       </div>

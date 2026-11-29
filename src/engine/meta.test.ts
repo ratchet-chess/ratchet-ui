@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { parseServed } from './manifest.ts';
-import { buildBasisLabel, cpwUrl, isEngineMeta, kindLabel, type EngineMeta } from './meta.ts';
+import {
+  buildBasisLabel,
+  cpwUrl,
+  evalTypeLabel,
+  evalTypeOf,
+  isEngineMeta,
+  isHistoricalMeta,
+  kindLabel,
+  type EngineMeta,
+} from './meta.ts';
 
 const CHESS_46_META: EngineMeta = {
   kind: 'release',
@@ -42,6 +51,9 @@ const CHESS_46_META: EngineMeta = {
 describe('EngineMeta and manifest parsing', () => {
   it('validates release and adapted metadata and rejects invalid shapes', () => {
     expect(isEngineMeta(CHESS_46_META)).toBe(true);
+    expect(isEngineMeta({ ...CHESS_46_META, historical: true, eval: 'hce' })).toBe(true);
+    expect(isEngineMeta({ ...CHESS_46_META, historical: 'yes' })).toBe(false);
+    expect(isEngineMeta({ ...CHESS_46_META, eval: 'mcts' })).toBe(false);
     expect(isEngineMeta({ ...CHESS_46_META, kind: 'unknown' })).toBe(false);
     expect(isEngineMeta({ ...CHESS_46_META, probe: { depths: [], defaultDepth: 4 } })).toBe(false);
     expect(isEngineMeta(null)).toBe(false);
@@ -81,7 +93,7 @@ describe('EngineMeta and manifest parsing', () => {
     expect(served.engines[1]?.meta?.cpwPage).toBe('Chess_(Program)');
   });
 
-  it('formats CPW URLs and display labels', () => {
+  it('formats CPW URLs, historical checks, eval types, and display labels', () => {
     expect(cpwUrl('Move_Generation#Staged_Move_Generation')).toBe(
       'https://www.chessprogramming.org/Move_Generation#Staged_Move_Generation',
     );
@@ -89,5 +101,30 @@ describe('EngineMeta and manifest parsing', () => {
     expect(buildBasisLabel('adapted-from-code')).toBe('WASI adaptation');
     expect(kindLabel('release')).toBe('Historical release');
     expect(kindLabel('adapted')).toBe('Adapted engine');
+    expect(kindLabel('own')).toBe('Ratchet');
+    expect(evalTypeLabel('hce')).toBe('HCE');
+    expect(evalTypeLabel('nnue')).toBe('NNUE');
+    expect(evalTypeLabel('hybrid')).toBe('Hybrid');
+
+    expect(isHistoricalMeta(CHESS_46_META)).toBe(true);
+    expect(isHistoricalMeta({ ...CHESS_46_META, kind: 'adapted' })).toBe(false);
+    expect(isHistoricalMeta({ ...CHESS_46_META, kind: 'adapted', historical: true })).toBe(true);
+
+    expect(evalTypeOf({ id: 'chess-4.6', meta: CHESS_46_META })).toBe('hce');
+    expect(
+      evalTypeOf({
+        id: 'viridithas-20.0.0',
+        meta: {
+          ...CHESS_46_META,
+          kind: 'adapted',
+          features: [{ key: 'NNUE', label: 'NNUE', group: 'Evaluation', implementation: 'nnue' }],
+        },
+      }),
+    ).toBe('nnue');
+    expect(
+      evalTypeOf({ id: 'sf-12', meta: { ...CHESS_46_META, kind: 'adapted', eval: 'hybrid' } }),
+    ).toBe('hybrid');
+    expect(evalTypeOf({ id: 'ratchetHCE-0.4.0' })).toBe('hce');
+    expect(evalTypeOf({ id: 'my-uploaded-engine' })).toBeNull();
   });
 });

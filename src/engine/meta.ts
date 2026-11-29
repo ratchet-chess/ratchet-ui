@@ -2,6 +2,8 @@
 
 export type EngineKind = 'own' | 'adapted' | 'release';
 
+export type EvalType = 'hce' | 'nnue' | 'hybrid';
+
 export type BuildBasis =
   | 'original'
   | 'adapted-from-code'
@@ -71,6 +73,10 @@ interface ProbeHint {
 export interface EngineMeta {
   kind: EngineKind;
   buildBasis: BuildBasis;
+  /** true when this build is a notable historical milestone (implicit for `kind: 'release'`) */
+  historical?: boolean;
+  /** evaluation paradigm; when absent, derived from `features` (`NNUE` key) */
+  eval?: EvalType;
   /** the engine's name as its authors write it, without the version; uci-over-wasi's releases carry it */
   name?: string;
   /** the version the build is of, as its authors write it */
@@ -99,6 +105,7 @@ const isStr = (x: unknown): x is string => typeof x === 'string';
 const isOptStr = (x: unknown): boolean => x === undefined || typeof x === 'string';
 
 const KINDS = new Set<string>(['own', 'adapted', 'release']);
+const EVAL_TYPES = new Set<string>(['hce', 'nnue', 'hybrid']);
 const BASES = new Set<string>([
   'original',
   'adapted-from-code',
@@ -205,6 +212,8 @@ export function isEngineMeta(x: unknown): x is EngineMeta {
     KINDS.has(x.kind) &&
     isStr(x.buildBasis) &&
     BASES.has(x.buildBasis) &&
+    (x.historical === undefined || typeof x.historical === 'boolean') &&
+    (x.eval === undefined || (isStr(x.eval) && EVAL_TYPES.has(x.eval))) &&
     isOptStr(x.name) &&
     isOptStr(x.version) &&
     isStr(x.date) &&
@@ -252,6 +261,34 @@ export function buildBasisLabel(basis: BuildBasis): string {
   }
 }
 
+/** True when an engine's metadata marks it as a historical release or milestone. */
+export function isHistoricalMeta(meta: EngineMeta | undefined): boolean {
+  return meta?.kind === 'release' || meta?.historical === true;
+}
+
+/** Evaluation paradigm for an engine: explicit `meta.eval`, else `NNUE` feature presence, else HCE for RatchetHCE. */
+export function evalTypeOf(engine: { id: string; meta?: EngineMeta }): EvalType | null {
+  if (engine.meta?.eval) return engine.meta.eval;
+  if (engine.meta) {
+    const hasNnue = engine.meta.features.some((f) => f.key === 'NNUE' || f.key.startsWith('NNUE#'));
+    return hasNnue ? 'nnue' : 'hce';
+  }
+  if (/^ratchetHCE-/i.test(engine.id)) return 'hce';
+  return null;
+}
+
+/** Short display label for an engine's evaluation paradigm. */
+export function evalTypeLabel(evalType: EvalType): string {
+  switch (evalType) {
+    case 'hce':
+      return 'HCE';
+    case 'nnue':
+      return 'NNUE';
+    case 'hybrid':
+      return 'Hybrid';
+  }
+}
+
 /** Short display label for an engine's kind badge. */
 export function kindLabel(kind: EngineKind): string {
   switch (kind) {
@@ -260,6 +297,6 @@ export function kindLabel(kind: EngineKind): string {
     case 'adapted':
       return 'Adapted engine';
     case 'own':
-      return 'Own engine';
+      return 'Ratchet';
   }
 }
