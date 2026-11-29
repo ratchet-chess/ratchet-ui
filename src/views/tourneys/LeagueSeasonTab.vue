@@ -20,7 +20,7 @@ import {
 } from '../../match/league.ts';
 import type { LeagueItem, SeasonProgress } from '../../stores/leagues.ts';
 import type { Item } from '../../stores/tournaments.ts';
-import { count } from '../../ui/format.ts';
+import { count, halves } from '../../ui/format.ts';
 import DivisionWarnings from './DivisionWarnings.vue';
 import { pct, progressShort, statusClass, statusText } from './show.ts';
 
@@ -90,9 +90,6 @@ const TAG_LABELS: Record<EntrantTag, string> = {
 
 const tagClass = (t: EntrantTag): string =>
   t === 'promoted' ? 'tone-good' : t === 'relegated' ? 'tone-bad' : 'tone-accent';
-
-const halves = (x: number): string =>
-  Number.isInteger(x) ? String(x) : x === 0.5 ? '½' : `${Math.floor(x)}½`;
 
 function truncatePreview(rows: Extract<PreviewRow, { kind: 'row' }>[]): PreviewRow[] {
   if (rows.length <= 4) return rows;

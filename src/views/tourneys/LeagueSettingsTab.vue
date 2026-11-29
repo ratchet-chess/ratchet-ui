@@ -7,10 +7,14 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import Panel from '../../components/Panel.vue';
 import { resolveControl } from '../../chess/clock.ts';
-import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
 import type { BookRule, LeagueConfig, SeamKind, TransitionKind } from '../../match/league.ts';
 import { useLeagues, type LeagueItem } from '../../stores/leagues.ts';
 import LeagueConfigFields from './LeagueConfigFields.vue';
+import {
+  adjudicationToChoice,
+  choiceToAdjudication,
+  type AdjudicationChoice,
+} from './setupForm.ts';
 
 const props = defineProps<{
   league: LeagueItem;
@@ -18,12 +22,6 @@ const props = defineProps<{
 }>();
 
 const leagues = useLeagues();
-
-type AdjChoice = 'standard' | 'draw' | 'none';
-
-function adjChoiceOf(adj: Adjudication | null): AdjChoice {
-  return adj === null ? 'none' : adj.resign === null ? 'draw' : 'standard';
-}
 
 const editName = ref(props.league.config.name);
 const editTargetSize = ref(props.league.config.targetSize);
@@ -37,7 +35,7 @@ const editLatest = ref(props.league.config.latestPerFamily);
 const editControl = ref(props.league.config.control);
 const editPaired = ref(props.league.config.paired);
 const editConcurrency = ref(props.league.config.concurrency);
-const editAdj = ref<AdjChoice>(adjChoiceOf(props.league.config.adjudication));
+const editAdj = ref<AdjudicationChoice>(adjudicationToChoice(props.league.config.adjudication));
 const editBookRules = ref<BookRule[]>(props.league.config.bookRules.map((r) => ({ ...r })));
 
 const saving = ref(false);
@@ -65,7 +63,7 @@ watch(
     editControl.value = c.control;
     editPaired.value = c.paired;
     editConcurrency.value = c.concurrency;
-    editAdj.value = adjChoiceOf(c.adjudication);
+    editAdj.value = adjudicationToChoice(c.adjudication);
     editBookRules.value = c.bookRules.map((r) => ({ ...r }));
     saveError.value = '';
     savedNote.value = '';
@@ -104,12 +102,6 @@ async function saveSettings(): Promise<void> {
   if (saving.value) return;
   saving.value = true;
   try {
-    const adj: Adjudication | null =
-      editAdj.value === 'none'
-        ? null
-        : editAdj.value === 'draw'
-          ? { ...STANDARD_ADJUDICATION, resign: null }
-          : STANDARD_ADJUDICATION;
     const next: LeagueConfig = {
       ...props.league.config,
       name: editName.value.trim() || props.league.config.name,
@@ -128,7 +120,7 @@ async function saveSettings(): Promise<void> {
         minElo: r.minElo !== null ? Math.round(r.minElo) : null,
         book: r.book,
       })),
-      adjudication: adj,
+      adjudication: choiceToAdjudication(editAdj.value),
       concurrency: editConcurrency.value,
       paired: editPaired.value,
     };

@@ -9,7 +9,6 @@ import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import { resolveControl } from '../../chess/clock.ts';
 import { familyOf, ratingsByEngine } from '../../engine/filter.ts';
-import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
 import { gamesPerPair, plannedGames } from '../../match/format.ts';
 import {
   bookForBand,
@@ -40,6 +39,7 @@ import LeagueConfigFields from './LeagueConfigFields.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
 import { referenceEloOf } from './picker.ts';
 import type { RunTypeId } from './runTypes.ts';
+import { choiceToAdjudication, defaultConcurrency, type AdjudicationChoice } from './setupForm.ts';
 
 const engines = useEngines();
 const books = useBooks();
@@ -132,9 +132,9 @@ const seamPairs = ref(4);
 const transition = ref<TransitionKind>('promo-rel');
 const movers = ref(2);
 const control = ref('10+0.1');
-const adjudicationChoice = ref<'standard' | 'draw' | 'none'>('standard');
+const adjudicationChoice = ref<AdjudicationChoice>('standard');
 const paired = ref(true);
-const concurrency = ref(Math.max(1, Math.floor(hardwareThreads / 2) - 1));
+const concurrency = ref(defaultConcurrency(control.value, hardwareThreads));
 const concurrencyEdited = ref(false);
 const bookRules = ref<BookRule[]>(defaultBookRules(new Set()));
 /** optional per-division book overrides edited in the preview */
@@ -142,13 +142,8 @@ const bookOverrides = ref(new Map<number, string>());
 const saving = ref(false);
 const error = ref('');
 
-watch(control, () => {
-  if (concurrencyEdited.value) return;
-  const tc = resolveControl(control.value);
-  concurrency.value =
-    tc && (tc.kind === 'nodes' || tc.kind === 'depth')
-      ? hardwareThreads
-      : Math.max(1, Math.floor(hardwareThreads / 2) - 1);
+watch(control, (next) => {
+  if (!concurrencyEdited.value) concurrency.value = defaultConcurrency(next, hardwareThreads);
 });
 
 // ── ratings & Season 1 slicing ──────────────────────────────────────────────
@@ -306,12 +301,6 @@ function setDivisionBook(index: number, book: string): void {
   bookOverrides.value = new Map([...bookOverrides.value, [index, book]]);
 }
 
-function adjudication(): Adjudication | null {
-  if (adjudicationChoice.value === 'none') return null;
-  if (adjudicationChoice.value === 'draw') return { ...STANDARD_ADJUDICATION, resign: null };
-  return STANDARD_ADJUDICATION;
-}
-
 async function submit(queueNow: boolean): Promise<void> {
   if (!canCreate.value) return;
   saving.value = true;
@@ -338,7 +327,7 @@ async function submit(queueNow: boolean): Promise<void> {
         minElo: r.minElo !== null ? Math.round(r.minElo) : null,
         book: r.book,
       })),
-      adjudication: adjudication(),
+      adjudication: choiceToAdjudication(adjudicationChoice.value),
       concurrency: concurrency.value,
       paired: paired.value,
     };

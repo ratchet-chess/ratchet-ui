@@ -20,7 +20,7 @@ import { pointsOf, type GameRecord, type PairRecord } from '../../match/summary.
 import { useGames } from '../../stores/games.ts';
 import { lacking } from '../../stores/queue.ts';
 import { collectionOf, useTournaments, type Item } from '../../stores/tournaments.ts';
-import { count, sentence, thousands, whenText } from '../../ui/format.ts';
+import { count, halves, sentence, thousands, whenText } from '../../ui/format.ts';
 import { clampPage, pageCount, slicePage } from '../../ui/page.ts';
 import BundleExportModal from './BundleExportModal.vue';
 import LiveFocusPanel from './LiveFocusPanel.vue';
@@ -250,8 +250,6 @@ const gamesByPair = computed(() => {
   for (const g of props.item.state.games) m.set(g.pair, [...(m.get(g.pair) ?? []), g]);
   return m;
 });
-/** points as a reader writes them: ½ for a half */
-const halves = (p: number) => `${Math.floor(p) || (p % 1 ? '' : '0')}${p % 1 ? '½' : ''}`;
 /** what became of a pair: its score in the order it is listed, and whether it plays or waits */
 function pairState(p: PairRecord): string {
   if (p.b === BYE) return 'bye';

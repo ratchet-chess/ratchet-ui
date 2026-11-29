@@ -11,6 +11,7 @@ import { useBooks } from '../../stores/books.ts';
 import { count } from '../../ui/format.ts';
 import ControlPicker from './ControlPicker.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
+import { ADJUDICATION_OPTIONS } from './setupForm.ts';
 
 const props = withDefaults(
   defineProps<{
@@ -65,11 +66,6 @@ const TRANSITION_OPTIONS: { value: TransitionKind; label: string }[] = [
   { value: 'promo-rel', label: 'Promotion / relegation' },
   { value: 'reslice', label: 'Re-slice by Elo' },
 ];
-const ADJUDICATION_OPTIONS = [
-  { value: 'standard', label: 'Draw and resign' },
-  { value: 'draw', label: 'Draw only' },
-  { value: 'none', label: 'None' },
-] as const;
 
 function addBookRule(): void {
   const nonFallback = bookRules.value.filter((r) => r.minElo !== null);

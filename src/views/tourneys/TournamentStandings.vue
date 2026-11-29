@@ -15,7 +15,7 @@ import { gamesPerPair } from '../../match/format.ts';
 import { score, TIEBREAK_NAMES, tiebreaks } from '../../match/report.ts';
 import { matchSeries } from '../../match/series.ts';
 import type { Item } from '../../stores/tournaments.ts';
-import { count, sentence, signed } from '../../ui/format.ts';
+import { count, halves, sentence, signed } from '../../ui/format.ts';
 import { clampPage, pageCount, pageOffset, remapPage, slicePage } from '../../ui/page.ts';
 import MatchChart, { type ChartPoint } from './MatchChart.vue';
 import { label, roundName } from './show.ts';
@@ -35,9 +35,6 @@ const TIEBREAK_HELP = {
     'Buchholz: the points of the opponents met, once per game. It breaks a tie on points first in a Swiss.',
   sb: 'Sonneborn-Berger: for each opponent, the points scored against it times its points. It breaks a tie on points.',
 } as const;
-
-/** points as a reader writes them: ½ for a half */
-const halves = (p: number) => `${Math.floor(p) || (p % 1 ? '' : '0')}${p % 1 ? '½' : ''}`;
 
 // ── match statistics over pairs ────────────────────────────────────────────
 const per = computed(() => gamesPerPair(props.item.config.format, props.item.config.paired));
