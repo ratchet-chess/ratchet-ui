@@ -219,10 +219,24 @@ export const useSettings = defineStore('settings', () => {
 
   /** the user's own time controls, as typed, beside the built-in ones */
   const controls = ref<string[]>(controlsOf(readJson(CONTROLS_KEY)));
-  watch(controls, (c) => writeStorage(CONTROLS_KEY, JSON.stringify(c)), { deep: true });
+  watch(
+    controls,
+    (c) => {
+      if (c.length === 0) removeStorage(CONTROLS_KEY);
+      else writeStorage(CONTROLS_KEY, JSON.stringify(c));
+    },
+    { deep: true },
+  );
 
   const templates = ref<Template[]>(templatesOf(readJson(TEMPLATES_KEY)));
-  watch(templates, (t) => writeStorage(TEMPLATES_KEY, JSON.stringify(t)), { deep: true });
+  watch(
+    templates,
+    (t) => {
+      if (t.length === 0) removeStorage(TEMPLATES_KEY);
+      else writeStorage(TEMPLATES_KEY, JSON.stringify(t));
+    },
+    { deep: true },
+  );
 
   /** the template a New starts from; empty for the app's own defaults */
   const startTemplate = ref(readStorage(START_KEY) ?? '');
@@ -361,6 +375,11 @@ export const useSettings = defineStore('settings', () => {
     if (startTemplate.value === name) startTemplate.value = '';
   }
 
+  /** restores every setting to its built-in default */
+  function reset(): void {
+    restore(settingsFileOf({}));
+  }
+
   return {
     managerUrl,
     controls,
@@ -375,6 +394,7 @@ export const useSettings = defineStore('settings', () => {
     engineOptions,
     file,
     restore,
+    reset,
     saveEngineOptions,
     saveTemplate,
     removeTemplate,

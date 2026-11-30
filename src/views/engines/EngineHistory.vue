@@ -20,19 +20,32 @@ watch(
   },
 );
 
-const authorsSummary = computed(() => {
-  const list = props.meta.originalAuthors;
-  if (list.length <= 2) return list.join(', ');
-  return `${list.slice(0, 2).join(', ')} et al.`;
-});
-
-const topContext = computed(
-  () => props.meta.hardware?.[0]?.platform ?? props.meta.originalLanguage ?? '',
-);
+const topPlatform = computed(() => props.meta.hardware?.[0]?.platform ?? '');
 
 const topResult = computed(() => {
   const r = props.meta.results?.[0];
   return r ? `${r.where}: ${r.result}` : '';
+});
+
+const summaryBits = computed(() => {
+  const bits: string[] = [];
+  if (props.meta.features.length > 0) {
+    bits.push(
+      props.meta.features.length === 1
+        ? '1 CPW feature'
+        : `${props.meta.features.length} CPW features`,
+    );
+  }
+  if (topPlatform.value) bits.push(topPlatform.value);
+  if (topResult.value) bits.push(topResult.value);
+  else if (props.meta.ratings?.length) {
+    bits.push(
+      props.meta.ratings.length === 1
+        ? '1 calibrated rating'
+        : `${props.meta.ratings.length} calibrated ratings`,
+    );
+  }
+  return bits.join(' · ');
 });
 
 const stripColCount = computed(
@@ -71,25 +84,14 @@ const stripColsClass = computed(() =>
         <ChevronDown v-if="expanded" :size="14" />
         <ChevronRight v-else :size="14" />
       </button>
-      <span class="tag tone-accent">{{ meta.year }}</span>
-      <span class="font-medium text-text">{{ authorsSummary }}</span>
-      <span v-if="topContext" class="text-small text-dim">· {{ topContext }}</span>
-      <span class="num ml-auto text-small text-dim"> {{ meta.features.length }} CPW features </span>
-    </div>
-
-    <div
-      v-if="!expanded"
-      class="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-3 py-1.5 text-small text-dim hover:bg-hover"
-      @click="expanded = true"
-    >
-      <span v-if="topResult"> Record: <span class="text-text">{{ topResult }}</span> </span>
-      <span v-if="meta.fidelity">
-        Fidelity: <span class="text-good">{{ meta.fidelity.headline }}</span>
+      <span v-if="summaryBits" class="num text-small text-dim">{{ summaryBits }}</span>
+      <span v-else class="text-small text-dim">Historical notes</span>
+      <span class="ml-auto text-small" :class="expanded ? 'text-dim' : 'text-accent'">
+        {{ expanded ? 'Collapse' : 'Expand blurb & features' }}
       </span>
-      <span class="ml-auto text-accent">Expand blurb &amp; features</span>
     </div>
 
-    <div v-else class="px-3 py-2.5 text-dense">
+    <div v-if="expanded" class="px-3 py-2.5 text-dense">
       <p class="mb-2.5 text-text">{{ meta.blurb }}</p>
 
       <div

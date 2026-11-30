@@ -287,14 +287,15 @@ export function evaluateClockProbe(input: {
       detail: `Invalid bestmove (${move || 'empty'})`,
     };
   }
-  const npsText = reportsNps ? `${thousands(validNps)} nps` : 'no info nps';
   return {
     status: 'pass',
     move,
     reportsNps,
     nps: validNps,
     elapsedMs,
-    detail: `${move} in ${elapsedMs} ms · ${npsText}`,
+    detail: reportsNps
+      ? `${move} in ${elapsedMs} ms · ${thousands(validNps)} nps`
+      : `${move} in ${elapsedMs} ms`,
   };
 }
 

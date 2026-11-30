@@ -1,12 +1,14 @@
 import { defineStore } from 'pinia';
 import { computed, reactive, ref } from 'vue';
 import {
+  clearEngineCache,
   cloneWasiReport,
   hasFullInspection,
   inspectionFromStatic,
   loadEngineCache,
   persistEngineInspection,
   persistEngineWasi,
+  pruneEngineCache,
   removeEngineCache,
   type EngineInspection,
   type WasiCheckReport,
@@ -118,6 +120,13 @@ interface DownloadJob {
 /** Content-addressed OPFS file name for a downloaded served engine release. */
 export function cacheFileName(id: string, sha256: string): string {
   return `${id}.${sha256.slice(0, 12)}.wasm`;
+}
+
+/** Parses `<id>.<sha12>.wasm` back into its engine id and sha256 prefix, or null if malformed. */
+function parseCacheFileName(name: string): { id: string; shaPrefix: string } | null {
+  const m = /^(.+)\.([0-9a-f]{12})\.wasm$/.exec(name);
+  if (!m?.[1] || !m[2]) return null;
+  return { id: m[1], shaPrefix: m[2] };
 }
 
 /** Downloads a `.wasm` binary, aborting if no bytes arrive for `stallTimeoutMs` or `signal` aborts. */
@@ -330,6 +339,14 @@ export const useEngines = defineStore('engines', () => {
   const downloadedBlobUrls: BlobUrlMap = new Map();
   /** Size in bytes of each served engine downloaded to OPFS, keyed by engine id */
   const downloadedSizes = reactive(new Map<string, number>());
+  /** Engine ids with an older downloaded build in OPFS whose manifest sha256 changed */
+  const outdatedIds = reactive(new Set<string>());
+  /** Stale OPFS filenames per outdated engine id, cleaned up on update or removal */
+  const outdatedFiles = new Map<string, string[]>();
+  /** True while `refresh()` is re-fetching `public/engines.json` */
+  const checkingUpdates = ref(false);
+  /** Timestamp (ms) of the last successful manifest refresh, or null */
+  const lastCheckedAt = ref<number | null>(null);
   /** Engine ids currently being downloaded individually or in a batch */
   const downloadingIds = reactive(new Set<string>());
   /** Ref-count per engine id so overlapping downloads never clear `downloadingIds` early */
@@ -365,7 +382,9 @@ export const useEngines = defineStore('engines', () => {
     for (const n of downloadedSizes.values()) total += n;
     return total;
   });
+  const outdatedCount = computed(() => outdatedIds.size);
   const isDownloaded = (id: string): boolean => downloadedSizes.has(id);
+  const hasUpdate = (id: string): boolean => outdatedIds.has(id);
 
   let servedLoaded = false;
   let loading: Promise<void> | null = null;
@@ -443,7 +462,20 @@ export const useEngines = defineStore('engines', () => {
       e?.usage !== undefined && e.quota !== undefined ? { usage: e.usage, quota: e.quota } : null;
   }
 
-  /** Reads downloaded served `.wasm` files from OPFS, binds their `blob:` URLs, and drops stale files. */
+  async function clearOutdatedFor(id: string): Promise<void> {
+    outdatedIds.delete(id);
+    const oldFiles = outdatedFiles.get(id);
+    outdatedFiles.delete(id);
+    if (!oldFiles) return;
+    for (const name of oldFiles) {
+      await withCacheFileLock(name, () => removeFile([ENGINE_CACHE], name).catch(() => undefined));
+    }
+  }
+
+  /**
+   * Reads downloaded served `.wasm` files from OPFS, binds their `blob:` URLs, records outdated
+   * builds whose manifest `sha256` changed, and drops orphaned files.
+   */
   async function loadDownloads(): Promise<void> {
     const epoch = downloadEpoch;
     const startGen = downloadWriteGen;
@@ -454,13 +486,15 @@ export const useEngines = defineStore('engines', () => {
       epoch === downloadEpoch && epochFor(id) === (startEngineEpochs.get(id) ?? 0);
     try {
       const byFile = new Map(served.value.map((e) => [cacheFileName(e.id, e.sha256), e] as const));
+      const servedById = new Map(served.value.map((e) => [e.id, e] as const));
       const entries = await files([ENGINE_CACHE]);
       if (epoch !== downloadEpoch) return;
       const seen = new Set<string>();
+      const unmatched: string[] = [];
       for (const name of entries) {
         const engine = byFile.get(name);
         if (!engine) {
-          await removeFile([ENGINE_CACHE], name).catch(() => undefined);
+          unmatched.push(name);
           continue;
         }
         if (isActiveOrFresh(engine.id)) {
@@ -486,11 +520,42 @@ export const useEngines = defineStore('engines', () => {
         setBlobUrl(downloadedBlobUrls, engine.id, engine.sha256, file);
         downloadedSizes.set(engine.id, file.size);
       }
+
+      const nextOutdated = new Map<string, string[]>();
+      for (const name of unmatched) {
+        const parsed = parseCacheFileName(name);
+        const current = parsed ? servedById.get(parsed.id) : undefined;
+        if (
+          parsed &&
+          current &&
+          !seen.has(parsed.id) &&
+          !isActiveOrFresh(parsed.id) &&
+          !nextOutdated.has(parsed.id)
+        ) {
+          // Keep one stale file marker per updated engine so update availability persists across reloads
+          nextOutdated.set(parsed.id, [name]);
+        } else {
+          await removeFile([ENGINE_CACHE], name).catch(() => undefined);
+        }
+      }
+
       for (const id of downloadedBlobUrls.keys()) {
         if (!seen.has(id) && !isActiveOrFresh(id)) revokeBlobUrl(downloadedBlobUrls, id);
       }
       for (const id of downloadedSizes.keys()) {
         if (!seen.has(id) && !isActiveOrFresh(id)) downloadedSizes.delete(id);
+      }
+      for (const id of outdatedIds) {
+        if (!nextOutdated.has(id) && !isActiveOrFresh(id)) {
+          outdatedIds.delete(id);
+          outdatedFiles.delete(id);
+        }
+      }
+      for (const [id, names] of nextOutdated) {
+        if (!isActiveOrFresh(id)) {
+          outdatedIds.add(id);
+          outdatedFiles.set(id, names);
+        }
       }
       downloadsLoaded = true;
     } catch {
@@ -589,6 +654,7 @@ export const useEngines = defineStore('engines', () => {
               const url = setBlobUrl(downloadedBlobUrls, engine.id, engine.sha256, existing);
               downloadedSizes.set(engine.id, existing.size);
               markDownloadWritten(engine.id);
+              await clearOutdatedFor(engine.id);
               return { url, saved: true };
             }
           } catch {
@@ -647,6 +713,7 @@ export const useEngines = defineStore('engines', () => {
               const url = setBlobUrl(downloadedBlobUrls, engine.id, engine.sha256, file);
               downloadedSizes.set(engine.id, file.size);
               markDownloadWritten(engine.id);
+              await clearOutdatedFor(engine.id);
               void estimate();
               return { url, saved: true };
             } catch (err) {
@@ -710,6 +777,7 @@ export const useEngines = defineStore('engines', () => {
         removeFile([ENGINE_CACHE], fileName).catch(() => undefined),
       );
     }
+    await clearOutdatedFor(id);
     await estimate();
   }
 
@@ -784,6 +852,8 @@ export const useEngines = defineStore('engines', () => {
     inFlightDownloads.clear();
     for (const id of downloadedBlobUrls.keys()) revokeBlobUrl(downloadedBlobUrls, id);
     downloadedSizes.clear();
+    outdatedIds.clear();
+    outdatedFiles.clear();
     await removeFolder([], ENGINE_CACHE).catch(() => undefined);
     await estimate();
   }
@@ -830,6 +900,11 @@ export const useEngines = defineStore('engines', () => {
     }
   }
 
+  function pruneStaleCache(): void {
+    if (!servedLoaded) return;
+    pruneEngineCache(new Map(list.value.map((e) => [e.id, e.sha256])));
+  }
+
   async function load(opts: { refreshDownloads?: boolean } = {}): Promise<void> {
     if (loading) {
       await loading;
@@ -838,7 +913,7 @@ export const useEngines = defineStore('engines', () => {
     loading = (async () => {
       if (!servedLoaded) {
         try {
-          const res = await fetch(`${import.meta.env.BASE_URL}engines.json`);
+          const res = await fetch(`${import.meta.env.BASE_URL}engines.json`, { cache: 'no-cache' });
           if (!res.ok) throw new Error(`engines.json: ${res.status} ${res.statusText}`);
           const parsed = parseServed(await res.text());
           host.value = parsed.host;
@@ -853,12 +928,73 @@ export const useEngines = defineStore('engines', () => {
       if (servedLoaded && (!downloadsLoaded || opts.refreshDownloads)) await loadDownloads();
       loaded.value = servedLoaded || user.value.length > 0;
       hydrateInspections(list.value);
+      pruneStaleCache();
       await estimate();
     })();
     try {
       await loading;
     } finally {
       loading = null;
+    }
+  }
+
+  /**
+   * Re-fetches `public/engines.json` bypassing HTTP cache, updates the served manifest, flags any
+   * previously downloaded builds whose `sha256` changed, and prunes stale cache entries.
+   */
+  async function refresh(): Promise<{ added: number; updated: number; removed: number }> {
+    if (checkingUpdates.value) return { added: 0, updated: 0, removed: 0 };
+    checkingUpdates.value = true;
+    try {
+      const prevById = new Map(served.value.map((e) => [e.id, e] as const));
+      const res = await fetch(`${import.meta.env.BASE_URL}engines.json`, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`engines.json: ${res.status} ${res.statusText}`);
+      const parsed = parseServed(await res.text());
+      const nextById = new Map(parsed.engines.map((e) => [e.id, e] as const));
+
+      let added = 0;
+      let updated = 0;
+      let removed = 0;
+      const changedIds: string[] = [];
+
+      for (const [id, next] of nextById) {
+        const prev = prevById.get(id);
+        if (!prev) {
+          added++;
+        } else if (prev.sha256 !== next.sha256) {
+          updated++;
+          changedIds.push(id);
+        }
+      }
+      for (const id of prevById.keys()) {
+        if (!nextById.has(id)) {
+          removed++;
+          changedIds.push(id);
+        }
+      }
+
+      host.value = parsed.host;
+      served.value = parsed.engines;
+      servedLoaded = true;
+      error.value = '';
+
+      for (const id of changedIds) {
+        liveInspect.get(id)?.terminate();
+        liveInspect.delete(id);
+        inspections.delete(id);
+        revokeBlobUrl(downloadedBlobUrls, id);
+        downloadedSizes.delete(id);
+      }
+
+      await loadDownloads();
+      loaded.value = true;
+      hydrateInspections(list.value);
+      pruneStaleCache();
+      lastCheckedAt.value = Date.now();
+      await estimate();
+      return { added, updated, removed };
+    } finally {
+      checkingUpdates.value = false;
     }
   }
 
@@ -1082,6 +1218,16 @@ export const useEngines = defineStore('engines', () => {
     return state;
   }
 
+  /** Clears persisted UCI inspections, speed probes, and WASI checks, keeping manifest baselines. */
+  function clearCache(): void {
+    stopBatchInspect();
+    for (const w of liveInspect.values()) w.terminate();
+    liveInspect.clear();
+    inspections.clear();
+    clearEngineCache();
+    hydrateInspections(list.value);
+  }
+
   /** Cancels any active batch inspection and terminates its in-flight Workers. */
   function stopBatchInspect(): void {
     batchToken++;
@@ -1161,12 +1307,18 @@ export const useEngines = defineStore('engines', () => {
     downloadedSizes,
     downloadedCount,
     downloadedBytes,
+    outdatedIds,
+    outdatedCount,
+    checkingUpdates,
+    lastCheckedAt,
     downloadingIds,
     batchDownload,
     inspections,
     batchInspect,
     isDownloaded,
+    hasUpdate,
     load,
+    refresh,
     addUser,
     removeUser,
     mergeList,
@@ -1175,6 +1327,7 @@ export const useEngines = defineStore('engines', () => {
     downloadMany,
     stopBatchDownload,
     clearDownloads,
+    clearCache,
     inspect,
     inspectMany,
     stopBatchInspect,

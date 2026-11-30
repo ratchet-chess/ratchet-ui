@@ -7,7 +7,7 @@ import {
   sliceGamesBlob,
   type PgnIndex,
 } from '../games/index.ts';
-import { deleteValue, getValue, setValue } from '../storage/idb.ts';
+import { deleteKeysByPrefix, deleteValue, getValue, setValue } from '../storage/idb.ts';
 import { makeId } from '../storage/id.ts';
 import {
   appendText,
@@ -344,6 +344,13 @@ export const useGames = defineStore('games', () => {
     });
   }
 
+  /** Clears cached PGN byte-offset indexes from memory and IndexedDB; collections stay intact. */
+  async function clearIndexCache(): Promise<void> {
+    memIndex.clear();
+    indexing.clear();
+    await deleteKeysByPrefix(IDB_PREFIX).catch(() => undefined);
+  }
+
   return {
     list,
     error,
@@ -361,5 +368,6 @@ export const useGames = defineStore('games', () => {
     download,
     downloadFiltered,
     remove,
+    clearIndexCache,
   };
 });

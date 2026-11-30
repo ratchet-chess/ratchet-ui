@@ -49,7 +49,7 @@ export function inspectionFromStatic(p: StaticEngineProbe): EngineInspection {
       move: '',
       nodes: null,
       elapsedMs: 0,
-      detail: p.goNodesDetail ?? (p.goNodes === 'pass' ? 'Supported' : 'Failed'),
+      detail: p.goNodesDetail ?? (p.goNodes === 'fail' ? 'Failed' : ''),
     },
     clockProbe: {
       status: p.clock,
@@ -57,9 +57,7 @@ export function inspectionFromStatic(p: StaticEngineProbe): EngineInspection {
       reportsNps: p.reportsNps,
       nps: null,
       elapsedMs: 0,
-      detail:
-        p.clockDetail ??
-        (p.clock === 'pass' ? (p.reportsNps ? 'Reports info nps' : 'No info nps') : 'Failed'),
+      detail: p.clockDetail ?? (p.clock === 'fail' ? 'Failed' : ''),
     },
     error: '',
   };
@@ -361,6 +359,33 @@ export function removeEngineCache(id: string): void {
   if (!(id in saved)) return;
   delete saved[id];
   saveEngineCache(saved);
+}
+
+/** Removes all persisted engine inspection, speed probe, and WASI check entries from localStorage. */
+export function clearEngineCache(): void {
+  try {
+    localStorage.removeItem(CACHE_KEY);
+  } catch {
+    // storage unavailable
+  }
+}
+
+/** Drops persisted entries whose engine id is absent or whose sha256 no longer matches `validShas`. */
+export function pruneEngineCache(validShas: ReadonlyMap<string, string>): number {
+  const saved = loadEngineCache();
+  let dropped = 0;
+  for (const [id, entry] of Object.entries(saved)) {
+    const want = validShas.get(id);
+    if (!want || entry.sha256 !== want) {
+      delete saved[id];
+      dropped++;
+    }
+  }
+  if (dropped > 0) {
+    if (Object.keys(saved).length === 0) clearEngineCache();
+    else saveEngineCache(saved);
+  }
+  return dropped;
 }
 
 /** Converts an Inspection into a JSON-serializable WasiStaticInfo. */

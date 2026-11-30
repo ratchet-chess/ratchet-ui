@@ -49,3 +49,34 @@ export async function setValue(key: string, value: unknown): Promise<void> {
 export async function deleteValue(key: string): Promise<void> {
   await run('readwrite', (s) => s.delete(key));
 }
+
+/** Removes every key in the IndexedDB store. */
+export async function clearStore(): Promise<void> {
+  await run('readwrite', (s) => s.clear());
+}
+
+/** Removes all string keys starting with `prefix` from the IndexedDB store. */
+export async function deleteKeysByPrefix(prefix: string): Promise<void> {
+  const db = await open();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const req = store.openKeyCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        if (typeof cursor.key === 'string' && cursor.key.startsWith(prefix)) {
+          store.delete(cursor.key);
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB cursor failed'));
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+      tx.oncomplete = () => resolve();
+    });
+  } finally {
+    db.close();
+  }
+}

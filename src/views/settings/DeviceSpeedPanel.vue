@@ -1,16 +1,19 @@
 <script setup lang="ts">
 /**
- * Settings panel for measuring browser device speed with Stockfish 10 at idle (1 worker) and at
- * user-chosen tournament concurrency, relative to CCRL's Intel i7-4770K baseline.
+ * Settings panel for measuring sustained browser device speed with Stockfish 10 at idle (1 worker)
+ * and at user-chosen tournament concurrency, relative to CCRL's Intel i7-4770K baseline.
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import Panel from '../../components/Panel.vue';
+import Segmented from '../../components/Segmented.vue';
 import {
+  CALIBRATION_PRESETS,
   defaultClockConcurrency,
   ratioText,
   scaledPresets,
+  type CalibrationMode,
   type CalibrationSample,
 } from '../../engine/calibrate.ts';
 import { ANCHOR_NAME } from '../../ratings/list.ts';
@@ -24,6 +27,21 @@ const calibration = useCalibration();
 
 const threads = navigator.hardwareConcurrency || 1;
 const maxConcurrent = Math.max(2, threads);
+
+const MODE_OPTIONS = [
+  {
+    value: 'short' as const,
+    label: CALIBRATION_PRESETS.short.label,
+    title: '5 s warm-up + 25 s saturated measurement',
+  },
+  {
+    value: 'long' as const,
+    label: CALIBRATION_PRESETS.long.label,
+    title: '15 s warm-up + 45 s saturated measurement past typical 28–56 s CPU boost tau',
+  },
+];
+
+const mode = ref<CalibrationMode>('short');
 
 function initialConcurrency(): number {
   const q = Number(route.query['concurrency']);
@@ -40,6 +58,18 @@ watch(
   },
 );
 
+const quickTargets = computed(() => {
+  const picks: { label: string; value: number }[] = [];
+  const clockDefault = Math.max(2, Math.min(maxConcurrent, defaultClockConcurrency(threads)));
+  if (threads >= 4) picks.push({ label: `Half−1 (${clockDefault})`, value: clockDefault });
+  const half = Math.max(2, Math.floor(threads / 2));
+  if (threads >= 4 && half !== clockDefault) picks.push({ label: `Half (${half})`, value: half });
+  if (maxConcurrent !== clockDefault && maxConcurrent !== half) {
+    picks.push({ label: `All (${maxConcurrent})`, value: maxConcurrent });
+  }
+  return picks;
+});
+
 const idle = computed(() => calibration.data.idle);
 const concurrentEntries = computed<CalibrationSample[]>(() =>
   Object.values(calibration.data.concurrent).toSorted((a, b) => a.concurrency - b.concurrency),
@@ -55,18 +85,30 @@ const previewPresets = computed(() =>
 const progressText = computed(() => {
   const p = calibration.progress;
   if (!p) return '';
-  const mode = p.concurrency === 1 ? 'idle' : `${p.concurrency} concurrent`;
-  if (p.phase === 'starting') return `Starting ${ANCHOR_NAME} (${mode})…`;
-  if (p.phase === 'warmup') return `Warming up (${mode})…`;
-  return `Measuring (${mode}, ${p.done}/${p.total})…`;
+  const workers = p.concurrency === 1 ? 'idle' : `${p.concurrency} concurrent`;
+  if (p.phase === 'starting') return `Starting ${ANCHOR_NAME} (${workers})…`;
+  const doneSec = Math.floor(p.elapsedMs / 1000);
+  const totalSec = Math.round(p.phaseTotalMs / 1000);
+  if (p.phase === 'warmup') return `Warming up (${workers} · ${doneSec}/${totalSec} s)…`;
+  return `Measuring (${workers} · ${doneSec}/${totalSec} s)…`;
 });
 
 const when = (iso: string) => whenText(iso, Date.now());
 
+function sampleDetail(s: CalibrationSample): string {
+  const sec = Math.max(1, Math.round(s.elapsedMs / 1000));
+  const dur = s.mode ? `${sec} s ${s.mode}` : `${sec} s`;
+  const spread =
+    s.minNps && s.maxNps && s.maxNps > s.minNps
+      ? ` (${thousands(s.minNps)}–${thousands(s.maxNps)})`
+      : '';
+  return `${thousands(s.nps)} nps${spread} · ${dur} · ${when(s.measuredAt)}`;
+}
+
 function runConcurrent(): void {
   const n = Math.max(2, Math.min(maxConcurrent, Math.round(targetConcurrency.value || 2)));
   targetConcurrency.value = n;
-  void calibration.run(n);
+  void calibration.run(n, mode.value);
 }
 
 onMounted(() => {
@@ -80,22 +122,35 @@ onMounted(() => {
       class="grid grid-cols-[max-content_1fr] items-center gap-x-3.5 gap-y-2 px-3 py-2.5 text-dense"
     >
       <span class="flex items-center justify-between gap-2 text-dim">
-        Idle (1)
+        Duration
         <HelpTip>
-          Runs one Stockfish 10 worker over 3 positions at depth 13 (Hash 16 MB, 1 thread) after a
-          warm-up search, compared against CCRL's Intel i7-4770K baseline (~1,280 k nps). Kept in
-          browser storage only and excluded from backups.
+          Fixed-time saturated run over 3 positions (Hash 16 MB, 1 thread per worker). Short runs 5
+          s warm-up + 25 s measured; Long runs 15 s warm-up + 45 s measured to settle past CPU boost
+          tau (typically 28–56 s).
         </HelpTip>
       </span>
       <span class="flex flex-wrap items-center gap-2">
-        <button class="btn-sm" :disabled="!calibration.anchor || busy" @click="calibration.run(1)">
+        <Segmented v-model="mode" size="sm" :options="MODE_OPTIONS" :disabled="busy" />
+      </span>
+
+      <span class="flex items-center justify-between gap-2 text-dim">
+        Idle (1)
+        <HelpTip>
+          Measures one Stockfish 10 worker against CCRL's Intel i7-4770K baseline (~1,280 k nps).
+          Kept in browser storage only and excluded from backups.
+        </HelpTip>
+      </span>
+      <span class="flex flex-wrap items-center gap-2">
+        <button
+          class="btn-sm"
+          :disabled="!calibration.anchor || busy"
+          @click="calibration.run(1, mode)"
+        >
           {{ idle ? 'Re-calibrate' : 'Calibrate' }}
         </button>
         <template v-if="idle">
           <span class="num font-medium text-text">{{ ratioText(idle.ratio) }}</span>
-          <span class="num text-dim">
-            · {{ thousands(idle.nps) }} nps · {{ when(idle.measuredAt) }}
-          </span>
+          <span class="num text-dim">· {{ sampleDetail(idle) }}</span>
           <span v-if="calibration.isStale(idle)" class="tag tone-warn">build changed</span>
         </template>
         <span v-else class="text-dim">Not calibrated</span>
@@ -104,9 +159,9 @@ onMounted(() => {
       <span class="flex items-center justify-between gap-2 text-dim">
         At concurrency
         <HelpTip>
-          Runs multiple Stockfish 10 workers simultaneously to measure cache and thermal scaling at
-          your tournament concurrency. Tourneys uses an exact concurrency reading first, falling
-          back to idle.
+          Runs multiple Stockfish 10 workers simultaneously at full saturation to measure cache,
+          memory, and thermal scaling at your tournament concurrency. Tourneys uses an exact
+          concurrency reading first, falling back to idle.
         </HelpTip>
       </span>
       <span class="flex flex-wrap items-center gap-2">
@@ -127,6 +182,18 @@ onMounted(() => {
           Calibrate at {{ targetConcurrency }}
         </button>
         <span class="num text-dim">of {{ threads }} threads</span>
+        <template v-if="quickTargets.length > 0">
+          <button
+            v-for="q in quickTargets"
+            :key="q.value"
+            type="button"
+            class="btn-sm"
+            :disabled="busy || targetConcurrency === q.value"
+            @click="targetConcurrency = q.value"
+          >
+            {{ q.label }}
+          </button>
+        </template>
       </span>
 
       <template v-if="concurrentEntries.length > 0">
@@ -139,7 +206,7 @@ onMounted(() => {
           >
             <span class="text-text">{{ s.concurrency }} concurrent</span>
             <span class="font-medium text-text">{{ ratioText(s.ratio) }}</span>
-            <span class="text-dim">· {{ thousands(s.nps) }} nps · {{ when(s.measuredAt) }}</span>
+            <span class="text-dim">· {{ sampleDetail(s) }}</span>
             <span v-if="calibration.isStale(s)" class="tag tone-warn">build changed</span>
             <button
               class="btn-sm"

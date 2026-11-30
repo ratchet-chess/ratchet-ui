@@ -48,6 +48,7 @@ const props = defineProps<{
   wasi: WasiCheckReport | undefined;
   wasiLoading: boolean;
   downloaded: boolean;
+  hasUpdate: boolean;
   downloading: boolean;
   downloadError: string;
 }>();
@@ -211,22 +212,8 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           XBoard
         </span>
         <span v-if="engine.meta" class="tag tone-dim">{{ engine.meta.year }}</span>
-        <span class="tag" :class="engine.source === IN_BROWSER_SOURCE ? 'tone-accent' : 'tone-dim'">
-          {{
-            engine.source === 'local'
-              ? 'Local'
-              : engine.source === IN_BROWSER_SOURCE
-                ? 'Uploaded'
-                : engine.source
-          }}
-        </span>
-        <span v-if="engine.license" class="tag tone-dim">{{ engine.license }}</span>
-        <span v-if="engine.source !== IN_BROWSER_SOURCE && downloaded" class="tag tone-good">
-          Downloaded
-        </span>
-        <span v-if="engine.bytes !== null" class="num text-small text-dim">
-          {{ bytes(engine.bytes) }}
-        </span>
+        <span v-if="engine.source === IN_BROWSER_SOURCE" class="tag tone-accent">Uploaded</span>
+        <span v-else-if="engine.source === 'local'" class="tag tone-dim">Local</span>
         <div class="ml-auto flex items-center gap-1.5">
           <template v-if="engine.source !== IN_BROWSER_SOURCE">
             <button
@@ -238,6 +225,33 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
             >
               Remove download
             </button>
+            <template v-else-if="hasUpdate">
+              <button
+                type="button"
+                class="btn-sm tone-warn"
+                :disabled="downloading"
+                title="Download the newer .wasm build from the manifest and replace the outdated copy"
+                @click="emit('download', engine)"
+              >
+                <Download :size="12" />
+                {{
+                  downloading
+                    ? 'Updating…'
+                    : engine.bytes !== null
+                      ? `Update (${bytes(engine.bytes)})`
+                      : 'Update'
+                }}
+              </button>
+              <button
+                type="button"
+                class="btn-sm"
+                :disabled="downloading"
+                title="Remove the outdated .wasm copy from browser storage"
+                @click="emit('removeDownload', engine)"
+              >
+                Remove old
+              </button>
+            </template>
             <button
               v-else
               type="button"
@@ -274,8 +288,12 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
         <dt class="text-dim">File</dt>
         <dd class="text-text">
           <span class="mono">{{ engine.wasm }}</span>
-          <span v-if="engine.bytes !== null" class="num text-dim">
-            ({{ count(engine.bytes) }} bytes)
+          <span
+            v-if="engine.bytes !== null"
+            class="num text-dim"
+            :title="`${count(engine.bytes)} bytes`"
+          >
+            · {{ bytes(engine.bytes) }}
           </span>
         </dd>
         <dt class="text-dim">Library</dt>
@@ -286,6 +304,10 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           <template v-else-if="downloaded">
             <span class="text-good">Downloaded</span>
             <span class="text-dim"> · ready offline (excluded from backups)</span>
+          </template>
+          <template v-else-if="hasUpdate">
+            <span class="text-warn">Update available</span>
+            <span class="text-dim"> · newer build in manifest replaces stored copy</span>
           </template>
           <template v-else>
             <span class="text-dim">
@@ -338,10 +360,9 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
             </span>
           </div>
 
-          <dt class="text-dim">Original</dt>
+          <dt class="text-dim">Released</dt>
           <dd class="text-text">
-            {{ engine.version ? `${engine.name} ${engine.version}` : engine.name }}
-            <span class="num text-dim">({{ engine.meta.date }})</span>
+            <span class="num">{{ engine.meta.date }}</span>
             <span v-if="engine.meta.originalLanguage" class="text-dim">
               · {{ engine.meta.originalLanguage }}
             </span>
@@ -475,7 +496,7 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
             <span
               v-if="inspection.nodesProbe"
               class="inline-flex items-center gap-1.5"
-              :title="inspection.nodesProbe.detail"
+              :title="inspection.nodesProbe.detail || undefined"
             >
               <span
                 class="tag"
@@ -483,12 +504,14 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
               >
                 go nodes · {{ inspection.nodesProbe.status === 'pass' ? 'Pass' : 'Fail' }}
               </span>
-              <span class="num text-dim">{{ inspection.nodesProbe.detail }}</span>
+              <span v-if="inspection.nodesProbe.detail" class="num text-dim">
+                {{ inspection.nodesProbe.detail }}
+              </span>
             </span>
             <span
               v-if="inspection.clockProbe"
               class="inline-flex items-center gap-1.5"
-              :title="inspection.clockProbe.detail"
+              :title="inspection.clockProbe.detail || undefined"
             >
               <span
                 class="tag"
@@ -496,7 +519,9 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
               >
                 Clock · {{ inspection.clockProbe.status === 'pass' ? 'Pass' : 'Fail' }}
               </span>
-              <span class="num text-dim">{{ inspection.clockProbe.detail }}</span>
+              <span v-if="inspection.clockProbe.detail" class="num text-dim">
+                {{ inspection.clockProbe.detail }}
+              </span>
             </span>
             <span
               v-if="caps.reportsNps !== null"

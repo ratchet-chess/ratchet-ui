@@ -500,6 +500,16 @@ export const useTournaments = defineStore('tournaments', () => {
 
   const running = (id: string) => runs.has(id);
 
+  /** True when any tournament is running in this tab or holds a run lock in another tab. */
+  async function anyActive(): Promise<boolean> {
+    if (runs.size > 0) return true;
+    try {
+      return (await heldIds()).size > 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** reads live game snapshots for a running tournament on demand; zero cost when unused */
   function liveSnapshots(id: string, focusKey?: string | null): LiveSnapshots {
     return runs.get(id)?.snapshots(focusKey) ?? { active: [], focused: null };
@@ -532,6 +542,7 @@ export const useTournaments = defineStore('tournaments', () => {
     stop,
     remove,
     running,
+    anyActive,
     liveSnapshots,
     lock,
     unlock,

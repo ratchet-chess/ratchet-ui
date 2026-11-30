@@ -261,7 +261,7 @@ function rowTone(status: CheckResult['status']): string {
             @keydown.enter="submitAdd"
           />
         </label>
-        <button class="btn-primary btn-sm" :disabled="!canAdd" @click="submitAdd">
+        <button class="btn-sm tone-accent" :disabled="!canAdd" @click="submitAdd">
           <Plus :size="12" />
           {{ saving ? 'Saving…' : isUserCollision ? 'Replace in Engines' : 'Add to Engines' }}
         </button>

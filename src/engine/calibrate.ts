@@ -3,23 +3,37 @@ import { parseControl, type TimeControl } from '../chess/clock.ts';
 /** Stockfish 10 64-bit single-thread reference speed on CCRL's Intel i7-4770K baseline (~1.28 Mn/s). */
 export const CCRL_REF_NPS = 1_280_000;
 
-/** Warm-up depth run before timing so WASM JIT compilation does not skew calibration. */
-export const CALIBRATION_WARMUP_DEPTH = 10;
+/** Sustained calibration duration mode: Short (30 s) or Long (60 s, past typical 28–56 s CPU tau). */
+export type CalibrationMode = 'short' | 'long';
 
-/** Fixed depth over the 3-position probe suite, matching Stockfish 10's bench depth. */
-export const CALIBRATION_DEPTH = 13;
+/** Wall-clock warm-up and measured durations for one sustained calibration mode. */
+export interface CalibrationPreset {
+  mode: CalibrationMode;
+  label: string;
+  warmupMs: number;
+  measureMs: number;
+}
+
+/** Sustained device speed presets with full worker saturation throughout warm-up and measurement. */
+export const CALIBRATION_PRESETS: Record<CalibrationMode, CalibrationPreset> = {
+  short: { mode: 'short', label: 'Short (30 s)', warmupMs: 5_000, measureMs: 25_000 },
+  long: { mode: 'long', label: 'Long (60 s)', warmupMs: 15_000, measureMs: 45_000 },
+};
+
+/** Target per-search slice duration in milliseconds while cycling positions under continuous load. */
+export const CALIBRATION_SLICE_MS = 1_500;
 
 /** One saved device calibration reading for a specific concurrency level. */
 export interface CalibrationSample {
   /** Concurrent anchor workers measured (1 = idle). */
   concurrency: number;
-  /** Median nodes per second per worker across the calibration suite. */
+  /** Median nodes per second per worker across the measured window. */
   nps: number;
   /** Speed relative to CCRL's Intel i7-4770K baseline (`nps / CCRL_REF_NPS`). */
   ratio: number;
-  /** Median total nodes searched per worker across the measured suite. */
+  /** Median total nodes searched per worker across the measured window. */
   nodes: number;
-  /** Median elapsed milliseconds per worker across the measured suite. */
+  /** Median elapsed milliseconds per worker across the measured window. */
   elapsedMs: number;
   /** Anchor engine build sha256 when measured, used to detect stale calibrations. */
   sha256: string;
@@ -29,6 +43,12 @@ export interface CalibrationSample {
   inputMode: string;
   /** Hardware thread count reported by the browser when measured. */
   threads: number;
+  /** Sustained calibration duration mode when measured; absent on legacy fixed-depth samples. */
+  mode?: CalibrationMode;
+  /** Slowest worker nps across concurrent workers (when `concurrency > 1`). */
+  minNps?: number;
+  /** Fastest worker nps across concurrent workers (when `concurrency > 1`). */
+  maxNps?: number;
 }
 
 /** Browser-local device speed profile: idle (1 worker) plus any measured concurrency levels. */
@@ -176,7 +196,7 @@ function sampleOf(x: unknown): CalibrationSample | null {
   ) {
     return null;
   }
-  return {
+  const sample: CalibrationSample = {
     concurrency: Math.round(x.concurrency),
     nps: Math.round(x.nps),
     ratio: x.ratio,
@@ -187,6 +207,10 @@ function sampleOf(x: unknown): CalibrationSample | null {
     inputMode: x.inputMode,
     threads: Math.round(x.threads),
   };
+  if (x.mode === 'short' || x.mode === 'long') sample.mode = x.mode;
+  if (isPos(x.minNps)) sample.minNps = Math.round(x.minNps);
+  if (isPos(x.maxNps)) sample.maxNps = Math.round(x.maxNps);
+  return sample;
 }
 
 /** Parses a stored device calibration object, dropping malformed entries. */

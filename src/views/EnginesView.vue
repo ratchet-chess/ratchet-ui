@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, Square, Trash2, Upload } from '@lucide/vue';
+import { Download, RotateCw, Square, Trash2, Upload } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import EngineFilterBar from '../components/EngineFilterBar.vue';
 import PageHeader from '../components/PageHeader.vue';
@@ -116,7 +116,13 @@ const pendingDownload = computed(() =>
 const pendingDownloadBytes = computed(() =>
   pendingDownload.value.reduce((n, e) => n + (e.bytes ?? 0), 0),
 );
+const outdatedInShown = computed(() => shownServed.value.filter((e) => engines.hasUpdate(e.id)));
+const outdatedBytes = computed(() => outdatedInShown.value.reduce((n, e) => n + (e.bytes ?? 0), 0));
 const downloadedInShown = computed(() => shownServed.value.length - pendingDownload.value.length);
+
+const updateNote = ref('');
+const updateError = ref('');
+let updateNoteTimer: ReturnType<typeof setTimeout> | undefined;
 
 const showingUpload = computed(
   () => selectedId.value === UPLOAD_KEY && uploadedReport.value !== undefined,
@@ -154,6 +160,35 @@ async function removeOneDownload(e: ServedEngine): Promise<void> {
 
 function downloadFiltered(): void {
   void engines.downloadMany(pendingDownload.value);
+}
+
+function updateOutdated(): void {
+  void engines.downloadMany(outdatedInShown.value);
+}
+
+async function checkForUpdates(): Promise<void> {
+  updateNote.value = '';
+  updateError.value = '';
+  clearTimeout(updateNoteTimer);
+  try {
+    const diff = await engines.refresh();
+    const parts: string[] = [];
+    if (diff.added > 0) parts.push(`+${diff.added} new`);
+    if (diff.updated > 0) parts.push(`${diff.updated} updated`);
+    if (diff.removed > 0) parts.push(`${diff.removed} removed`);
+    if (parts.length > 0) {
+      updateNote.value = parts.join(' · ');
+    } else if (engines.outdatedCount > 0) {
+      updateNote.value = `${engines.outdatedCount} ${engines.outdatedCount === 1 ? 'update' : 'updates'} pending`;
+    } else {
+      updateNote.value = 'Up to date';
+    }
+    updateNoteTimer = setTimeout(() => {
+      updateNote.value = '';
+    }, 5000);
+  } catch (err) {
+    updateError.value = err instanceof Error ? err.message : String(err);
+  }
 }
 
 async function inspectEngine(e: ServedEngine): Promise<void> {
@@ -477,6 +512,7 @@ function computeRowElo(id: string): { text: string; title: string } | null {
 function computeListHint(id: string): { text: string; tone: string } | null {
   const insp = inspections.get(id);
   if (insp?.state === 'loading') return { text: 'inspecting…', tone: 'text-accent' };
+  if (engines.hasUpdate(id)) return { text: 'update', tone: 'text-warn' };
   const p = probes.get(id);
   if (p?.state === 'done') {
     let nodes = 0;
@@ -573,6 +609,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearTimeout(updateNoteTimer);
   for (const e of liveProbe.values()) e.terminate();
   for (const ac of liveWasi.values()) ac.abort();
   window.removeEventListener('dragenter', onWindowDragEnter);
@@ -596,14 +633,7 @@ onUnmounted(() => {
     >
       <!-- ── the list ────────────────────────────────────────────────────── -->
       <div class="min-w-0">
-        <Panel
-          title="Engines"
-          :note="
-            engines.downloadedCount > 0
-              ? `${shown.length} of ${engines.list.length} · ${engines.downloadedCount} downloaded (${bytes(engines.downloadedBytes)})`
-              : `${shown.length} of ${engines.list.length}`
-          "
-        >
+        <Panel title="Engines" :note="`${shown.length} of ${engines.list.length}`">
           <!-- search, filters, and sort -->
           <div class="flex flex-col gap-2 border-b border-row px-2.5 py-2">
             <input
@@ -627,7 +657,7 @@ onUnmounted(() => {
           <!-- library download strip -->
           <div
             v-if="shownServed.length > 0 || engines.batchDownload.running"
-            class="flex items-center justify-between gap-2 border-b border-row bg-panel2 px-2.5 py-1.5 text-small"
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-row bg-panel2 px-2.5 py-1.5 text-small"
           >
             <template v-if="engines.batchDownload.running">
               <span class="num truncate text-dim">
@@ -645,37 +675,63 @@ onUnmounted(() => {
                 <Square :size="11" /> Stop
               </button>
             </template>
-            <template v-else-if="pendingDownload.length > 0">
-              <span class="num truncate text-dim">
-                {{ downloadedInShown }}/{{ shownServed.length }} downloaded<span
-                  v-if="engines.batchDownload.failed > 0"
-                  class="text-warn"
-                >
-                  · {{ engines.batchDownload.failed }} failed</span
-                >
-              </span>
-              <button
-                type="button"
-                class="btn-sm shrink-0"
-                title="Download remaining served builds in the current list to browser storage"
-                @click="downloadFiltered"
-              >
-                <Download :size="12" />
-                {{ isFiltered ? 'Download filtered' : 'Download all' }} ({{
-                  pendingDownload.length
-                }}
-                · {{ bytes(pendingDownloadBytes) }})
-              </button>
-            </template>
             <template v-else>
-              <span class="num truncate text-good">
-                All {{ shownServed.length }}{{ isFiltered ? ' matching' : '' }} downloaded<span
-                  v-if="engines.batchDownload.failed > 0"
-                  class="text-warn"
-                >
-                  · {{ engines.batchDownload.failed }} failed</span
-                >
+              <span class="num min-w-0 truncate text-dim">
+                <span :class="pendingDownload.length === 0 ? 'text-good' : ''">
+                  {{
+                    pendingDownload.length === 0
+                      ? `All ${shownServed.length}${isFiltered ? ' matching' : ''} downloaded`
+                      : `${downloadedInShown}/${shownServed.length} downloaded`
+                  }}
+                </span>
+                <template v-if="engines.downloadedCount > 0 && !isFiltered">
+                  ({{ bytes(engines.downloadedBytes) }})
+                </template>
+                <span v-if="outdatedInShown.length > 0" class="text-warn">
+                  · {{ outdatedInShown.length }}
+                  {{ outdatedInShown.length === 1 ? 'update' : 'updates' }}
+                </span>
+                <span v-if="engines.batchDownload.failed > 0" class="text-warn">
+                  · {{ engines.batchDownload.failed }} failed
+                </span>
+                <span v-if="updateError" class="text-bad"> · {{ updateError }}</span>
+                <span v-else-if="updateNote" class="text-text"> · {{ updateNote }}</span>
               </span>
+              <div class="ml-auto flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  class="btn-sm"
+                  :disabled="engines.checkingUpdates"
+                  title="Check manifest for new or updated engine builds"
+                  @click="checkForUpdates"
+                >
+                  <RotateCw :size="12" :class="engines.checkingUpdates ? 'animate-spin' : ''" />
+                  {{ engines.checkingUpdates ? 'Checking…' : 'Check updates' }}
+                </button>
+                <button
+                  v-if="outdatedInShown.length > 0"
+                  type="button"
+                  class="btn-sm tone-warn"
+                  title="Re-download builds whose manifest sha256 changed"
+                  @click="updateOutdated"
+                >
+                  <Download :size="12" />
+                  Update {{ outdatedInShown.length }} ({{ bytes(outdatedBytes) }})
+                </button>
+                <button
+                  v-else-if="pendingDownload.length > 0"
+                  type="button"
+                  class="btn-sm"
+                  title="Download remaining served builds in the current list to browser storage"
+                  @click="downloadFiltered"
+                >
+                  <Download :size="12" />
+                  {{ isFiltered ? 'Download filtered' : 'Download all' }} ({{
+                    pendingDownload.length
+                  }}
+                  · {{ bytes(pendingDownloadBytes) }})
+                </button>
+              </div>
             </template>
           </div>
 
@@ -806,12 +862,7 @@ onUnmounted(() => {
         </Panel>
 
         <p v-if="engines.storage" class="num text-small text-faint">
-          Storage: {{ bytes(engines.storage.usage) }} of {{ bytes(engines.storage.quota)
-          }}{{
-            engines.downloadedCount > 0
-              ? ` · ${engines.downloadedCount} downloaded (${bytes(engines.downloadedBytes)})`
-              : ''
-          }}.
+          Storage: {{ bytes(engines.storage.usage) }} of {{ bytes(engines.storage.quota) }}.
         </p>
       </div>
 
@@ -840,6 +891,7 @@ onUnmounted(() => {
         :wasi="wasiReports.get(selected.id)"
         :wasi-loading="wasiLoading.has(selected.id)"
         :downloaded="engines.isDownloaded(selected.id)"
+        :has-update="engines.hasUpdate(selected.id)"
         :downloading="engines.downloadingIds.has(selected.id)"
         :download-error="downloadErrors.get(selected.id) ?? ''"
         @download="downloadOne"

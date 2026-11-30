@@ -2,6 +2,7 @@
 import { FolderOpen } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import HelpTip from '../components/HelpTip.vue';
+import ModalDialog from '../components/ModalDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
 import Segmented from '../components/Segmented.vue';
@@ -10,6 +11,7 @@ import { useBackup } from '../stores/backup.ts';
 import { useBooks } from '../stores/books.ts';
 import { useEngines } from '../stores/engines.ts';
 import { RELOAD_MS, useManager } from '../stores/manager.ts';
+import { clearCachedData, deleteAllBrowserData, resetSettings } from '../stores/reset.ts';
 import { useSettings } from '../stores/settings.ts';
 import { bytes, whenText } from '../ui/format.ts';
 import BackupReview from './settings/BackupReview.vue';
@@ -69,6 +71,81 @@ async function clearEngineDownloads(): Promise<void> {
     await backup.readStorage();
   } finally {
     clearingDownloads.value = false;
+  }
+}
+
+type ResetKind = 'settings' | 'cache' | 'all';
+
+interface ResetSpec {
+  title: string;
+  confirmLabel: string;
+  workingLabel: string;
+  body: string;
+  kept: string;
+  danger: boolean;
+}
+
+const RESET_SPECS: Record<ResetKind, ResetSpec> = {
+  settings: {
+    title: 'Reset settings',
+    confirmLabel: 'Reset settings',
+    workingLabel: 'Resetting…',
+    body: 'Restores theme, manager URL, custom time controls, tournament templates, rating anchors, engine option presets, and backup toggles to their defaults.',
+    kept: 'Keeps tournaments, leagues, games, books, engines, and downloaded caches.',
+    danger: false,
+  },
+  cache: {
+    title: 'Clear cached data',
+    confirmLabel: 'Clear cached data',
+    workingLabel: 'Clearing…',
+    body: 'Removes downloaded engines and opening books, cached UCI inspections, speed probes, WASI check reports, device speed calibrations, and PGN indexes.',
+    kept: 'Keeps settings, tournaments, leagues, games, local books, and uploaded engines. Downloads and indexes rebuild on next use.',
+    danger: false,
+  },
+  all: {
+    title: 'Delete all browser data',
+    confirmLabel: 'Delete everything',
+    workingLabel: 'Deleting…',
+    body: 'Permanently deletes all settings, caches, tournaments, leagues, game collections, local books, and uploaded engines from this browser.',
+    kept: 'Disconnects any active mirror folder first so local backup files stay untouched. Export a backup first if you want to keep your data.',
+    danger: true,
+  },
+};
+
+const confirmReset = ref<ResetKind | null>(null);
+const resetBusy = ref(false);
+const resetStatus = ref('');
+const resetError = ref('');
+
+const activeReset = computed(() => (confirmReset.value ? RESET_SPECS[confirmReset.value] : null));
+
+function openReset(kind: ResetKind): void {
+  resetError.value = '';
+  resetStatus.value = '';
+  confirmReset.value = kind;
+}
+
+async function runReset(): Promise<void> {
+  const kind = confirmReset.value;
+  if (!kind || resetBusy.value) return;
+  resetBusy.value = true;
+  resetError.value = '';
+  try {
+    if (kind === 'settings') {
+      resetSettings();
+      resetStatus.value = 'Settings restored to defaults.';
+    } else if (kind === 'cache') {
+      await clearCachedData();
+      resetStatus.value = 'Cached downloads and indexes cleared.';
+    } else {
+      await deleteAllBrowserData();
+      resetStatus.value = 'All browser data deleted.';
+    }
+    confirmReset.value = null;
+  } catch (e) {
+    resetError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    resetBusy.value = false;
   }
 }
 
@@ -260,4 +337,85 @@ onMounted(() => {
       <span class="text-dim">Hardware threads</span><span class="num">{{ threads }}</span>
     </div>
   </Panel>
+
+  <Panel title="Reset" note="in browser only">
+    <div
+      class="grid grid-cols-[max-content_1fr] items-center gap-x-3.5 gap-y-2 px-3 py-2.5 text-dense"
+    >
+      <span class="text-dim">Settings</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn-sm" :disabled="resetBusy" @click="openReset('settings')">
+          Reset settings…
+        </button>
+        <span class="text-dim">
+          Restores theme, manager URL, controls, templates, anchors, and option presets
+        </span>
+      </span>
+
+      <span class="text-dim">Cached data</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn-sm" :disabled="resetBusy" @click="openReset('cache')">
+          Clear cached data…
+        </button>
+        <span class="text-dim">
+          Removes downloaded engines and books, inspection caches, device speed, and PGN indexes
+        </span>
+      </span>
+
+      <span class="text-dim">All browser data</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="btn-sm border-bad-line text-bad"
+          :disabled="resetBusy"
+          @click="openReset('all')"
+        >
+          Delete all browser data…
+        </button>
+        <span class="text-dim">
+          Deletes all settings, caches, tournaments, leagues, games, local books, and uploaded
+          engines
+        </span>
+      </span>
+    </div>
+    <p
+      v-if="resetError || resetStatus"
+      class="border-t border-row px-3 py-1.5 text-dense"
+      :class="resetError ? 'text-bad' : 'text-dim'"
+    >
+      {{ resetError || resetStatus }}
+    </p>
+  </Panel>
+
+  <ModalDialog
+    v-if="activeReset"
+    :label="activeReset.title"
+    max-width="md"
+    :busy="resetBusy"
+    @close="confirmReset = null"
+  >
+    <template #header>
+      <span class="subhead">{{ activeReset.title }}</span>
+    </template>
+
+    <div class="space-y-2">
+      <p class="text-text">{{ activeReset.body }}</p>
+      <p class="text-small text-dim">{{ activeReset.kept }}</p>
+      <p v-if="resetError" class="text-small text-bad">{{ resetError }}</p>
+    </div>
+
+    <template #footer>
+      <button type="button" class="btn" :disabled="resetBusy" @click="confirmReset = null">
+        Cancel
+      </button>
+      <button
+        type="button"
+        :class="activeReset.danger ? 'btn border-bad-line text-bad' : 'btn-primary'"
+        :disabled="resetBusy"
+        @click="runReset"
+      >
+        {{ resetBusy ? activeReset.workingLabel : activeReset.confirmLabel }}
+      </button>
+    </template>
+  </ModalDialog>
 </template>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseControl } from '../chess/clock.ts';
 import {
+  CALIBRATION_PRESETS,
   CCRL_PRESETS,
   CCRL_REF_NPS,
   defaultClockConcurrency,
@@ -87,5 +88,18 @@ describe('device speed calibration', () => {
   it('runs half the hardware threads less one on a clock, at least one', () => {
     expect(defaultClockConcurrency(2)).toBe(1);
     expect(defaultClockConcurrency(16)).toBe(7);
+  });
+
+  it('defines short (30 s) and long (60 s) sustained presets and preserves optional fields', () => {
+    expect(CALIBRATION_PRESETS.short.warmupMs + CALIBRATION_PRESETS.short.measureMs).toBe(30_000);
+    expect(CALIBRATION_PRESETS.long.warmupMs + CALIBRATION_PRESETS.long.measureMs).toBe(60_000);
+    const sustained: CalibrationSample = {
+      ...sample(8, 950_000),
+      mode: 'long',
+      minNps: 880_000,
+      maxNps: 1_020_000,
+    };
+    const parsed = parseCalibration({ idle: null, concurrent: { 8: sustained } });
+    expect(parsed.concurrent[8]).toEqual(sustained);
   });
 });

@@ -614,4 +614,57 @@ describe('useEngines store concurrency and hydration races', () => {
     expect(store.isDownloaded('alpha-1')).toBe(true);
     expect(store.isDownloaded('beta-2')).toBe(false);
   });
+
+  it('detects outdated OPFS builds on load and refresh, then cleans up old files on update', async () => {
+    const oldSha = '111111111111'.padEnd(64, '0');
+    const newSha = WASM_SHA;
+    const oldFile = cacheFileName('alpha-1', oldSha);
+    const newFile = cacheFileName('alpha-1', newSha);
+    const orphanFile = cacheFileName('removed-9', oldSha);
+
+    const engOld = makeServed('alpha-1', { sha256: oldSha });
+    const engNew = makeServed('alpha-1', { sha256: newSha, probe: STATIC_PROBE });
+    const engAdded = makeServed('beta-2', { sha256: newSha });
+    let manifest: ServedEngine[] = [engOld];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('engines.json')) {
+        return new Response(JSON.stringify({ host: 'wasi-host.js', engines: manifest }), {
+          status: 200,
+        });
+      }
+      return new Response(new Uint8Array(WASM_BYTES), { status: 200 });
+    });
+
+    // Pretend alpha-1 (oldSha) and removed-9 were downloaded earlier
+    opfsState.filesMap.set(`${ENGINE_CACHE}/${oldFile}`, new Uint8Array(WASM_BYTES));
+    opfsState.filesMap.set(`${ENGINE_CACHE}/${orphanFile}`, new Uint8Array(WASM_BYTES));
+
+    const store = useEngines();
+    await store.load();
+    expect(store.isDownloaded('alpha-1')).toBe(true);
+    expect(store.hasUpdate('alpha-1')).toBe(false);
+    // Orphaned file for an engine absent from manifest is removed immediately
+    expect(opfsState.filesMap.has(`${ENGINE_CACHE}/${orphanFile}`)).toBe(false);
+
+    // Repo updates alpha-1 sha256 and adds beta-2
+    manifest = [engNew, engAdded];
+    const diff = await store.refresh();
+    expect(diff).toEqual({ added: 1, updated: 1, removed: 0 });
+    expect(store.isDownloaded('alpha-1')).toBe(false);
+    expect(store.hasUpdate('alpha-1')).toBe(true);
+    expect(store.outdatedCount).toBe(1);
+    expect(store.inspections.get('alpha-1')?.source).toBe('manifest');
+    // Old file stays as marker until updated or removed
+    expect(opfsState.filesMap.has(`${ENGINE_CACHE}/${oldFile}`)).toBe(true);
+
+    // Updating downloads the new build and removes the old OPFS file
+    await store.downloadEngine(engNew);
+    expect(store.isDownloaded('alpha-1')).toBe(true);
+    expect(store.hasUpdate('alpha-1')).toBe(false);
+    expect(store.outdatedCount).toBe(0);
+    expect(opfsState.filesMap.has(`${ENGINE_CACHE}/${newFile}`)).toBe(true);
+    expect(opfsState.filesMap.has(`${ENGINE_CACHE}/${oldFile}`)).toBe(false);
+  });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearEngineCache,
   engineCapabilities,
   hasFullInspection,
   inspectionFromStatic,
@@ -7,6 +8,7 @@ import {
   persistEngineInspection,
   persistEngineProbe,
   persistEngineWasi,
+  pruneEngineCache,
   type EngineInspection,
   type EngineProbe,
   type WasiCheckReport,
@@ -167,6 +169,24 @@ describe('engine cache persistence and validation', () => {
     );
     expect(loadEngineCache().badProbe).toEqual({ sha256: 'sha-1' });
   });
+
+  it('prunes stale engine cache entries and clears the full cache', () => {
+    persistEngineInspection('eng-a', 'sha-a', sampleInspection);
+    persistEngineInspection('eng-b', 'sha-b', sampleInspection);
+    persistEngineInspection('eng-c', 'sha-c', sampleInspection);
+
+    const dropped = pruneEngineCache(
+      new Map([
+        ['eng-a', 'sha-a'],
+        ['eng-b', 'sha-b-new'],
+      ]),
+    );
+    expect(dropped).toBe(2);
+    expect(Object.keys(loadEngineCache())).toEqual(['eng-a']);
+
+    clearEngineCache();
+    expect(loadEngineCache()).toEqual({});
+  });
 });
 
 describe('capability probe evaluators', () => {
@@ -200,6 +220,7 @@ describe('capability probe evaluators', () => {
       status: 'pass',
       reportsNps: false,
       nps: null,
+      detail: 'd2d4 in 105 ms',
     });
     expect(
       evaluateClockProbe({ move: null, nps: null, elapsedMs: 4000, timedOut: true }),
@@ -227,6 +248,8 @@ describe('capability probe evaluators', () => {
     const insp = inspectionFromStatic(stat);
     expect(hasFullInspection(insp)).toBe(true);
     expect(insp.source).toBe('manifest');
+    expect(insp.nodesProbe?.detail).toBe('Timed out after 4 s');
+    expect(insp.clockProbe?.detail).toBe('');
     expect(engineCapabilities(insp)).toEqual({
       inspected: true,
       chess960: true,

@@ -1,13 +1,14 @@
 import { defineStore } from 'pinia';
 import { computed, reactive, ref } from 'vue';
 import {
-  CALIBRATION_DEPTH,
-  CALIBRATION_WARMUP_DEPTH,
+  CALIBRATION_PRESETS,
+  CALIBRATION_SLICE_MS,
   CCRL_REF_NPS,
   loadCalibration,
   median,
   pickCalibration,
   saveCalibration,
+  type CalibrationMode,
   type CalibrationSample,
   type DeviceCalibration,
 } from '../engine/calibrate.ts';
@@ -17,17 +18,22 @@ import { inputMode, UciEngine } from '../engine/uci.ts';
 import { ANCHOR_NAME } from '../ratings/list.ts';
 import { useEngines } from './engines.ts';
 
-/** Live progress of an in-flight device speed calibration. */
+/** Live progress of an in-flight sustained device speed calibration. */
 export interface CalibrationProgress {
   concurrency: number;
+  mode: CalibrationMode;
   phase: 'starting' | 'warmup' | 'measuring';
-  done: number;
-  total: number;
+  elapsedMs: number;
+  phaseTotalMs: number;
+  totalMs: number;
 }
 
+const MIN_SLICE_MS = 150;
+
 /**
- * Browser-local device speed calibration using Stockfish 10 over the 3-position probe suite.
- * Persists idle and per-concurrency readings in localStorage (excluded from portable backups).
+ * Browser-local sustained device speed calibration using Stockfish 10 over the 3-position probe
+ * suite. Keeps all requested workers saturated through a fixed warm-up and measurement window,
+ * persisting idle and per-concurrency readings in localStorage (excluded from portable backups).
  */
 export const useCalibration = defineStore('calibration', () => {
   const engines = useEngines();
@@ -36,6 +42,7 @@ export const useCalibration = defineStore('calibration', () => {
   const error = ref('');
 
   const liveWorkers = new Set<UciEngine>();
+  let progressTimer: ReturnType<typeof setInterval> | undefined;
   let runId = 0;
   /** whether stop() or a newer run() has replaced the run numbered `mine` */
   const isStaleRun = (mine: number) => mine !== runId;
@@ -59,16 +66,19 @@ export const useCalibration = defineStore('calibration', () => {
   /** Stops any running calibration immediately and discards partial results. */
   function stop(): void {
     runId++;
+    clearInterval(progressTimer);
+    progressTimer = undefined;
     for (const w of liveWorkers) w.terminate();
     liveWorkers.clear();
     progress.value = null;
   }
 
   /**
-   * Calibrates device speed using `concurrency` parallel Stockfish 10 workers (1 = idle).
-   * Runs a warm-up search before measuring the 3-position suite at depth 13.
+   * Calibrates sustained device speed using `concurrency` parallel Stockfish 10 workers (1 = idle).
+   * Runs a fixed warm-up followed by a fixed measurement window (`short` = 30 s, `long` = 60 s),
+   * keeping all workers continuously saturated across staggered positions.
    */
-  async function run(concurrency: number): Promise<void> {
+  async function run(concurrency: number, mode: CalibrationMode = 'short'): Promise<void> {
     stop();
     const mine = ++runId;
     error.value = '';
@@ -78,14 +88,18 @@ export const useCalibration = defineStore('calibration', () => {
       return;
     }
 
+    const preset = CALIBRATION_PRESETS[mode];
     const hw = Math.max(1, navigator.hardwareConcurrency);
     const copies = Math.max(1, Math.min(concurrency, hw));
     const positions = PROBE_SUITES.three;
+    const totalMs = preset.warmupMs + preset.measureMs;
     const prog = reactive<CalibrationProgress>({
       concurrency: copies,
+      mode,
       phase: 'starting',
-      done: 0,
-      total: copies * positions.length,
+      elapsedMs: 0,
+      phaseTotalMs: preset.warmupMs,
+      totalMs,
     });
     progress.value = prog;
 
@@ -110,41 +124,68 @@ export const useCalibration = defineStore('calibration', () => {
       );
       if (isStaleRun(mine)) return;
 
-      // Warm up WASM/JIT on all workers in parallel before timing
+      const runStart = performance.now();
+      const measureStart = runStart + preset.warmupMs;
+      const measureEnd = measureStart + preset.measureMs;
       prog.phase = 'warmup';
-      await Promise.all(
-        workers.map(async (w) => {
-          await w.go('startpos', `depth ${CALIBRATION_WARMUP_DEPTH}`);
-          w.send('ucinewgame');
-          await w.ready();
-        }),
-      );
-      if (isStaleRun(mine)) return;
+      prog.elapsedMs = 0;
+      prog.phaseTotalMs = preset.warmupMs;
 
-      // Measured pass: all workers search the 3-position suite concurrently
-      prog.phase = 'measuring';
+      progressTimer = setInterval(() => {
+        if (isStaleRun(mine)) return;
+        const now = performance.now();
+        if (now < measureStart) {
+          prog.phase = 'warmup';
+          prog.elapsedMs = Math.min(preset.warmupMs, Math.max(0, now - runStart));
+          prog.phaseTotalMs = preset.warmupMs;
+        } else {
+          prog.phase = 'measuring';
+          prog.elapsedMs = Math.min(preset.measureMs, Math.max(0, now - measureStart));
+          prog.phaseTotalMs = preset.measureMs;
+        }
+      }, 200);
+
+      // Every worker loops continuously over staggered positions so all workers stay loaded
+      // through both warm-up and measurement without an idle straggler tail.
       const reads = await Promise.all(
-        workers.map(async (w) => {
+        workers.map(async (w, workerIdx) => {
+          let posIdx = workerIdx % positions.length;
           let totalNodes = 0;
-          let totalMs = 0;
-          for (const pos of positions) {
-            if (isStaleRun(mine)) return { nps: 0, nodes: 0, ms: 0 };
+          let measuredMs = 0;
+          while (!isStaleRun(mine)) {
+            const now = performance.now();
+            if (now >= measureEnd) break;
+            const pos = positions[posIdx % positions.length];
+            posIdx++;
+            if (!pos) break;
             w.send('ucinewgame');
             await w.ready();
-            let lastNodes = 0;
+            if (isStaleRun(mine)) break;
+
             const t0 = performance.now();
-            await w.go(pos.position, `depth ${CALIBRATION_DEPTH}`, (info) => {
+            if (t0 >= measureEnd) break;
+            const warming = t0 < measureStart;
+            const remaining = (warming ? measureStart : measureEnd) - t0;
+            if (!warming && remaining < MIN_SLICE_MS) break;
+            const sliceMs = Math.max(
+              MIN_SLICE_MS,
+              Math.min(CALIBRATION_SLICE_MS, Math.round(remaining)),
+            );
+
+            let lastNodes = 0;
+            await w.go(pos.position, `movetime ${sliceMs}`, (info) => {
               if (info.nodes !== undefined) lastNodes = info.nodes;
             });
-            const ms = Math.max(1, performance.now() - t0);
-            totalNodes += lastNodes;
-            totalMs += ms;
-            prog.done++;
+            const t1 = performance.now();
+            if (!warming && lastNodes > 0) {
+              totalNodes += lastNodes;
+              measuredMs += Math.max(1, t1 - t0);
+            }
           }
           return {
-            nps: totalMs > 0 ? (totalNodes * 1000) / totalMs : 0,
+            nps: measuredMs > 0 ? (totalNodes * 1000) / measuredMs : 0,
             nodes: totalNodes,
-            ms: totalMs,
+            ms: measuredMs,
           };
         }),
       );
@@ -153,7 +194,8 @@ export const useCalibration = defineStore('calibration', () => {
       const valid = reads.filter((r) => r.nps > 0 && r.nodes > 0 && r.ms > 0);
       if (valid.length === 0) throw new Error('Anchor reported no node counts during calibration.');
 
-      const medNps = Math.round(median(valid.map((r) => r.nps)));
+      const npsValues = valid.map((r) => r.nps);
+      const medNps = Math.round(median(npsValues));
       const sample: CalibrationSample = {
         concurrency: copies,
         nps: medNps,
@@ -164,6 +206,13 @@ export const useCalibration = defineStore('calibration', () => {
         measuredAt: new Date().toISOString(),
         inputMode: inputMode(),
         threads: hw,
+        mode,
+        ...(copies > 1
+          ? {
+              minNps: Math.round(Math.min(...npsValues)),
+              maxNps: Math.round(Math.max(...npsValues)),
+            }
+          : {}),
       };
 
       if (copies === 1) data.idle = sample;
@@ -174,6 +223,8 @@ export const useCalibration = defineStore('calibration', () => {
         error.value = e instanceof Error ? e.message : String(e);
       }
     } finally {
+      clearInterval(progressTimer);
+      progressTimer = undefined;
       for (const w of workers) {
         w.terminate();
         liveWorkers.delete(w);

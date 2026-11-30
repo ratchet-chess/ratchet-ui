@@ -126,8 +126,8 @@
 }
 
 /*
- * buttons: the usual one, a small one for a row or a pager, the one main action of a form, and a
- * second action beside it
+ * buttons: standalone size+color styles (do not stack `btn-primary` with `btn-sm`; pair `btn-sm`
+ * with a `tone-*` class for a compact emphasized action)
  */
 @utility btn {
   @apply inline-flex items-center justify-center gap-1 rounded border border-line bg-panel2 px-2.5 py-1 text-dense text-text hover:border-line-strong disabled:cursor-not-allowed disabled:border-line disabled:text-faint;

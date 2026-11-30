@@ -9,7 +9,7 @@ import {
   openingAt as openingAt_,
   type Opening,
 } from '../books/opening.ts';
-import { readText, removeFile, writeStream, writeText } from '../storage/opfs.ts';
+import { readText, removeFile, removeFolder, writeStream, writeText } from '../storage/opfs.ts';
 import { unzipFirst } from '../storage/zip.ts';
 
 /** a downloaded book, as this browser keeps it */
@@ -216,6 +216,24 @@ export const useBooks = defineStore('books', () => {
     await load();
   }
 
+  /** Removes every downloaded listed opening book from OPFS; local books stay untouched. */
+  async function clearDownloads(): Promise<void> {
+    for (const id of downloaded.value.keys()) indexes.delete(id);
+    downloaded.value = new Map();
+    dir = undefined;
+    await removeFolder([], DOWNLOADED).catch(() => undefined);
+    await load();
+  }
+
+  /** Drops cached directory handles and opening indexes after OPFS folders are wiped externally. */
+  function resetHandles(): void {
+    dir = undefined;
+    userDir = undefined;
+    indexes.clear();
+    downloaded.value = new Map();
+    user.value = [];
+  }
+
   /**
    * Adds a book from a file of the user's: a .pgn or .epd file, or a zip archive that holds one.
    * The book is copied into OPFS as it streams, then every opening in it is read; a book with one
@@ -359,6 +377,8 @@ export const useBooks = defineStore('books', () => {
     load,
     download,
     remove,
+    clearDownloads,
+    resetHandles,
     add,
     removeUser,
     mergeList,
