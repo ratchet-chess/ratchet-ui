@@ -114,6 +114,8 @@ export interface EngineMeta {
   features: CpwFeature[];
   probe?: ProbeHint;
   goForms?: GoForms;
+  /** what the engine as released does wrong where a GUI sees it, which its WASI build keeps: one sentence each */
+  knownIssues?: string[];
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
@@ -266,7 +268,8 @@ export function isEngineMeta(x: unknown): x is EngineMeta {
     Array.isArray(x.features) &&
     x.features.every(isFeature) &&
     (x.probe === undefined || isProbeHint(x.probe)) &&
-    (x.goForms === undefined || isGoForms(x.goForms))
+    (x.goForms === undefined || isGoForms(x.goForms)) &&
+    (x.knownIssues === undefined || (Array.isArray(x.knownIssues) && x.knownIssues.every(isStr)))
   );
 }
 

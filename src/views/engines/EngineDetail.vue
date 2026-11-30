@@ -211,6 +211,13 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
         >
           XBoard
         </span>
+        <span
+          v-if="engine.meta?.knownIssues?.length"
+          class="tag tone-warn"
+          :title="engine.meta.knownIssues.map((issue) => issue.replaceAll('`', '')).join('\n')"
+        >
+          Known issues
+        </span>
         <span v-if="engine.meta" class="tag tone-dim">{{ engine.meta.year }}</span>
         <span v-if="engine.source === IN_BROWSER_SOURCE" class="tag tone-accent">Uploaded</span>
         <span v-else-if="engine.source === 'local'" class="tag tone-dim">Local</span>
@@ -416,6 +423,19 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           <dd v-if="engine.meta.fidelity" class="flex flex-wrap items-center gap-1.5 text-text">
             <span class="tag tone-good">{{ sentence(engine.meta.fidelity.status) }}</span>
             <span>{{ engine.meta.fidelity.headline }}</span>
+          </dd>
+
+          <dt v-if="engine.meta.knownIssues?.length" class="text-dim">Known issues</dt>
+          <dd v-if="engine.meta.knownIssues?.length" class="text-text">
+            <ul class="space-y-1">
+              <li v-for="issue in engine.meta.knownIssues" :key="issue">
+                <!-- a backtick span in an issue is a protocol literal -->
+                <template v-for="(part, i) in issue.split('`')" :key="i">
+                  <code v-if="i % 2" class="mono text-small">{{ part }}</code>
+                  <template v-else>{{ part }}</template>
+                </template>
+              </li>
+            </ul>
           </dd>
         </template>
       </dl>
