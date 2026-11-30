@@ -4,25 +4,25 @@
 
 ## Terms
 
-The rows for **release**, **own engine**, **WASI build** and **condition** quote the `AGENTS.md` of the repo that owns the thing: ratchet-historical, ratchet and ratchet-bench. Those lists hold for every other word this repo shares with them.
+The rows for **release**, **Ratchet engine**, **WASI build** and **condition** quote the `AGENTS.md` of the repo that owns the thing: ratchet-historical, ratchet and ratchet-bench. Those lists hold for every other word this repo shares with them.
 
-| term             | meaning                                                                                                                                                        | not                                 |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| **release**      | one program as it stood at one dated version or event; the unit of the inventory and of `engines/`                                                             | exhibit, snapshot, edition, version |
-| **own engine**   | Ratchet's own program, `engines/ratchet/`: Ratchet's code on the core, with no original                                                                        | release, variant                    |
-| **WASI build**   | a WASI preview-1 command module that speaks UCI on stdin and stdout, as UCI over WASI states; a release's is `build/wasi/<release>.wasm`                       |                                     |
-| **job**          | the manager's queue's unit of submitted work, as `tools/queue.ts status` lists it                                                                              |                                     |
-| **condition**    | a host's one word in the manager's queue's `status` (open, closed, allocated, retiring, drained, silent), with its reason                                      | state                               |
-| **package**      | one WASI build's distribution files from Ratchet's `tools/package.ts`: the WASI build, its browser Worker and `SHA256SUMS`                                     |                                     |
-| **manifest**     | `engines.json`: the maintained list of engines, each a WASI build from a GitHub release, pinned by sha256                                                      |                                     |
-| **manager view** | the sections that read a ratchet-bench manager: Jobs and Hosts                                                                                                 |                                     |
-| **match**        | two engines' games against each other: on its own, a fixed number of pairs or an SPRT; in a tournament, one pair, or a knockout's pairs until one engine leads | meeting, bout, tie                  |
-| **tournament**   | the games of more than two engines in a format: round robin, gauntlet, Swiss or knockout                                                                       |                                     |
-| **pair**         | two games on one opening, colors swapped; a match's statistics count pairs. A match, a round robin or a gauntlet may play one game an opening instead          |                                     |
-| **bye**          | a Swiss round an engine sits out; it scores one point                                                                                                          |                                     |
-| **template**     | a setup saved under a name in this browser; a New may start from one                                                                                           |                                     |
-| **queue**        | the tournaments in this browser waiting their turn, in order; the manager's queue is ratchet-bench's, and holds jobs                                           |                                     |
-| **pool**         | engines rated on one scale: every two are linked through a chain of games. A rating compares only within its pool, and the anchor fixes its own pool's scale   | group, component                    |
+| term               | meaning                                                                                                                                                        | not                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| **release**        | one program as it stood at one dated version or event; the unit of the inventory and of `engines/`                                                             | exhibit, snapshot, edition, version |
+| **Ratchet engine** | Ratchet's own program, `engines/ratchet/`: Ratchet's code on the core, with no original                                                                        | own engine, release, variant        |
+| **WASI build**     | a WASI preview-1 command module that speaks UCI on stdin and stdout, as UCI over WASI states; a release's is `build/wasi/<release>.wasm`                       |                                     |
+| **job**            | the manager's queue's unit of submitted work, as `tools/queue.ts status` lists it                                                                              |                                     |
+| **condition**      | a host's one word in the manager's queue's `status` (open, closed, allocated, retiring, drained, silent), with its reason                                      | state                               |
+| **package**        | one WASI build's distribution files from Ratchet's `tools/package.ts`: the WASI build, its browser Worker and `SHA256SUMS`                                     |                                     |
+| **manifest**       | `engines.json`: the maintained list of engines, each a WASI build from a GitHub release, pinned by sha256                                                      |                                     |
+| **manager view**   | the sections that read a ratchet-bench manager: Jobs and Hosts                                                                                                 |                                     |
+| **match**          | two engines' games against each other: on its own, a fixed number of pairs or an SPRT; in a tournament, one pair, or a knockout's pairs until one engine leads | meeting, bout, tie                  |
+| **tournament**     | the games of more than two engines in a format: round robin, gauntlet, Swiss or knockout                                                                       |                                     |
+| **pair**           | two games on one opening, colors swapped; a match's statistics count pairs. A match, a round robin or a gauntlet may play one game an opening instead          |                                     |
+| **bye**            | a Swiss round an engine sits out; it scores one point                                                                                                          |                                     |
+| **template**       | a setup saved under a name in this browser; a New may start from one                                                                                           |                                     |
+| **queue**          | the tournaments in this browser waiting their turn, in order; the manager's queue is ratchet-bench's, and holds jobs                                           |                                     |
+| **pool**           | engines rated on one scale: every two are linked through a chain of games. A rating compares only within its pool, and the anchor fixes its own pool's scale   | group, component                    |
 
 ### UI wording and casing
 
