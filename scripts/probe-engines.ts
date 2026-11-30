@@ -140,6 +140,14 @@ class ProbeSession {
   }
 }
 
+/** an engine's `id` text without the email addresses some engines print, since engine-probes.json is public */
+function withoutAddresses(text: string): string {
+  return text
+    .replaceAll(/\s*<[^<>\s@]+@[^<>\s]+>/g, '')
+    .replaceAll(/\s*\b[^\s<>(),;@]+@[^\s<>(),;@]+\.[a-z]{2,}\b/gi, '')
+    .trim();
+}
+
 async function startSession(
   wasmPath: string,
   wasmName: string,
@@ -160,8 +168,8 @@ async function startSession(
     const rawOpts: string[] = [];
     for (const line of uciRes.lines) {
       const t = line.trim();
-      if (t.startsWith('id name ')) idName = t.slice(8).trim();
-      else if (t.startsWith('id author ')) idAuthor = t.slice(10).trim();
+      if (t.startsWith('id name ')) idName = withoutAddresses(t.slice(8));
+      else if (t.startsWith('id author ')) idAuthor = withoutAddresses(t.slice(10));
       else if (t.startsWith('option ')) rawOpts.push(t);
     }
     const readyP = session.waitLines((l) => l.trim() === 'readyok', PROBE_STARTUP_MS);
