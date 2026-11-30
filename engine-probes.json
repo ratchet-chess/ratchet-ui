@@ -2996,7 +2996,7 @@
       "clock": "pass",
       "reportsNps": true
     },
-    "e33a3a75ebb9780aaa29b23351cbc876b5cbe0e8bc619314b267b5c1723970fd": {
+    "cb4957ff1e61729b405b0b1e87d4a6ad2e80cd69b0adb01248291d78f7f7d661": {
       "idName": "GNU Chess 3.1",
       "idAuthor": "Stuart Cracraft, John Stanback, Hans Eric Sandstrom",
       "options": [],
@@ -3344,16 +3344,16 @@
       "clock": "pass",
       "reportsNps": true
     },
-    "a4131cba81e9fb6d4a367eafbd47023aa6ca513c42db6fdbb652e0808ddc720b": {
+    "9f9b7092a840d833ffd0ea4f524c3ac374e2914e2d2342a0d9c46d4e7b2d6995": {
       "idName": "GNU Chess 1987-12",
       "idAuthor": "Stuart Cracraft, John Stanback",
       "options": [],
       "goNodes": "fail",
       "clock": "pass",
-      "reportsNps": true,
+      "reportsNps": false,
       "goNodesDetail": "Timed out after 4 s"
     },
-    "7db1229f72a907f9bad7d8b3cdd42373248cf30c8bd54fe1c3f52650b5c44497": {
+    "a545eed4f16db407ec6b2a2cb5753ff2a9b6f805d46e16789bc7a79eaccce5a7": {
       "idName": "GNU Chess 1989-08",
       "idAuthor": "Stuart Cracraft, John Stanback, Hans Eric Sandstrom",
       "options": [],

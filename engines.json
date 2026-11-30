@@ -1,11 +1,11 @@
 {
   "metaBundle": {
     "repo": "ratchet-chess/wasi-adapted",
-    "tag": "meta-r4",
-    "commit": "dc45d034a0e6dbf01c7ea94bbd85b436d717390f",
+    "tag": "meta-r5",
+    "commit": "a101a94f0e39a1c477166b9804628a49b36744e5",
     "asset": "adapted-meta.json",
-    "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/meta-r4/adapted-meta.json",
-    "sha256": "0accc0c7409ac099772d4f98692f125fde144716a18e4c1916fc6af778626610"
+    "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/meta-r5/adapted-meta.json",
+    "sha256": "e7a47c6d9bbcbafb7ebe42762388197d56d5da280bdd5a3955dfa7fd26379989"
   },
   "engines": [
     {
@@ -500,17 +500,17 @@
     },
     {
       "id": "gnuchess-3.1",
+      "repo": "ratchet-chess/wasi-adapted",
+      "tag": "gnuchess-3.1-r2",
+      "commit": "a101a94f0e39a1c477166b9804628a49b36744e5",
+      "asset": "gnuchess-3.1.wasm",
+      "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-3.1-r2/gnuchess-3.1.wasm",
+      "sha256": "cb4957ff1e61729b405b0b1e87d4a6ad2e80cd69b0adb01248291d78f7f7d661",
+      "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-3.1-r2/gnuchess-3.1.meta.json",
+      "metaSha256": "f03c128011bde661d161bdfd2866dc731883224beb7fcdc0b64c31b921f0354a",
       "name": "GNU Chess",
       "version": "3.1",
-      "repo": "ratchet-chess/wasi-adapted",
-      "tag": "gnuchess-3.1",
-      "commit": "8b1402f43af9d5cc930e4554a8e834a11fda90bc",
-      "asset": "gnuchess-3.1.wasm",
-      "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-3.1/gnuchess-3.1.wasm",
-      "sha256": "e33a3a75ebb9780aaa29b23351cbc876b5cbe0e8bc619314b267b5c1723970fd",
-      "license": "LicenseRef-GNU-Chess-GPL",
-      "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-3.1/gnuchess-3.1.meta.json",
-      "metaSha256": "1ab40c96259e65a6ce958df9685d2ff9e099985d0990b488a2eb10899a1d38c1"
+      "license": "LicenseRef-GNU-Chess-GPL"
     },
     {
       "id": "gnuchess-4.0.pl79",
@@ -556,31 +556,31 @@
     },
     {
       "id": "gnuchess-1987-12",
+      "repo": "ratchet-chess/wasi-adapted",
+      "tag": "gnuchess-1987-12-r2",
+      "commit": "a101a94f0e39a1c477166b9804628a49b36744e5",
+      "asset": "gnuchess-1987-12.wasm",
+      "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1987-12-r2/gnuchess-1987-12.wasm",
+      "sha256": "9f9b7092a840d833ffd0ea4f524c3ac374e2914e2d2342a0d9c46d4e7b2d6995",
+      "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1987-12-r2/gnuchess-1987-12.meta.json",
+      "metaSha256": "4892e5a773bec7b84edcd6ce1b8ebcc43336642bcd35263f2a790a1004f16d6f",
       "name": "GNU Chess",
       "version": "1987-12",
-      "repo": "ratchet-chess/wasi-adapted",
-      "tag": "gnuchess-1987-12",
-      "commit": "a27ae646705958155df143ddb0e99f09eedbdebc",
-      "asset": "gnuchess-1987-12.wasm",
-      "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1987-12/gnuchess-1987-12.wasm",
-      "sha256": "a4131cba81e9fb6d4a367eafbd47023aa6ca513c42db6fdbb652e0808ddc720b",
-      "license": "LicenseRef-GNU-Chess-GPL",
-      "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1987-12/gnuchess-1987-12.meta.json",
-      "metaSha256": "d4c0644f77413d2f60af4b59dace4729a33c26d3d6f7b4231c5cc3ef93b83027"
+      "license": "LicenseRef-GNU-Chess-GPL"
     },
     {
       "id": "gnuchess-1989-08",
+      "repo": "ratchet-chess/wasi-adapted",
+      "tag": "gnuchess-1989-08-r2",
+      "commit": "a101a94f0e39a1c477166b9804628a49b36744e5",
+      "asset": "gnuchess-1989-08.wasm",
+      "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1989-08-r2/gnuchess-1989-08.wasm",
+      "sha256": "a545eed4f16db407ec6b2a2cb5753ff2a9b6f805d46e16789bc7a79eaccce5a7",
+      "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1989-08-r2/gnuchess-1989-08.meta.json",
+      "metaSha256": "9f337f05d507f872af5160c35f967ec8b0a7d845a5eeec28ad4d52f94a5300e1",
       "name": "GNU Chess",
       "version": "1989-08",
-      "repo": "ratchet-chess/wasi-adapted",
-      "tag": "gnuchess-1989-08",
-      "commit": "a27ae646705958155df143ddb0e99f09eedbdebc",
-      "asset": "gnuchess-1989-08.wasm",
-      "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1989-08/gnuchess-1989-08.wasm",
-      "sha256": "7db1229f72a907f9bad7d8b3cdd42373248cf30c8bd54fe1c3f52650b5c44497",
-      "license": "LicenseRef-GNU-Chess-GPL",
-      "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1989-08/gnuchess-1989-08.meta.json",
-      "metaSha256": "584ea7b048b848ce409dbbbd995b5bd1597813cac55b7cf6d7a0060a234cb3ce"
+      "license": "LicenseRef-GNU-Chess-GPL"
     },
     {
       "id": "gullydeckel-2.13.pl7",
