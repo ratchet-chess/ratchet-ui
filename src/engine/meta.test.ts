@@ -54,6 +54,14 @@ describe('EngineMeta and manifest parsing', () => {
     expect(isEngineMeta({ ...CHESS_46_META, historical: true, eval: 'hce' })).toBe(true);
     expect(isEngineMeta({ ...CHESS_46_META, protocol: 'xboard' })).toBe(true);
     expect(isEngineMeta({ ...CHESS_46_META, protocol: 'cecp' })).toBe(false);
+    expect(
+      isEngineMeta({
+        ...CHESS_46_META,
+        goForms: { depth: 'depth {n} movetime 1', movetime: null },
+      }),
+    ).toBe(true);
+    expect(isEngineMeta({ ...CHESS_46_META, goForms: { depth: 'depth 5' } })).toBe(false);
+    expect(isEngineMeta({ ...CHESS_46_META, goForms: { ponder: null } })).toBe(false);
     expect(isEngineMeta({ ...CHESS_46_META, historical: 'yes' })).toBe(false);
     expect(isEngineMeta({ ...CHESS_46_META, eval: 'mcts' })).toBe(false);
     expect(isEngineMeta({ ...CHESS_46_META, kind: 'unknown' })).toBe(false);

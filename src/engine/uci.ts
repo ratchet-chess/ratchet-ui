@@ -1,4 +1,18 @@
 import { parseInfo, type Info } from './info.ts';
+import type { GoForms } from './meta.ts';
+
+/**
+ * `limits` as the engine applies it: a lone `depth N`, `movetime N` or `nodes N` becomes the engine's own go line
+ * for that limit when its metadata names one. Any other limits, and a limit with no form or a null one, go as they
+ * are.
+ */
+export function applyGoForm(limits: string, forms: GoForms | undefined): string {
+  const m = /^(depth|movetime|nodes) (\d+)$/.exec(limits.trim());
+  if (!m || !forms) return limits;
+  const [, kind, n = ''] = m;
+  const form = kind === 'depth' ? forms.depth : kind === 'movetime' ? forms.movetime : forms.nodes;
+  return typeof form === 'string' ? form.replaceAll('{n}', n) : limits;
+}
 
 /** What an engine says about itself in answer to `uci`. */
 export interface Identity {
@@ -25,7 +39,11 @@ export class UciEngine {
   /** set once the Worker has failed; every later request rejects with it */
   private failure: Error | null = null;
 
-  constructor(workerUrl: string) {
+  /** the engine's go lines for the limits it does not apply from a plain go, from its metadata */
+  private readonly goForms: GoForms | undefined;
+
+  constructor(workerUrl: string, goForms?: GoForms) {
+    this.goForms = goForms;
     this.worker = new Worker(workerUrl);
     this.worker.onmessage = (e: MessageEvent<unknown>) => {
       if (typeof e.data !== 'string') return;
@@ -115,7 +133,7 @@ export class UciEngine {
   async go(position: string, limits: string, onInfo?: (info: Info) => void): Promise<BestMove> {
     this.send(`position ${position}`);
     const line = await this.request(
-      `go ${limits}`,
+      `go ${applyGoForm(limits, this.goForms)}`,
       (l) => l.startsWith('bestmove'),
       (l) => {
         const info = parseInfo(l);

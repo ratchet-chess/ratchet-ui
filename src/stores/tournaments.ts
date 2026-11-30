@@ -177,7 +177,12 @@ export const useTournaments = defineStore('tournaments', () => {
       const twice = config.entrants.filter((x) => x === id).length > 1;
       const entry = engines.list.find((e) => e.id === id);
       if (!entry) throw new Error(`the engine ${id} is not served`);
-      return { id, name: twice ? `${id} #${n}` : id, workerUrl: engines.workerUrl(entry) };
+      return {
+        id,
+        name: twice ? `${id} #${n}` : id,
+        workerUrl: engines.workerUrl(entry),
+        goForms: entry.meta?.goForms,
+      };
     });
   }
 

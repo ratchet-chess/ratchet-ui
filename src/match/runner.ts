@@ -3,6 +3,7 @@ import { pgnTimeControl, type Clock, type TimeControl } from '../chess/clock.ts'
 import { Game, type Outcome } from '../chess/game.ts';
 import type { Opening } from '../books/opening.ts';
 import type { Info } from '../engine/info.ts';
+import type { GoForms } from '../engine/meta.ts';
 import { UciEngine } from '../engine/uci.ts';
 import { directorOf, type Director } from './director.ts';
 import { BYE, gameNumber, gamesPerPair, type TournamentConfig } from './format.ts';
@@ -18,6 +19,8 @@ export interface Entrant {
   /** unique within the tournament */
   name: string;
   workerUrl: string;
+  /** the go lines for the limits the engine does not apply from a plain go, from its metadata */
+  goForms?: GoForms;
 }
 
 /** A game being played: who plays, and how far it has got. */
@@ -187,7 +190,7 @@ export interface RunDeps {
   /** resolves an entrant's Worker URL before each game starts (e.g. from the OPFS engine cache) */
   workerUrl?: (entrant: Entrant) => Promise<string>;
   /** overrides Worker construction in tests */
-  createEngine?: (workerUrl: string) => RunnerEngine;
+  createEngine?: (workerUrl: string, goForms?: GoForms) => RunnerEngine;
   /** overrides the per-phase engine startup timeout in tests */
   startTimeoutMs?: number;
   savePair: (pair: PairRecord) => Promise<void>;
@@ -533,14 +536,15 @@ export class Run {
     /** the side whose engine is starting, which loses the game if it does not start */
     let starting: 'white' | 'black' | null = null;
     let speed: { wnps?: number; bnps?: number } = {};
-    const makeEngine = this.deps.createEngine ?? ((url: string) => new UciEngine(url));
+    const makeEngine =
+      this.deps.createEngine ?? ((url: string, forms?: GoForms) => new UciEngine(url, forms));
     const startTimeoutMs = this.deps.startTimeoutMs ?? ENGINE_START_TIMEOUT_MS;
     try {
       const startOnce = async (e: Entrant): Promise<Side> => {
         if (this.stopped()) throw new Error('stopped');
         const url = this.deps.workerUrl ? await this.deps.workerUrl(e) : e.workerUrl;
         if (this.stopped()) throw new Error('stopped');
-        const engine = makeEngine(url);
+        const engine = makeEngine(url, e.goForms);
         engines.push(engine);
         this.workers.add(engine);
         try {

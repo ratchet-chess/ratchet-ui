@@ -4,6 +4,16 @@ export type EngineKind = 'own' | 'adapted' | 'release';
 
 export type EvalType = 'hce' | 'nnue' | 'hybrid';
 
+/**
+ * The go line that limits an engine's search where a plain `go depth N`, `go movetime N` or `go nodes N` does not,
+ * with `{n}` for the limit; null where no go line applies that limit.
+ */
+export interface GoForms {
+  depth?: string | null;
+  movetime?: string | null;
+  nodes?: string | null;
+}
+
 /** the protocol the engine itself speaks; the module speaks UCI either way, through the XBoard shim for `xboard` */
 export type Protocol = 'uci' | 'xboard';
 
@@ -103,6 +113,7 @@ export interface EngineMeta {
   fidelity?: FidelitySummary;
   features: CpwFeature[];
   probe?: ProbeHint;
+  goForms?: GoForms;
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
@@ -198,6 +209,17 @@ function isFeature(x: unknown): x is CpwFeature {
   );
 }
 
+function isGoForms(x: unknown): x is GoForms {
+  return (
+    isRecord(x) &&
+    Object.entries(x).every(
+      ([k, v]) =>
+        (k === 'depth' || k === 'movetime' || k === 'nodes') &&
+        (v === null || (isStr(v) && v.includes('{n}'))),
+    )
+  );
+}
+
 function isProbeHint(x: unknown): x is ProbeHint {
   return (
     isRecord(x) &&
@@ -243,7 +265,8 @@ export function isEngineMeta(x: unknown): x is EngineMeta {
     (x.fidelity === undefined || isFidelity(x.fidelity)) &&
     Array.isArray(x.features) &&
     x.features.every(isFeature) &&
-    (x.probe === undefined || isProbeHint(x.probe))
+    (x.probe === undefined || isProbeHint(x.probe)) &&
+    (x.goForms === undefined || isGoForms(x.goForms))
   );
 }
 
