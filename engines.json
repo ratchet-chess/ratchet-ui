@@ -1,11 +1,11 @@
 {
   "metaBundle": {
     "repo": "ratchet-chess/wasi-adapted",
-    "tag": "meta-r3",
-    "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
+    "tag": "meta-r4",
+    "commit": "dc45d034a0e6dbf01c7ea94bbd85b436d717390f",
     "asset": "adapted-meta.json",
-    "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/meta-r3/adapted-meta.json",
-    "sha256": "c3a907a72e42fc947727952d6e41f2eb69bde6905160bb56e37046b33df18cb9"
+    "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/meta-r4/adapted-meta.json",
+    "sha256": "0accc0c7409ac099772d4f98692f125fde144716a18e4c1916fc6af778626610"
   },
   "engines": [
     {
@@ -24,31 +24,31 @@
     },
     {
       "id": "amundsen-0.65.1",
+      "name": "Amundsen",
+      "version": "0.65.1",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "amundsen-0.65.1",
       "commit": "c27f99b4042cfc953333cedb26bc6122bda43dc2",
       "asset": "amundsen-0.65.1.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/amundsen-0.65.1/amundsen-0.65.1.wasm",
       "sha256": "84326a41da06651f2b28127edea6659c97a2587d0ff96a47244965221b647e87",
+      "license": "GPL-2.0-only",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/amundsen-0.65.1/amundsen-0.65.1.meta.json",
-      "metaSha256": "389809def4ebf54d93183195c6f7b901ac942f6a67da8e67857086046e8009e3",
-      "name": "Amundsen",
-      "version": "0.65.1",
-      "license": "GPL-2.0-only"
+      "metaSha256": "389809def4ebf54d93183195c6f7b901ac942f6a67da8e67857086046e8009e3"
     },
     {
       "id": "amy-0.8.7",
+      "name": "Amy",
+      "version": "0.8.7",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "amy-0.8.7",
       "commit": "0a31103cf8a978d11b43b6e03759d01f8fadea6e",
       "asset": "amy-0.8.7.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/amy-0.8.7/amy-0.8.7.wasm",
       "sha256": "c4928d9dd868cd6ec2b824af39cef0f5a3c4f7e449e8e9b1d834e8a266524676",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/amy-0.8.7/amy-0.8.7.meta.json",
-      "metaSha256": "2fdde27c0057cd47ff1f95d72183e7e3f6898edb3108b06de61cb0c3ad5b3479",
-      "name": "Amy",
-      "version": "0.8.7",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "2fdde27c0057cd47ff1f95d72183e7e3f6898edb3108b06de61cb0c3ad5b3479"
     },
     {
       "id": "arasan-16.0",
@@ -164,17 +164,17 @@
     },
     {
       "id": "caissa-2.0",
+      "name": "Caissa",
+      "version": "2.0",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "caissa-2.0-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "caissa-2.0.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/caissa-2.0-r2/caissa-2.0.wasm",
       "sha256": "427dda10802dfebf7f37e7755c0221c76263d1710ca670f139a569cee1403ac6",
+      "license": "MIT",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/caissa-2.0-r2/caissa-2.0.meta.json",
-      "metaSha256": "86185e315f0697c6b331271af84e2d65889c6aef417f3abab78efc16e42fb4f2",
-      "name": "Caissa",
-      "version": "2.0",
-      "license": "MIT"
+      "metaSha256": "86185e315f0697c6b331271af84e2d65889c6aef417f3abab78efc16e42fb4f2"
     },
     {
       "id": "carp-3.0.1",
@@ -192,17 +192,17 @@
     },
     {
       "id": "chenard-2015.06.03",
+      "name": "Chenard",
+      "version": "2015.06.03",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "chenard-2015.06.03",
       "commit": "7d2d0cd8ae107189422d3b903f86c0223d0257ef",
       "asset": "chenard-2015.06.03.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/chenard-2015.06.03/chenard-2015.06.03.wasm",
       "sha256": "396065a12892fcaeafff863b57ca6e98b68666a1ec3b7b0711d1a6bbe5ccbb57",
+      "license": "LicenseRef-Chenard-Public-Domain",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/chenard-2015.06.03/chenard-2015.06.03.meta.json",
-      "metaSha256": "2f2d9cb4b48449613746bbb93deee2340fdac2ffc9f1b3d3dc686a11f09bed6c",
-      "name": "Chenard",
-      "version": "2015.06.03",
-      "license": "LicenseRef-Chenard-Public-Domain"
+      "metaSha256": "2f2d9cb4b48449613746bbb93deee2340fdac2ffc9f1b3d3dc686a11f09bed6c"
     },
     {
       "id": "cinder-0.6.1",
@@ -318,31 +318,31 @@
     },
     {
       "id": "diablo-0.5.1",
+      "name": "Diablo",
+      "version": "0.5.1",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "diablo-0.5.1",
       "commit": "d805653c0ea732f2a4629f2232f596241d282b44",
       "asset": "diablo-0.5.1.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/diablo-0.5.1/diablo-0.5.1.wasm",
       "sha256": "2d95b5fb9f03d53811989935ddc049a4c0d045ced7edc848e7cb7a75c4a0c7c2",
+      "license": "GPL-2.0-only",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/diablo-0.5.1/diablo-0.5.1.meta.json",
-      "metaSha256": "943ed8b53762d5528df79691f2011eb39ba6ee4eb43ae565e39f01dc602b6ab5",
-      "name": "Diablo",
-      "version": "0.5.1",
-      "license": "GPL-2.0-only"
+      "metaSha256": "943ed8b53762d5528df79691f2011eb39ba6ee4eb43ae565e39f01dc602b6ab5"
     },
     {
       "id": "dreamer-0.2.0",
+      "name": "Dreamer",
+      "version": "0.2.0",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "dreamer-0.2.0",
       "commit": "83b8dbf65528fd5a13662fbd8377d0a8f74c84f8",
       "asset": "dreamer-0.2.0.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/dreamer-0.2.0/dreamer-0.2.0.wasm",
       "sha256": "0aeaeb158fbb5db4f16d62d1b167fd2bbb43069bee49ab3d85f068070529cd5c",
+      "license": "GPL-3.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/dreamer-0.2.0/dreamer-0.2.0.meta.json",
-      "metaSha256": "9532f8dd4b79c5a3cd3319860d93af9d3ff8225e723b13ecd465a2041d51f61e",
-      "name": "Dreamer",
-      "version": "0.2.0",
-      "license": "GPL-3.0-or-later"
+      "metaSha256": "9532f8dd4b79c5a3cd3319860d93af9d3ff8225e723b13ecd465a2041d51f61e"
     },
     {
       "id": "ethereal-10.85",
@@ -388,31 +388,31 @@
     },
     {
       "id": "exchess-5.01b",
+      "name": "EXchess",
+      "version": "5.01b",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "exchess-5.01b",
       "commit": "d805653c0ea732f2a4629f2232f596241d282b44",
       "asset": "exchess-5.01b.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/exchess-5.01b/exchess-5.01b.wasm",
       "sha256": "a78ad75867d6166cfd7a990fae81880f04ce6fa6936abeabfe308cf44dd25abe",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/exchess-5.01b/exchess-5.01b.meta.json",
-      "metaSha256": "7acfa661720b57d5e88bf8f0e1304ac8941c9e77d9a50a5bea500a11edbfdc63",
-      "name": "EXchess",
-      "version": "5.01b",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "7acfa661720b57d5e88bf8f0e1304ac8941c9e77d9a50a5bea500a11edbfdc63"
     },
     {
       "id": "fairymax-4.8j",
+      "name": "Fairy-Max",
+      "version": "4.8J",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "fairymax-4.8j",
       "commit": "83b8dbf65528fd5a13662fbd8377d0a8f74c84f8",
       "asset": "fairymax-4.8j.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/fairymax-4.8j/fairymax-4.8j.wasm",
       "sha256": "b2d1ed7f8aab46a36641a35ed9b0e15f437c77867ae0a86718abd5b791a4dd74",
+      "license": "Custom-Permissive",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/fairymax-4.8j/fairymax-4.8j.meta.json",
-      "metaSha256": "cc10527bcfef99d752bc84368289e26b1816e64ee2cfe396ec9e3a3338bf6ccf",
-      "name": "Fairy-Max",
-      "version": "4.8J",
-      "license": "Custom-Permissive"
+      "metaSha256": "cc10527bcfef99d752bc84368289e26b1816e64ee2cfe396ec9e3a3338bf6ccf"
     },
     {
       "id": "floyd-0.9",
@@ -430,17 +430,17 @@
     },
     {
       "id": "fruit-1.0",
+      "name": "Fruit",
+      "version": "1.0",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "fruit-1.0",
       "commit": "d805653c0ea732f2a4629f2232f596241d282b44",
       "asset": "fruit-1.0.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/fruit-1.0/fruit-1.0.wasm",
       "sha256": "11546e2419aaa79bd1d745520d6089257d89f567fb1764e6e2eed14f05b85d52",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/fruit-1.0/fruit-1.0.meta.json",
-      "metaSha256": "485000299d47fa7630fe8170f5b81210be8579257242e79b848d629929972be5",
-      "name": "Fruit",
-      "version": "1.0",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "485000299d47fa7630fe8170f5b81210be8579257242e79b848d629929972be5"
     },
     {
       "id": "fruit-2.1",
@@ -458,17 +458,17 @@
     },
     {
       "id": "glaurung-1.0.2",
+      "name": "Glaurung",
+      "version": "1.0.2",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "glaurung-1.0.2",
       "commit": "d805653c0ea732f2a4629f2232f596241d282b44",
       "asset": "glaurung-1.0.2.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/glaurung-1.0.2/glaurung-1.0.2.wasm",
       "sha256": "cc930d13e802bedddc76af24277e3ecf1c2556293dcd3e1eeb234064f27f5fca",
+      "license": "GPL-2.0-only",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/glaurung-1.0.2/glaurung-1.0.2.meta.json",
-      "metaSha256": "f78dd66cb6ba3c80632be30072705f36d13d78edf2d5beda3582c25adb2bf2be",
-      "name": "Glaurung",
-      "version": "1.0.2",
-      "license": "GPL-2.0-only"
+      "metaSha256": "f78dd66cb6ba3c80632be30072705f36d13d78edf2d5beda3582c25adb2bf2be"
     },
     {
       "id": "glaurung-2.2",
@@ -500,143 +500,143 @@
     },
     {
       "id": "gnuchess-3.1",
+      "name": "GNU Chess",
+      "version": "3.1",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gnuchess-3.1",
       "commit": "8b1402f43af9d5cc930e4554a8e834a11fda90bc",
       "asset": "gnuchess-3.1.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-3.1/gnuchess-3.1.wasm",
       "sha256": "e33a3a75ebb9780aaa29b23351cbc876b5cbe0e8bc619314b267b5c1723970fd",
+      "license": "LicenseRef-GNU-Chess-GPL",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-3.1/gnuchess-3.1.meta.json",
-      "metaSha256": "1ab40c96259e65a6ce958df9685d2ff9e099985d0990b488a2eb10899a1d38c1",
-      "name": "GNU Chess",
-      "version": "3.1",
-      "license": "LicenseRef-GNU-Chess-GPL"
+      "metaSha256": "1ab40c96259e65a6ce958df9685d2ff9e099985d0990b488a2eb10899a1d38c1"
     },
     {
       "id": "gnuchess-4.0.pl79",
+      "name": "GNU Chess",
+      "version": "4.0.pl79",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gnuchess-4.0.pl79",
       "commit": "8b1402f43af9d5cc930e4554a8e834a11fda90bc",
       "asset": "gnuchess-4.0.pl79.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-4.0.pl79/gnuchess-4.0.pl79.wasm",
       "sha256": "78aec918aab121c0da7ea4a5c91e2f8cb2bda704d60d3ee139b84eb726e91427",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-4.0.pl79/gnuchess-4.0.pl79.meta.json",
-      "metaSha256": "5dd76f092330ebd6876adc958d5fe2a81d8694b41173a0843ef08a56e69522dd",
-      "name": "GNU Chess",
-      "version": "4.0.pl79",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "5dd76f092330ebd6876adc958d5fe2a81d8694b41173a0843ef08a56e69522dd"
     },
     {
       "id": "gnuchess-5.07",
+      "name": "GNU Chess",
+      "version": "5.07",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gnuchess-5.07",
       "commit": "8b1402f43af9d5cc930e4554a8e834a11fda90bc",
       "asset": "gnuchess-5.07.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-5.07/gnuchess-5.07.wasm",
       "sha256": "261e758542dfca89b7ca67cc7f24a13075dddd68ecceec7ad957fe55cc27b3f4",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-5.07/gnuchess-5.07.meta.json",
-      "metaSha256": "190ed5c2284c247150a49f39729a6a5c5cfc5e9c9cdc216bb9d2424f6312bdb4",
-      "name": "GNU Chess",
-      "version": "5.07",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "190ed5c2284c247150a49f39729a6a5c5cfc5e9c9cdc216bb9d2424f6312bdb4"
     },
     {
       "id": "gnuchess-5.07.170.5b",
+      "name": "GNU Chess",
+      "version": "5.07.170.5b",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gnuchess-5.07.170.5b",
       "commit": "bdfe8fc973dd7dcd434663c30d54f6fe5a7e7314",
       "asset": "gnuchess-5.07.170.5b.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-5.07.170.5b/gnuchess-5.07.170.5b.wasm",
       "sha256": "1a291bbb819c537ac718eeb835345ed95cc034adec521a7d998748239ee36585",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-5.07.170.5b/gnuchess-5.07.170.5b.meta.json",
-      "metaSha256": "85835e93e54f51da0ec81097fc65b2f6c849a823a02f6c33cb21b8aa0316580d",
-      "name": "GNU Chess",
-      "version": "5.07.170.5b",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "85835e93e54f51da0ec81097fc65b2f6c849a823a02f6c33cb21b8aa0316580d"
     },
     {
       "id": "gnuchess-1987-12",
+      "name": "GNU Chess",
+      "version": "1987-12",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gnuchess-1987-12",
       "commit": "a27ae646705958155df143ddb0e99f09eedbdebc",
       "asset": "gnuchess-1987-12.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1987-12/gnuchess-1987-12.wasm",
       "sha256": "a4131cba81e9fb6d4a367eafbd47023aa6ca513c42db6fdbb652e0808ddc720b",
+      "license": "LicenseRef-GNU-Chess-GPL",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1987-12/gnuchess-1987-12.meta.json",
-      "metaSha256": "d4c0644f77413d2f60af4b59dace4729a33c26d3d6f7b4231c5cc3ef93b83027",
-      "name": "GNU Chess",
-      "version": "1987-12",
-      "license": "LicenseRef-GNU-Chess-GPL"
+      "metaSha256": "d4c0644f77413d2f60af4b59dace4729a33c26d3d6f7b4231c5cc3ef93b83027"
     },
     {
       "id": "gnuchess-1989-08",
+      "name": "GNU Chess",
+      "version": "1989-08",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gnuchess-1989-08",
       "commit": "a27ae646705958155df143ddb0e99f09eedbdebc",
       "asset": "gnuchess-1989-08.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1989-08/gnuchess-1989-08.wasm",
       "sha256": "7db1229f72a907f9bad7d8b3cdd42373248cf30c8bd54fe1c3f52650b5c44497",
+      "license": "LicenseRef-GNU-Chess-GPL",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gnuchess-1989-08/gnuchess-1989-08.meta.json",
-      "metaSha256": "584ea7b048b848ce409dbbbd995b5bd1597813cac55b7cf6d7a0060a234cb3ce",
-      "name": "GNU Chess",
-      "version": "1989-08",
-      "license": "LicenseRef-GNU-Chess-GPL"
+      "metaSha256": "584ea7b048b848ce409dbbbd995b5bd1597813cac55b7cf6d7a0060a234cb3ce"
     },
     {
       "id": "gullydeckel-2.13.pl7",
+      "name": "Gullydeckel",
+      "version": "2.13.pl7",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "gullydeckel-2.13.pl7",
       "commit": "7d2d0cd8ae107189422d3b903f86c0223d0257ef",
       "asset": "gullydeckel-2.13.pl7.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gullydeckel-2.13.pl7/gullydeckel-2.13.pl7.wasm",
       "sha256": "15a7a643a53fbfe34a4524fb9940d542cd7ac588a5bf6678bebfed055d7b185a",
+      "license": "GPL-2.0-only",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/gullydeckel-2.13.pl7/gullydeckel-2.13.pl7.meta.json",
-      "metaSha256": "0e69cef38f9c57752031985d55276f5d18c551cd844f73f17ab47ef2add86ad5",
-      "name": "Gullydeckel",
-      "version": "2.13.pl7",
-      "license": "GPL-2.0-only"
+      "metaSha256": "0e69cef38f9c57752031985d55276f5d18c551cd844f73f17ab47ef2add86ad5"
     },
     {
       "id": "halogen-16",
+      "name": "Halogen",
+      "version": "16",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "halogen-16-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "halogen-16.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/halogen-16-r2/halogen-16.wasm",
       "sha256": "35a685fd1e671eb34ef18dc654fe07b7cda2cd069f73d389dfecb26a29e565fe",
+      "license": "GPL-3.0-only",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/halogen-16-r2/halogen-16.meta.json",
-      "metaSha256": "767f317028c60718d2e131d87f3412582ae496acbf31120713f3edee56efbd55",
-      "name": "Halogen",
-      "version": "16",
-      "license": "GPL-3.0-only"
+      "metaSha256": "767f317028c60718d2e131d87f3412582ae496acbf31120713f3edee56efbd55"
     },
     {
       "id": "hoichess-0.10.3",
+      "name": "HoiChess",
+      "version": "0.10.3",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "hoichess-0.10.3",
       "commit": "d805653c0ea732f2a4629f2232f596241d282b44",
       "asset": "hoichess-0.10.3.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/hoichess-0.10.3/hoichess-0.10.3.wasm",
       "sha256": "bd6b3464fa3f538ea9c5cea2c2c33fb96d20f267d512757502c0c4feed9307b6",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/hoichess-0.10.3/hoichess-0.10.3.meta.json",
-      "metaSha256": "f9e359c421c1a35eaa24073eb022dea9728d6302cd14e7faf602cfedc5378768",
-      "name": "HoiChess",
-      "version": "0.10.3",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "f9e359c421c1a35eaa24073eb022dea9728d6302cd14e7faf602cfedc5378768"
     },
     {
       "id": "knightcap-3.6",
+      "name": "KnightCap",
+      "version": "3.6",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "knightcap-3.6",
       "commit": "0a31103cf8a978d11b43b6e03759d01f8fadea6e",
       "asset": "knightcap-3.6.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/knightcap-3.6/knightcap-3.6.wasm",
       "sha256": "1f2c66fab964b005ecf0e90078ac480d31c0c53fedf7fa8c0f44f2bf325b1e45",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/knightcap-3.6/knightcap-3.6.meta.json",
-      "metaSha256": "3dce046b009ecffe49acccbe20dbf63195e55ea9484848b2b13e63469c80f625",
-      "name": "KnightCap",
-      "version": "3.6",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "3dce046b009ecffe49acccbe20dbf63195e55ea9484848b2b13e63469c80f625"
     },
     {
       "id": "koivisto-4.44",
@@ -724,17 +724,17 @@
     },
     {
       "id": "marvin-6.3.0",
+      "name": "Marvin",
+      "version": "6.3.0",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "marvin-6.3.0-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "marvin-6.3.0.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/marvin-6.3.0-r2/marvin-6.3.0.wasm",
       "sha256": "985950d0e7c292e48d444da7a37b508fcfab53bd1c6c536021e53eea7bbcb8be",
+      "license": "GPL-3.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/marvin-6.3.0-r2/marvin-6.3.0.meta.json",
-      "metaSha256": "4caa8e135734e509e92b18e64bba71a1616142df16a1b28007802d783abd7fb7",
-      "name": "Marvin",
-      "version": "6.3.0",
-      "license": "GPL-3.0-or-later"
+      "metaSha256": "4caa8e135734e509e92b18e64bba71a1616142df16a1b28007802d783abd7fb7"
     },
     {
       "id": "minic-2.46",
@@ -766,17 +766,17 @@
     },
     {
       "id": "mscp-1.4",
+      "name": "MSCP",
+      "version": "1.4",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "mscp-1.4",
       "commit": "83b8dbf65528fd5a13662fbd8377d0a8f74c84f8",
       "asset": "mscp-1.4.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/mscp-1.4/mscp-1.4.wasm",
       "sha256": "a5553c27696a83921574e003f60258b031d061115fdbc89d43c23e3c843408c9",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/mscp-1.4/mscp-1.4.meta.json",
-      "metaSha256": "ece05bef4cebfa444e4bcb50142bf3ef3dfd40bda4e5c01ed27f8991d8dbc769",
-      "name": "MSCP",
-      "version": "1.4",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "ece05bef4cebfa444e4bcb50142bf3ef3dfd40bda4e5c01ed27f8991d8dbc769"
     },
     {
       "id": "nemorino-5.08",
@@ -822,59 +822,59 @@
     },
     {
       "id": "pepito-1.59",
+      "name": "Pepito",
+      "version": "1.59",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "pepito-1.59",
       "commit": "c27f99b4042cfc953333cedb26bc6122bda43dc2",
       "asset": "pepito-1.59.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/pepito-1.59/pepito-1.59.wasm",
       "sha256": "1bdba6e253e99c844f3cfadeff5d1c3d25a355edb3e28244e4e5d9a4a0c69bba",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/pepito-1.59/pepito-1.59.meta.json",
-      "metaSha256": "06a041dee7f72d870189f31444f61583c3134ea2f211b64eb10c33a2596839c4",
-      "name": "Pepito",
-      "version": "1.59",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "06a041dee7f72d870189f31444f61583c3134ea2f211b64eb10c33a2596839c4"
     },
     {
       "id": "phalanx-xii",
+      "name": "Phalanx",
+      "version": "XII",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "phalanx-xii-r2",
       "commit": "83b8dbf65528fd5a13662fbd8377d0a8f74c84f8",
       "asset": "phalanx-xii.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/phalanx-xii-r2/phalanx-xii.wasm",
       "sha256": "5a39802fb4b1a971ca808ae55acf7974419e4ba82284d022f72e12e4b6b838f8",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/phalanx-xii-r2/phalanx-xii.meta.json",
-      "metaSha256": "273fa65b47e57438abc08a239e61dc4572cdbc2f36349cc25873faa7f5b3c554",
-      "name": "Phalanx",
-      "version": "XII",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "273fa65b47e57438abc08a239e61dc4572cdbc2f36349cc25873faa7f5b3c554"
     },
     {
       "id": "plentychess-8.0.0",
+      "name": "PlentyChess",
+      "version": "8.0.0",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "plentychess-8.0.0-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "plentychess-8.0.0.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/plentychess-8.0.0-r2/plentychess-8.0.0.wasm",
       "sha256": "fcf3db3dd2d6f2652efb3bf284dd6a650f3832533344d20b2b27113ca8de3f3a",
+      "license": "GPL-3.0-only",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/plentychess-8.0.0-r2/plentychess-8.0.0.meta.json",
-      "metaSha256": "535bb06663de5103a51a48652bc0fd8c1e3c57ff4df9ccb2d591fef65ec9fbe8",
-      "name": "PlentyChess",
-      "version": "8.0.0",
-      "license": "GPL-3.0-only"
+      "metaSha256": "535bb06663de5103a51a48652bc0fd8c1e3c57ff4df9ccb2d591fef65ec9fbe8"
     },
     {
       "id": "prune-4.0.1",
+      "name": "Prune",
+      "version": "4.0.1",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "prune-4.0.1-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "prune-4.0.1.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/prune-4.0.1-r2/prune-4.0.1.wasm",
       "sha256": "78d992da63a2f103b6b5711a5e985e4b5fb014497af7af85ec076930d571a8df",
+      "license": "MIT",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/prune-4.0.1-r2/prune-4.0.1.meta.json",
-      "metaSha256": "fb053d40a10040ca755ec0437eb07d0893909c48000f825cfc80716624be5499",
-      "name": "Prune",
-      "version": "4.0.1",
-      "license": "MIT"
+      "metaSha256": "fb053d40a10040ca755ec0437eb07d0893909c48000f825cfc80716624be5499"
     },
     {
       "id": "pulse-1.7.1",
@@ -988,31 +988,31 @@
     },
     {
       "id": "sjeng-11.2",
+      "name": "Sjeng",
+      "version": "11.2",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "sjeng-11.2-r2",
       "commit": "83b8dbf65528fd5a13662fbd8377d0a8f74c84f8",
       "asset": "sjeng-11.2.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/sjeng-11.2-r2/sjeng-11.2.wasm",
       "sha256": "bdbca875af7f91c37f0296530abe06dfeef73aebae1a0ff6fe1b208341f731a9",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/sjeng-11.2-r2/sjeng-11.2.meta.json",
-      "metaSha256": "c2472bae772936f706c3df0b79611fd9ab5de14aeaf0762fc5d513e5d5d58479",
-      "name": "Sjeng",
-      "version": "11.2",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "c2472bae772936f706c3df0b79611fd9ab5de14aeaf0762fc5d513e5d5d58479"
     },
     {
       "id": "sloppy-0.2.0",
+      "name": "Sloppy",
+      "version": "0.2.0",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "sloppy-0.2.0",
       "commit": "c27f99b4042cfc953333cedb26bc6122bda43dc2",
       "asset": "sloppy-0.2.0.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/sloppy-0.2.0/sloppy-0.2.0.wasm",
       "sha256": "094b6111d6b48ae70101b4f0aeed5c5c8f168e3c68bbc7376afb434a3260aa0c",
+      "license": "GPL-3.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/sloppy-0.2.0/sloppy-0.2.0.meta.json",
-      "metaSha256": "4afdff69d0837d84103656b0446557f17b7d358e34b47de28e84ed9a45983a8f",
-      "name": "Sloppy",
-      "version": "0.2.0",
-      "license": "GPL-3.0-or-later"
+      "metaSha256": "4afdff69d0837d84103656b0446557f17b7d358e34b47de28e84ed9a45983a8f"
     },
     {
       "id": "stash-9.0.1",
@@ -1282,31 +1282,31 @@
     },
     {
       "id": "stockfish-12",
+      "name": "Stockfish",
+      "version": "12",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "stockfish-12-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "stockfish-12.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/stockfish-12-r2/stockfish-12.wasm",
       "sha256": "562ff554daf93f7bcf10b9e5e71b3a33f0127f2726640694d0f738d80fe9c69d",
+      "license": "GPL-3.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/stockfish-12-r2/stockfish-12.meta.json",
-      "metaSha256": "b6ada20a74b83d52f672562b5d1bdf1cda11848c2a557f9de95febe017adf8ac",
-      "name": "Stockfish",
-      "version": "12",
-      "license": "GPL-3.0-or-later"
+      "metaSha256": "b6ada20a74b83d52f672562b5d1bdf1cda11848c2a557f9de95febe017adf8ac"
     },
     {
       "id": "stockfish-19",
+      "name": "Stockfish",
+      "version": "19",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "stockfish-19-r2",
       "commit": "24e087e8d8ed9e3930b615bb5b5b60b1b489c013",
       "asset": "stockfish-19.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/stockfish-19-r2/stockfish-19.wasm",
       "sha256": "3b56cf02b2c8ccbf6a4dc222ce6f7629f9c53e2a972d2b7cc7c569d7f2d2cfb6",
+      "license": "GPL-3.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/stockfish-19-r2/stockfish-19.meta.json",
-      "metaSha256": "37b8459c9729e84c018807d05c82564af2060b17521dfbe177b09572fd6dbe9b",
-      "name": "Stockfish",
-      "version": "19",
-      "license": "GPL-3.0-or-later"
+      "metaSha256": "37b8459c9729e84c018807d05c82564af2060b17521dfbe177b09572fd6dbe9b"
     },
     {
       "id": "texel-1.08a11",
@@ -1408,17 +1408,17 @@
     },
     {
       "id": "viper-0.1",
+      "name": "Viper",
+      "version": "0.1",
       "repo": "ratchet-chess/wasi-adapted",
       "tag": "viper-0.1",
       "commit": "d805653c0ea732f2a4629f2232f596241d282b44",
       "asset": "viper-0.1.wasm",
       "url": "https://github.com/ratchet-chess/wasi-adapted/releases/download/viper-0.1/viper-0.1.wasm",
       "sha256": "2abe6811e1c5ec5671cc1fa2b9efce1891601e35bba060f81c56f6f420141715",
+      "license": "GPL-2.0-or-later",
       "metaUrl": "https://github.com/ratchet-chess/wasi-adapted/releases/download/viper-0.1/viper-0.1.meta.json",
-      "metaSha256": "685525d440dbef98978a32bdd30d1800267f32c0e7ae63dc494c133a70d9e6cd",
-      "name": "Viper",
-      "version": "0.1",
-      "license": "GPL-2.0-or-later"
+      "metaSha256": "685525d440dbef98978a32bdd30d1800267f32c0e7ae63dc494c133a70d9e6cd"
     },
     {
       "id": "viridithas-20.0.0",
