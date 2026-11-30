@@ -4,6 +4,9 @@ export type EngineKind = 'own' | 'adapted' | 'release';
 
 export type EvalType = 'hce' | 'nnue' | 'hybrid';
 
+/** the protocol the engine itself speaks; the module speaks UCI either way, through the XBoard shim for `xboard` */
+export type Protocol = 'uci' | 'xboard';
+
 export type BuildBasis =
   | 'original'
   | 'adapted-from-code'
@@ -77,6 +80,8 @@ export interface EngineMeta {
   historical?: boolean;
   /** evaluation paradigm; when absent, derived from `features` (`NNUE` key) */
   eval?: EvalType;
+  /** absent in releases made before it was added */
+  protocol?: Protocol;
   /** the engine's name as its authors write it, without the version; uci-over-wasi's releases carry it */
   name?: string;
   /** the version the build is of, as its authors write it */
@@ -106,6 +111,7 @@ const isOptStr = (x: unknown): boolean => x === undefined || typeof x === 'strin
 
 const KINDS = new Set<string>(['own', 'adapted', 'release']);
 const EVAL_TYPES = new Set<string>(['hce', 'nnue', 'hybrid']);
+const PROTOCOLS = new Set<string>(['uci', 'xboard']);
 const BASES = new Set<string>([
   'original',
   'adapted-from-code',
@@ -214,6 +220,7 @@ export function isEngineMeta(x: unknown): x is EngineMeta {
     BASES.has(x.buildBasis) &&
     (x.historical === undefined || typeof x.historical === 'boolean') &&
     (x.eval === undefined || (isStr(x.eval) && EVAL_TYPES.has(x.eval))) &&
+    (x.protocol === undefined || (isStr(x.protocol) && PROTOCOLS.has(x.protocol))) &&
     isOptStr(x.name) &&
     isOptStr(x.version) &&
     isStr(x.date) &&

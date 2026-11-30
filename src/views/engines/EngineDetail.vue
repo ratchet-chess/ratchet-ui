@@ -203,6 +203,13 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
           Historical
         </span>
         <span v-if="evalType" class="tag tone-dim">{{ evalTypeLabel(evalType) }}</span>
+        <span
+          v-if="engine.meta?.protocol === 'xboard'"
+          class="tag tone-dim"
+          title="The engine speaks XBoard; its module speaks UCI through the XBoard shim"
+        >
+          XBoard
+        </span>
         <span v-if="engine.meta" class="tag tone-dim">{{ engine.meta.year }}</span>
         <span class="tag" :class="engine.source === IN_BROWSER_SOURCE ? 'tone-accent' : 'tone-dim'">
           {{
