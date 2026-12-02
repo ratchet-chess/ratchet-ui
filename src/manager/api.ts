@@ -11,6 +11,7 @@ import type {
   ReadJobDetail,
   ReadState,
   SeriesPoint,
+  Standing,
   Summary,
   Wait,
 } from '../../vendor/ratchet-bench/wire.ts';
@@ -167,6 +168,37 @@ export function parseSummary(v: unknown): Summary | null {
     line: some(v.line),
     values: Array.isArray(v.values) ? v.values.flatMap(tunedValue) : undefined,
     resolution: maybe(v.resolution),
+    ...standingsOf(v.standings, v.points),
+  };
+}
+
+/** a row of a run's standings, or none for an entry of the wrong shape */
+function standing(v: unknown): Standing[] {
+  if (!isObject(v) || text(v.name) === '') return [];
+  const [games, wins, draws, losses, points] = [v.games, v.wins, v.draws, v.losses, v.points].map(
+    number,
+  );
+  if (games == null || wins == null || draws == null || losses == null || points == null) return [];
+  const row = { games, wins, draws, losses, points };
+  return [{ name: text(v.name), anchor: v.anchor === true, ...row, elo: number(v.elo) }];
+}
+
+/**
+ * A run's standings and their grid. The grid is kept only when it is square over the rows, so its rows and
+ * columns still name the standings' rows after a row of the wrong shape is left out.
+ */
+function standingsOf(rows: unknown, grid: unknown): Pick<Summary, 'standings' | 'points'> {
+  if (!Array.isArray(rows)) return {};
+  const standings = rows.flatMap(standing);
+  const points =
+    Array.isArray(grid) && standings.length === rows.length && grid.length === rows.length
+      ? grid.map((r) => (Array.isArray(r) ? r.map(number) : []))
+      : [];
+  const square = points.every((r) => r.length === rows.length && r.every((x) => x !== null));
+  return {
+    standings,
+    points:
+      points.length > 0 && square ? points.map((r) => r.filter((x) => x !== null)) : undefined,
   };
 }
 

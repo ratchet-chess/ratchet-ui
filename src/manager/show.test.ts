@@ -343,6 +343,48 @@ describe("the manager's answers", () => {
     });
     expect(parseSummary({ decision: { pairs: 797 } })?.decision).toBeUndefined();
     expect(parseSummary(null)).toBeNull();
+    const table = parseSummary({
+      run: 'calibrate-x',
+      verdict: 'running',
+      standings: [
+        {
+          name: 'r',
+          anchor: false,
+          games: 4,
+          wins: 2,
+          draws: 1,
+          losses: 1,
+          points: 2.5,
+          elo: 88.7,
+        },
+        { name: 's', anchor: true, games: 4, wins: 1, draws: 1, losses: 2, points: 1.5, elo: null },
+      ],
+      points: [
+        [0, 2.5],
+        [1.5, 0],
+      ],
+    });
+    expect(table?.standings?.map((r) => [r.name, r.anchor, r.points, r.elo])).toEqual([
+      ['r', false, 2.5, 88.7],
+      ['s', true, 1.5, null],
+    ]);
+    expect(table?.points).toEqual([
+      [0, 2.5],
+      [1.5, 0],
+    ]);
+    // a row of the wrong shape is left out, and the grid with it, since it no longer names the rows
+    const broken = parseSummary({
+      standings: [
+        { name: 'r', games: 'x' },
+        { name: 's', games: 0, wins: 0, draws: 0, losses: 0, points: 0 },
+      ],
+      points: [
+        [0, 0],
+        [0, 0],
+      ],
+    });
+    expect(broken?.standings?.map((r) => r.name)).toEqual(['s']);
+    expect(broken?.points).toBeUndefined();
     expect(
       parseJobs({ jobs: [{ id: 7, state: 'done', kind: 'batch', summary: 'text' }] }).jobs[0]
         ?.summary,

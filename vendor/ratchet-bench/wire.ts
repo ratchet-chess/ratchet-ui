@@ -121,6 +121,28 @@ export interface Summary {
   values?: { name: string; start: number; now: number; min: number; max: number; effect: number | null }[];
   /** a tune's resolution: the 95% half-interval in nElo of a head-to-head over all its games, which an effect reads against */
   resolution?: number;
+  /**
+   * A run of more than two players, such as calibrate's, as a tournament stands: a row per player, by points and
+   * then in the run's order, every player there from the start. It counts finished games only.
+   */
+  standings?: Standing[];
+  /** points[i][j]: row i's points against row j, in the standings' order; absent when it would pass the manager's cap */
+  points?: number[][];
+}
+
+/** one player's row in a run's standings */
+export interface Standing {
+  /** the name the player plays under in the games */
+  name: string;
+  /** true for an anchor, which a rating run holds at its published rating */
+  anchor: boolean;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+  /** the Elo difference to its opponents that its score implies; null before a game, and at 0% or 100% */
+  elo: number | null;
 }
 
 /** a run after its first `pairs` finished pairs, one point of the series its charts draw: a match's statistics, or a tune's values */
