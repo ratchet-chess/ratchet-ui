@@ -1,15 +1,15 @@
 /** How the manager view writes a host and a job for a reader: shared by Jobs, Hosts and the header. */
-import type { Host, Job, Summary, TunedValue, Wait } from './api.ts';
+import type { ReadHost, ReadJob, Summary, TunedValue, Wait } from './api.ts';
 import { clockText, count, sentence, signed } from '../ui/format.ts';
 
 type Tone = 'accent' | 'live' | 'bad' | 'good' | 'warn';
 
 /** a job's units, less the cancelled ones, which no host will play */
-export const unitsPlanned = (j: Job): number =>
+export const unitsPlanned = (j: ReadJob): number =>
   (j.units.queued ?? 0) + (j.units.running ?? 0) + (j.units.done ?? 0) + (j.units.failed ?? 0);
 
 /** a job's bar: units done, failed and in play, as shares of its planned units */
-export function unitParts(j: Job): { share: number; tone: Tone }[] {
+export function unitParts(j: ReadJob): { share: number; tone: Tone }[] {
   const all = unitsPlanned(j);
   if (all === 0) return [];
   const share = (n: number | undefined) => (100 * (n ?? 0)) / all;
@@ -21,11 +21,11 @@ export function unitParts(j: Job): { share: number; tone: Tone }[] {
 }
 
 /** `923 of 6,252 units` */
-export const unitsText = (j: Job): string =>
+export const unitsText = (j: ReadJob): string =>
   `${count(j.units.done ?? 0)} of ${count(unitsPlanned(j))} unit${unitsPlanned(j) === 1 ? '' : 's'}`;
 
 /** when a running job should end: `≈ 10:05`, or `by 10:05` when its unit count is a ceiling; '' with no estimate */
-export const endText = (j: Job, now: number): string =>
+export const endText = (j: ReadJob, now: number): string =>
   j.endsAt === null ? '' : `${j.atMost ? 'by' : '≈'} ${clockText(j.endsAt, now)}`;
 
 /**
@@ -56,7 +56,7 @@ export const waitCell = (w: Wait | undefined): string =>
       : waitWords(w);
 
 /** the hosts' waits for a job's queued units, one line per host in the manager's words, for a tooltip */
-export const waitingDetail = (j: Job): string =>
+export const waitingDetail = (j: ReadJob): string =>
   (j.units.queued ?? 0) === 0
     ? ''
     : Object.entries(j.waiting ?? {})
@@ -67,7 +67,7 @@ export const waitingDetail = (j: Job): string =>
  * Why a job's queued units wait, in one line: each reason with how many hosts give it, `behind 1087 on 6 hosts`,
  * or the host's name when one does.
  */
-export function waitingText(j: Job): string {
+export function waitingText(j: ReadJob): string {
   // with no unit queued nothing waits, whatever each host says of the job
   if ((j.units.queued ?? 0) === 0) return '';
   const by = new Map<string, string[]>();
@@ -83,23 +83,21 @@ export function waitingText(j: Job): string {
 }
 
 /** what a job plays, as its producer names the two sides: `candidate vs base`; any other job keeps its name */
-export const jobTitle = (j: Job): string =>
-  j.summary !== null && j.summary.candidate !== '' && j.summary.base !== ''
-    ? `${j.summary.candidate} vs ${j.summary.base}`
-    : j.name;
+export const jobTitle = (j: ReadJob): string =>
+  j.summary?.candidate && j.summary.base ? `${j.summary.candidate} vs ${j.summary.base}` : j.name;
 
 /** a job's test and clock in its producer's words: `nElo [0, 10] · 6+0.06`; '' when it names neither */
-export const testText = (j: Job): string =>
+export const testText = (j: ReadJob): string =>
   [j.summary?.test ?? '', j.summary?.tc ?? ''].filter((t) => t !== '').join(' · ');
 
 /** where a job's run stands: its producer's own line, or `nElo +3.1 ± 4.2 · 3,692 games`; '' before its first game */
-export function outcomeText(j: Job): string {
+export function outcomeText(j: ReadJob): string {
   const s = j.summary;
   if (s === null) return '';
-  if (s.line !== '') return s.line;
-  if (s.games === null || s.games === 0) return '';
+  if (s.line) return s.line;
+  if (s.games === undefined || s.games === 0) return '';
   const games = `${count(s.games)} game${s.games === 1 ? '' : 's'}`;
-  return s.nelo === null
+  return s.nelo === undefined
     ? games
     : `nElo ${signed(s.nelo.value)} ± ${s.nelo.ci.toFixed(1)} · ${games}`;
 }
@@ -112,7 +110,7 @@ export function kindTag(kind: string): string {
 }
 
 /** an ended run's verdict in its producer's word, with its tag's tone; null while it runs, and with no summary */
-export function verdictTag(j: Job): { text: string; tone: string } | null {
+export function verdictTag(j: ReadJob): { text: string; tone: string } | null {
   const v = j.summary?.verdict ?? '';
   if (v === '' || v === 'running') return null;
   const tone =
@@ -127,7 +125,7 @@ export function verdictTag(j: Job): { text: string; tone: string } | null {
 }
 
 /** a job's one word for a tag: its run's verdict, or else its state, with `Stopped` for a job whose queued units were dropped */
-export function statusTag(j: Job): { text: string; tone: string } {
+export function statusTag(j: ReadJob): { text: string; tone: string } {
   return (
     verdictTag(j) ?? {
       text: j.state === 'cancelled' ? 'Stopped' : sentence(j.state),
@@ -137,8 +135,8 @@ export function statusTag(j: Job): { text: string; tone: string } {
 }
 
 /** an SPRT's LLR as its verdict reads it: at the decision once there is one, so it stays past the bound it crossed */
-export function verdictLlr(s: Summary): Summary['llr'] {
-  return s.llr && s.decision ? { ...s.llr, value: s.decision.llr } : s.llr;
+export function verdictLlr(s: Summary): NonNullable<Summary['llr']> | null {
+  return s.llr && s.decision ? { ...s.llr, value: s.decision.llr } : (s.llr ?? null);
 }
 
 /**
@@ -146,7 +144,7 @@ export function verdictLlr(s: Summary): Summary['llr'] {
  * every pair. `at 798 pairs · 2.70 over all`; '' when the final counts are the decision's.
  */
 export function decisionText(s: Summary): string {
-  if (!s.llr || !s.decision || s.games === null || s.games / 2 <= s.decision.pairs) return '';
+  if (!s.llr || !s.decision || s.games === undefined || s.games / 2 <= s.decision.pairs) return '';
   return `at ${count(s.decision.pairs)} pairs · ${s.llr.value.toFixed(2)} over all`;
 }
 
@@ -155,22 +153,22 @@ export const setupText = (s: Summary): string =>
   [
     s.test,
     s.tc,
-    s.hash === '' ? '' : `Hash ${s.hash}`,
+    s.hash === undefined ? '' : `Hash ${s.hash}`,
     s.book,
-    s.speed === null ? '' : `SPEED ${s.speed}`,
+    s.speed === undefined ? '' : `SPEED ${s.speed}`,
   ]
-    .filter((t) => t !== '')
+    .filter((t) => t !== undefined && t !== '')
     .join(' · ');
 
 /**
  * When a running job should end, for its page: by its SPRT's pace when its producer gives one, and by its units.
  * `≈ 10:05 at the LLR's pace · by 13:40 at the latest`
  */
-export function endsText(j: Job, now: number): string {
-  const pace = j.summary?.pace ?? null;
+export function endsText(j: ReadJob, now: number): string {
+  const pace = j.summary?.pace;
   const byUnits = j.endsAt === null ? '' : endText(j, now);
   if (j.state !== 'running') return byUnits;
-  const byPace = pace === null ? '' : `≈ ${clockText(pace.at, now)} (LLR pace)`;
+  const byPace = pace === undefined ? '' : `≈ ${clockText(pace.at, now)} (LLR pace)`;
   const maxEnd = j.endsAt === null ? '' : `max ${clockText(j.endsAt, now)}`;
   return [byPace, j.atMost ? maxEnd : byUnits].filter((t) => t !== '').join(' · ');
 }
@@ -187,7 +185,7 @@ export function unitTimeText(ms: number | null): string {
  * That a running job is finishing, once every unit has started and only those in play are left; else ''. A job of
  * one unit says nothing of its last unit.
  */
-export function finishingText(j: Job): string {
+export function finishingText(j: ReadJob): string {
   const inPlay = j.units.running ?? 0;
   if (j.state === 'running' && (j.units.queued ?? 0) === 0 && inPlay > 0 && unitsPlanned(j) > 1)
     return inPlay === 1 ? 'finishing · 1 unit left' : `finishing · ${count(inPlay)} units left`;
@@ -195,14 +193,14 @@ export function finishingText(j: Job): string {
 }
 
 /** the line under a running job's units in a list: that it is finishing, else why its queued units wait */
-export const unitsNote = (j: Job): string => finishingText(j) || waitingText(j);
+export const unitsNote = (j: ReadJob): string => finishingText(j) || waitingText(j);
 
 /** a host's units in play, by job: `931×12 924×18` */
-export const runningText = (h: Host): string =>
+export const runningText = (h: ReadHost): string =>
   h.running.map((r) => `${r.job}×${r.units}`).join(' ');
 
 /** how many units a host runs now */
-export const runningUnits = (h: Host): number => h.running.reduce((n, r) => n + r.units, 0);
+export const runningUnits = (h: ReadHost): number => h.running.reduce((n, r) => n + r.units, 0);
 
 export interface Notice {
   severity: 'bad' | 'warn';
@@ -212,7 +210,7 @@ export interface Notice {
 }
 
 /** what wants a look: a host that takes no work and says why, and a job's failed units */
-export function notices(hosts: readonly Host[], jobs: readonly Job[]): Notice[] {
+export function notices(hosts: readonly ReadHost[], jobs: readonly ReadJob[]): Notice[] {
   const out: Notice[] = [];
   for (const j of jobs) {
     const failed = j.units.failed ?? 0;
@@ -244,7 +242,7 @@ export function notices(hosts: readonly Host[], jobs: readonly Job[]): Notice[] 
 }
 
 /** the header's line: `6 of 7 hosts open · 3 jobs running` */
-export function headline(hosts: readonly Host[], jobs: readonly Job[]): string {
+export function headline(hosts: readonly ReadHost[], jobs: readonly ReadJob[]): string {
   const open = hosts.filter((h) => h.condition === 'open').length;
   const running = jobs.filter((j) => j.state === 'running' && !j.allocation).length;
   return `${open} of ${hosts.length} hosts open · ${running} job${running === 1 ? '' : 's'} running`;

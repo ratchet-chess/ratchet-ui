@@ -5,8 +5,9 @@ import {
   parseJobs,
   parseSummary,
   managerBase,
-  type Host,
-  type Job,
+  tunePath,
+  type ReadHost,
+  type ReadJob,
   type Summary,
   type TunedValue,
   type Wait,
@@ -37,7 +38,7 @@ import {
   waitingText,
 } from './show.ts';
 
-const job = (over: Partial<Job>): Job => ({
+const job = (over: Partial<ReadJob>): ReadJob => ({
   id: 931,
   name: 'pool-nodeclock-a-vs-b',
   label: 'sprt',
@@ -52,10 +53,13 @@ const job = (over: Partial<Job>): Job => ({
   waiting: null,
   endsAt: null,
   atMost: false,
+  exclusive: false,
   summary: null,
+  summaryAt: null,
   ...over,
 });
 const summary = (over: Partial<Summary>): Summary => ({
+  run: 'pool-a-vs-b',
   base: 'b.engine',
   candidate: 'a.engine',
   test: 'nElo [0, 10]',
@@ -66,18 +70,13 @@ const summary = (over: Partial<Summary>): Summary => ({
   elo: { value: 2.3, ci: 3.1 },
   llr: { value: 1.37, lower: -2.94, upper: 2.94 },
   verdict: 'running',
-  line: '',
   speed: 0.998,
   hash: '2',
   book: '8moves_v3.pgn 5835239f',
   forfeits: '0',
-  pace: null,
-  decision: null,
-  values: null,
-  resolution: null,
   ...over,
 });
-const host = (over: Partial<Host>): Host => ({
+const host = (over: Partial<ReadHost>): ReadHost => ({
   name: 'alpha',
   condition: 'open',
   reason: '',
@@ -85,6 +84,8 @@ const host = (over: Partial<Host>): Host => ({
   attrs: [],
   threads: 6,
   lastSeen: 1,
+  hours: null,
+  ratio: null,
   running: [],
   ...over,
 });
@@ -125,6 +126,7 @@ describe('the manager view, written for a reader', () => {
   };
   const full = (runs: number, cap: number): Wait => ({
     by: 'heads',
+    reason: 'kinds',
     full: { runs, cap },
     text: 'kinds',
   });
@@ -162,7 +164,7 @@ describe('the manager view, written for a reader', () => {
 
   it("a host's cell is its few words, and a full host's units against its cap", () => {
     expect(waitCell(full(30, 30))).toBe('full 30/30');
-    expect(waitCell({ by: 'heads', full: null, text: 'kinds' })).toBe('busy');
+    expect(waitCell({ by: 'heads', reason: 'kinds', full: null, text: 'kinds' })).toBe('busy');
     expect(waitCell(ahead(1087, false))).toBe('behind 1087');
     expect(waitCell(own)).toBe('');
     expect(waitCell(undefined)).toBe('');
@@ -243,6 +245,8 @@ describe("the manager's answers", () => {
           taints: ['unpinned', 3],
           threads: 6,
           lastSeen: 2,
+          hours: { from: 1200, to: 360, zone: 'Europe/Amsterdam' },
+          ratio: 'fast',
           running: [{ job: 1, units: 2 }, { job: 'x' }],
         },
       ],
@@ -250,6 +254,8 @@ describe("the manager's answers", () => {
     expect(h.hosts[0]).toMatchObject({
       name: 'w',
       taints: ['unpinned'],
+      hours: { from: 1200, to: 360, zone: 'Europe/Amsterdam' },
+      ratio: null,
       running: [{ job: 1, units: 2 }],
     });
     const j = parseJobs({
@@ -258,13 +264,15 @@ describe("the manager's answers", () => {
           id: 7,
           name: 'n',
           kind: 'batch',
+          exclusive: true,
           state: 'queued',
           hosts: ['w'],
           units: { queued: 3 },
           waiting: {
             w: { by: 'host', condition: 'closed', text: 'the host is closed' },
-            x: { by: 'heads', full: { runs: 5, cap: 5 }, text: 'kinds' },
+            x: { by: 'heads', reason: 'kinds', full: { runs: 5, cap: 5 }, text: 'kinds' },
             y: 'a sentence from an older manager',
+            z: { by: 'host', condition: 'asleep', text: 'no such condition' },
           },
         },
       ],
@@ -272,10 +280,11 @@ describe("the manager's answers", () => {
     expect(j.jobs[0]).toMatchObject({
       id: 7,
       state: 'queued',
+      exclusive: true,
       units: { queued: 3 },
       waiting: {
         w: { by: 'host', condition: 'closed', text: 'the host is closed' },
-        x: { by: 'heads', full: { runs: 5, cap: 5 }, text: 'kinds' },
+        x: { by: 'heads', reason: 'kinds', full: { runs: 5, cap: 5 }, text: 'kinds' },
       },
       endsAt: null,
       atMost: false,
@@ -287,11 +296,15 @@ describe("the manager's answers", () => {
   it('refuses an answer that is no manager', () => {
     expect(() => parseHosts({ error: 'no route' })).toThrow('no hosts');
     expect(() => parseHosts({ hosts: [{ name: 'w', condition: 'asleep' }] })).toThrow('no host');
-    expect(() => parseJobs({ jobs: [{ id: 'x', state: 'done' }] })).toThrow('no job');
+    expect(() => parseJobs({ jobs: [{ id: 'x', state: 'done', kind: 'batch' }] })).toThrow(
+      'no job',
+    );
+    expect(() => parseJobs({ jobs: [{ id: 7, state: 'done', kind: 'sprt' }] })).toThrow('no job');
   });
 
   it('reads a summary, and a part of the wrong type as absent', () => {
     const s = parseSummary({
+      run: 'r',
       base: 'b',
       candidate: 'a',
       games: 8,
@@ -305,24 +318,32 @@ describe("the manager's answers", () => {
       games: 8,
       ptnml: [0, 1, 2, 1, 0],
       nelo: { value: 1.5, ci: 90 },
-      llr: null,
-      test: '',
-      line: '',
+      llr: undefined,
+      test: undefined,
+      line: undefined,
     });
-    expect(parseSummary({ ptnml: [1, 2, 'x', 4, 5], nelo: { value: 1 } })).toMatchObject({
-      ptnml: null,
-      nelo: null,
-      games: null,
+    expect(
+      parseSummary({ ptnml: [1, 2, 'x', 4, 5], nelo: { value: 1 }, ownSpeed: { value: 1 } }),
+    ).toMatchObject({
+      run: '',
+      ptnml: undefined,
+      nelo: undefined,
+      games: undefined,
+      ownSpeed: undefined,
     });
+    expect(
+      parseSummary({ ownSpeed: { value: 1.02, ci: 0.01, by: 'nodes', games: 40 } })?.ownSpeed,
+    ).toEqual({ value: 1.02, ci: 0.01, by: 'nodes', games: 40 });
     expect(parseSummary({ decision: { pairs: 797, llr: 3.31 } })?.decision).toEqual({
       pairs: 797,
       llr: 3.31,
     });
-    expect(parseSummary({ decision: { pairs: 797 } })?.decision).toBeNull();
+    expect(parseSummary({ decision: { pairs: 797 } })?.decision).toBeUndefined();
     expect(parseSummary(null)).toBeNull();
-    expect(parseJobs({ jobs: [{ id: 7, state: 'done', summary: 'text' }] }).jobs[0]?.summary).toBe(
-      null,
-    );
+    expect(
+      parseJobs({ jobs: [{ id: 7, state: 'done', kind: 'batch', summary: 'text' }] }).jobs[0]
+        ?.summary,
+    ).toBe(null);
   });
 
   it('takes an http address and drops a slash at its end', () => {
@@ -357,7 +378,7 @@ describe("a job's outcome", () => {
   });
 
   it("says nothing before the first game, and shows a producer's own line as it is", () => {
-    expect(outcomeText(job({ summary: summary({ games: 0, nelo: null }) }))).toBe('');
+    expect(outcomeText(job({ summary: summary({ games: 0, nelo: undefined }) }))).toBe('');
     expect(outcomeText(job({ summary: summary({ line: 'x 80g 1.0+/-9.0' }) }))).toBe(
       'x 80g 1.0+/-9.0',
     );
@@ -386,6 +407,7 @@ describe("a job's page", () => {
       job: {
         id: 7,
         state: 'running',
+        kind: 'wallclock',
         summaryAt: 5,
         byHost: [
           { host: 'alpha', done: 3, running: 1, failed: 0, concurrency: 5, unitMs: 90500 },
@@ -405,9 +427,10 @@ describe("a job's page", () => {
       { host: 'alpha', done: 3, running: 1, failed: 0, concurrency: 5, unitMs: 90500 },
     ]);
     expect(j.failed).toEqual([{ seq: '12', host: 'alpha', exit: 137 }]);
-    expect(j.series.map((p) => [p.pairs, p.llr])).toEqual([
-      [8, 0.1],
-      [16, null],
+    expect(j.series.map((p) => [p.pairs, p.llr, p.nelo])).toEqual([
+      [8, 0.1, { value: 1, ci: 90 }],
+      [16, undefined, { value: 2, ci: 60 }],
+      [24, undefined, undefined],
     ]);
     expect(() => parseJobDetail({ error: 'no route' })).toThrow('no job');
   });
@@ -416,7 +439,9 @@ describe("a job's page", () => {
     expect(setupText(summary({}))).toBe(
       'nElo [0, 10] · 6+0.06 · Hash 2 · 8moves_v3.pgn 5835239f · SPEED 0.998',
     );
-    expect(setupText(summary({ hash: '', book: '', speed: null }))).toBe('nElo [0, 10] · 6+0.06');
+    expect(setupText(summary({ hash: undefined, book: undefined, speed: undefined }))).toBe(
+      'nElo [0, 10] · 6+0.06',
+    );
   });
 
   it("says when a running job should end, by its SPRT's pace and by its units", () => {
@@ -465,6 +490,7 @@ describe("a tune's page", () => {
       job: {
         id: 1,
         state: 'running',
+        kind: 'nodeclock',
         summary: {
           verdict: 'running',
           values: [
@@ -486,8 +512,8 @@ describe("a tune's page", () => {
       { name: 'B', start: 5, now: 5, min: 0, max: 10, effect: null },
     ]);
     expect(j.summary?.resolution).toBe(2.5);
-    expect(j.path).toEqual([{ pairs: 0, values: [10, 5] }]);
-    expect(j.series.map((p) => p.pairs)).toEqual([16]);
+    expect(tunePath(j.series)).toEqual([{ pairs: 0, values: [10, 5] }]);
+    expect(j.series.map((p) => p.pairs)).toEqual([0, 8, 16]);
   });
 
   it('orders the values by their move in their range, or by the size of their effect', () => {
@@ -516,7 +542,7 @@ describe('the LLR at the decision', () => {
   it('reads the verdict from the decision, which stays past its bound', () => {
     expect(verdictLlr(ended)).toEqual({ value: 3.31, lower: -2.94, upper: 2.94 });
     expect(verdictLlr(summary({}))).toEqual({ value: 1.37, lower: -2.94, upper: 2.94 });
-    expect(verdictLlr(summary({ llr: null, decision: { pairs: 5, llr: 1 } }))).toBeNull();
+    expect(verdictLlr(summary({ llr: undefined, decision: { pairs: 5, llr: 1 } }))).toBeNull();
   });
 
   it('says where the decision was only when later units added pairs', () => {

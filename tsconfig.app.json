@@ -19,5 +19,10 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vendor/uci-over-wasi/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "vendor/uci-over-wasi/*.ts",
+    "vendor/ratchet-bench/*.ts"
+  ]
 }

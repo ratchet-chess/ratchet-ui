@@ -1,79 +1,26 @@
 /**
  * A ratchet-bench manager's read API, as this app reads it: `GET /hosts`, `GET /jobs` and `GET /jobs/<id>`, plain
- * JSON with no token. The manager picks the fields; the app shows them and computes no outcome.
+ * JSON with no token. The manager picks the fields; the app shows them and computes no outcome. The answers' types
+ * are the manager's own, from its wire file (`vendor/ratchet-bench/`).
  */
+import type {
+  Hours,
+  Kind,
+  ReadHost,
+  ReadHosts,
+  ReadJob,
+  ReadJobDetail,
+  ReadJobs,
+  ReadState,
+  SeriesPoint,
+  Summary,
+  Wait,
+} from '../../vendor/ratchet-bench/wire.ts';
 
-/** a host's one word in the queue's status */
-export type Condition = 'open' | 'closed' | 'allocated' | 'retiring' | 'drained' | 'silent';
-
-export interface Host {
-  name: string;
-  condition: Condition;
-  /** why the host has that condition; empty when it is open */
-  reason: string;
-  taints: string[];
-  attrs: string[];
-  /** the host's hardware threads, as its agent reported them */
-  threads: number | null;
-  /** when its agent last spoke, in ms */
-  lastSeen: number | null;
-  /** the units it runs now, by job */
-  running: { job: number; units: number }[];
-}
-
-/** a number with its 95% half-interval */
-export interface Estimate {
-  value: number;
-  ci: number;
-}
-
-/**
- * A producer's summary of its job's run. The manager stores it as its producer posted it and reads nothing in
- * it, so every part may be absent: a text is then empty and a number null.
- */
-export interface Summary {
-  base: string;
-  candidate: string;
-  /** the test in its producer's words: an SPRT's bounds, or a number of games */
-  test: string;
-  tc: string;
-  games: number | null;
-  /** pair counts, from two losses to two wins */
-  ptnml: number[] | null;
-  nelo: Estimate | null;
-  elo: Estimate | null;
-  /** an SPRT's LLR and the two bounds that end it */
-  llr: { value: number; lower: number; upper: number } | null;
-  /** the pairs and LLR an SPRT's verdict rests on; the final counts may hold a few more pairs */
-  decision: { pairs: number; llr: number } | null;
-  /** `running`, then the run's verdict */
-  verdict: string;
-  /** the outcome in one line, for a run whose outcome is not one match's counts */
-  line: string;
-  /** the candidate's search speed over the base's, which scales its clock */
-  speed: number | null;
-  hash: string;
-  book: string;
-  /** games that ended by a fault, in the tool's words */
-  forfeits: string;
-  /** an SPRT's pace: the games left until the LLR reaches the bound its drift points at, and the time then */
-  pace: { games: number; at: number } | null;
-  /** an SPSA tune's values, in its tunables' order; null for any other run */
-  values: TunedValue[] | null;
-  /** a tune's resolution: the 95% half-interval in nElo of a head-to-head over all its games */
-  resolution: number | null;
-}
+export type { ReadHost, ReadJob, ReadJobDetail, SeriesPoint, Summary, Wait };
 
 /** one value of an SPSA tune */
-export interface TunedValue {
-  name: string;
-  start: number;
-  now: number;
-  min: number;
-  max: number;
-  /** the side moved up against the side moved down so far, in nElo: a slope along the path, not a gain */
-  effect: number | null;
-}
+export type TunedValue = NonNullable<Summary['values']>[number];
 
 /** a tune's values after its first `pairs` pairs, in the order of its summary's values */
 export interface PathPoint {
@@ -81,95 +28,11 @@ export interface PathPoint {
   values: number[];
 }
 
-/** a run's statistics after its first `pairs` finished pairs, one point of its charts */
-export interface SeriesPoint {
-  pairs: number;
-  /** null without an SPRT */
-  llr: number | null;
-  nelo: Estimate;
-  elo: Estimate;
-}
-
-/** one host's part of a job */
-export interface HostUnits {
-  host: string;
-  done: number;
-  running: number;
-  failed: number;
-  /** units of the job the host runs at once */
-  concurrency: number | null;
-  /** the host's mean time for one of the job's units, in ms */
-  unitMs: number | null;
-}
-
-/** a unit that failed on its last try */
-export interface FailedUnit {
-  seq: string;
-  host: string | null;
-  exit: number | null;
-}
-
-/**
- * Why a job's queued units do not start on a host, as the manager's next claim there would decide it. `text` is
- * the manager's sentence; the rest is the same in parts.
- */
-export type Wait = { text: string } &
-  /** the host takes no unit of any job: silent, drained, or closed by its agent */
-  (
-    | { by: 'host'; condition: string }
-    /** a check of the manager passes the job by on this host, such as its hours */
-    | { by: 'filter'; filter: string; reason: string }
-    /** a job ahead takes the host first; `waits` when that job itself waits for the host */
-    | { by: 'ahead'; job: number; waits: boolean }
-    /** the job is first in line here and waits for room; `full` when the host runs as many units as it may */
-    | { by: 'heads'; full: { runs: number; cap: number } | null }
-    /** its next unit starts at the host's next claim */
-    | { by: 'start' }
-  );
-
-/** a job in a list: queued until its first unit starts, then running, then as the queue ended it */
-export type JobState = 'queued' | 'running' | 'done' | 'cancelled';
-
-export interface Job {
-  id: number;
-  name: string;
-  label: string | null;
-  kind: string;
-  priority: number;
-  /** an allocation keeps a host free and plays nothing itself */
-  allocation: boolean;
-  state: JobState;
-  hosts: string[];
-  /** unit counts by state: queued, running, done, failed, cancelled */
-  units: Record<string, number>;
-  created: number;
-  ended: number | null;
-  /** for a job with queued units: why they do not start, by host */
-  waiting: Record<string, Wait> | null;
-  /** when the job should end if nothing interrupts it, in ms */
-  endsAt: number | null;
-  /** the unit count is a ceiling, so the job may end sooner */
-  atMost: boolean;
-  /** its producer's latest summary; null for a job whose producer posts none */
-  summary: Summary | null;
-}
-
-/** one job as its own page shows it: its row, and what only that page reads */
-export interface JobDetail extends Job {
-  /** when its producer last posted the summary, in ms */
-  summaryAt: number | null;
-  byHost: HostUnits[];
-  failed: FailedUnit[];
-  series: SeriesPoint[];
-  /** a tune's values over its run, thinned by its producer */
-  path: PathPoint[];
-}
-
 export interface Snapshot {
   /** the manager's clock at the read, in ms */
   at: number;
-  hosts: Host[];
-  jobs: Job[];
+  hosts: ReadHost[];
+  jobs: ReadJob[];
 }
 
 const CONDITIONS: ReadonlySet<string> = new Set([
@@ -179,17 +42,34 @@ const CONDITIONS: ReadonlySet<string> = new Set([
   'retiring',
   'drained',
   'silent',
-]);
-const STATES: ReadonlySet<string> = new Set(['queued', 'running', 'done', 'cancelled']);
-const isCondition = (v: unknown): v is Condition => typeof v === 'string' && CONDITIONS.has(v);
-const isJobState = (v: unknown): v is JobState => typeof v === 'string' && STATES.has(v);
+] satisfies ReadHost['condition'][]);
+const STATES: ReadonlySet<string> = new Set([
+  'queued',
+  'running',
+  'done',
+  'cancelled',
+] satisfies ReadState[]);
+const KINDS: ReadonlySet<string> = new Set([
+  'wallclock',
+  'nodeclock',
+  'batch',
+  'measurement',
+] satisfies Kind[]);
+const isCondition = (v: unknown): v is ReadHost['condition'] =>
+  typeof v === 'string' && CONDITIONS.has(v);
+const isJobState = (v: unknown): v is ReadState => typeof v === 'string' && STATES.has(v);
+const isKind = (v: unknown): v is Kind => typeof v === 'string' && KINDS.has(v);
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+/** a text that is there, or undefined for an empty or absent one */
+const some = (v: unknown): string | undefined => text(v) || undefined;
 const number = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null;
+/** a number that is there, or undefined */
+const maybe = (v: unknown): number | undefined => number(v) ?? undefined;
 const texts = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
 
@@ -197,12 +77,21 @@ function fail(what: string): never {
   throw new Error(`the manager's answer has ${what}`);
 }
 
+/** a host's hours; null for a value of another shape */
+function parseHours(v: unknown): Hours | null {
+  if (!isObject(v)) return null;
+  const [from, to] = [number(v.from), number(v.to)];
+  return from === null || to === null || text(v.zone) === ''
+    ? null
+    : { from, to, zone: text(v.zone) };
+}
+
 /** the hosts of a `GET /hosts` answer; a row that is not a host fails the read, so a wrong address reads as one */
-export function parseHosts(body: unknown): { at: number; hosts: Host[] } {
+export function parseHosts(body: unknown): ReadHosts {
   if (!isObject(body) || !Array.isArray(body.hosts)) fail('no hosts');
   return {
     at: number(body.at) ?? Date.now(),
-    hosts: body.hosts.map((h: unknown): Host => {
+    hosts: body.hosts.map((h: unknown): ReadHost => {
       if (!isObject(h) || !text(h.name) || !isCondition(h.condition)) fail('a row that is no host');
       return {
         name: text(h.name),
@@ -212,6 +101,8 @@ export function parseHosts(body: unknown): { at: number; hosts: Host[] } {
         attrs: texts(h.attrs),
         threads: number(h.threads),
         lastSeen: number(h.lastSeen),
+        hours: parseHours(h.hours),
+        ratio: number(h.ratio),
         running: (Array.isArray(h.running) ? h.running : []).flatMap((r: unknown) => {
           const job = isObject(r) ? number(r.job) : null;
           const units = isObject(r) ? number(r.units) : null;
@@ -222,10 +113,10 @@ export function parseHosts(body: unknown): { at: number; hosts: Host[] } {
   };
 }
 
-const estimate = (e: unknown): Estimate | null => {
+const estimate = (e: unknown): { value: number; ci: number } | undefined => {
   const value = isObject(e) ? number(e.value) : null;
   const ci = isObject(e) ? number(e.ci) : null;
-  return value === null || ci === null ? null : { value, ci };
+  return value === null || ci === null ? undefined : { value, ci };
 };
 
 /** a job's summary as the manager returned it; a part of the wrong type reads as absent */
@@ -241,32 +132,42 @@ export function parseSummary(v: unknown): Summary | null {
   const decided = isObject(v.decision)
     ? { pairs: number(v.decision.pairs), llr: number(v.decision.llr) }
     : null;
+  const own = isObject(v.ownSpeed) ? v.ownSpeed : null;
+  const ownValue = number(own?.value);
+  const ownCi = number(own?.ci);
+  const ownGames = number(own?.games);
+  const ownBy = own?.by === 'nodes' || own?.by === 'time' ? own.by : null;
   return {
-    base: text(v.base),
-    candidate: text(v.candidate),
-    test: text(v.test),
-    tc: text(v.tc),
-    games: number(v.games),
-    ptnml: ptnml.length === 5 && counts.length === 5 ? ptnml : null,
+    run: text(v.run),
+    base: some(v.base),
+    candidate: some(v.candidate),
+    speed: maybe(v.speed),
+    ownSpeed:
+      ownValue === null || ownCi === null || ownGames === null || ownBy === null
+        ? undefined
+        : { value: ownValue, ci: ownCi, by: ownBy, games: ownGames },
+    tc: some(v.tc),
+    hash: some(v.hash),
+    book: some(v.book),
+    test: some(v.test),
+    games: maybe(v.games),
+    ptnml: ptnml.length === 5 && counts.length === 5 ? ptnml : undefined,
     nelo: estimate(v.nelo),
     elo: estimate(v.elo),
     llr:
       llr !== null && llr.value !== null && llr.lower !== null && llr.upper !== null
         ? { value: llr.value, lower: llr.lower, upper: llr.upper }
-        : null,
+        : undefined,
     decision:
       decided !== null && decided.pairs !== null && decided.llr !== null
         ? { pairs: decided.pairs, llr: decided.llr }
-        : null,
+        : undefined,
     verdict: text(v.verdict),
-    line: text(v.line),
-    speed: number(v.speed),
-    hash: text(v.hash),
-    book: text(v.book),
-    forfeits: text(v.forfeits),
-    pace: paceGames === null || paceAt === null ? null : { games: paceGames, at: paceAt },
-    values: Array.isArray(v.values) ? v.values.flatMap(tunedValue) : null,
-    resolution: number(v.resolution),
+    pace: paceGames === null || paceAt === null ? undefined : { games: paceGames, at: paceAt },
+    forfeits: some(v.forfeits),
+    line: some(v.line),
+    values: Array.isArray(v.values) ? v.values.flatMap(tunedValue) : undefined,
+    resolution: maybe(v.resolution),
   };
 }
 
@@ -285,7 +186,9 @@ function parseWait(v: unknown): Wait | null {
   const t = text(v.text);
   switch (v.by) {
     case 'host':
-      return { by: 'host', condition: text(v.condition), text: t };
+      return v.condition === 'silent' || v.condition === 'drained' || v.condition === 'closed'
+        ? { by: 'host', condition: v.condition, text: t }
+        : null;
     case 'filter':
       return { by: 'filter', filter: text(v.filter), reason: text(v.reason), text: t };
     case 'ahead': {
@@ -296,7 +199,12 @@ function parseWait(v: unknown): Wait | null {
       const f = isObject(v.full) ? v.full : null;
       const runs = number(f?.runs);
       const cap = number(f?.cap);
-      return { by: 'heads', full: runs === null || cap === null ? null : { runs, cap }, text: t };
+      return {
+        by: 'heads',
+        reason: text(v.reason),
+        full: runs === null || cap === null ? null : { runs, cap },
+        text: t,
+      };
     }
     case 'start':
       return { by: 'start', text: t };
@@ -306,9 +214,10 @@ function parseWait(v: unknown): Wait | null {
 }
 
 /** a job's row; a value that is no job fails the read */
-function parseJob(j: unknown): Job {
+function parseJob(j: unknown): ReadJob {
   const id = isObject(j) ? number(j.id) : null;
-  if (!isObject(j) || id === null || !isJobState(j.state)) fail('a row that is no job');
+  if (!isObject(j) || id === null || !isJobState(j.state) || !isKind(j.kind))
+    fail('a row that is no job');
   const units: Record<string, number> = {};
   if (isObject(j.units)) for (const [k, v] of Object.entries(j.units)) units[k] = number(v) ?? 0;
   const waiting: Record<string, Wait> = {};
@@ -321,9 +230,10 @@ function parseJob(j: unknown): Job {
     id,
     name: text(j.name),
     label: text(j.label) || null,
-    kind: text(j.kind),
+    kind: j.kind,
     priority: number(j.priority) ?? 0,
     allocation: j.allocation === true,
+    exclusive: j.exclusive === true,
     state: j.state,
     hosts: texts(j.hosts),
     units,
@@ -333,24 +243,41 @@ function parseJob(j: unknown): Job {
     endsAt: number(j.endsAt),
     atMost: j.atMost === true,
     summary: parseSummary(j.summary),
+    summaryAt: number(j.summaryAt),
   };
 }
 
 /** the jobs of a `GET /jobs` answer */
-export function parseJobs(body: unknown): { at: number; jobs: Job[] } {
+export function parseJobs(body: unknown): ReadJobs {
   if (!isObject(body) || !Array.isArray(body.jobs)) fail('no jobs');
   return { at: number(body.at) ?? Date.now(), jobs: body.jobs.map(parseJob) };
 }
 
+/** a point of a job's series; null without its pairs */
+function seriesPoint(p: unknown): SeriesPoint | null {
+  const pairs = isObject(p) ? number(p.pairs) : null;
+  if (!isObject(p) || pairs === null) return null;
+  const values = Array.isArray(p.values) ? p.values.map(number) : [];
+  return {
+    pairs,
+    llr: maybe(p.llr),
+    nelo: estimate(p.nelo),
+    elo: estimate(p.elo),
+    values:
+      values.length === 0 || values.some((x) => x === null)
+        ? undefined
+        : values.filter((x) => x !== null),
+  };
+}
+
 /** the job of a `GET /jobs/<id>` answer; a row or a point of the wrong shape is left out */
-export function parseJobDetail(body: unknown): JobDetail {
+export function parseJobDetail(body: unknown): ReadJobDetail {
   if (!isObject(body) || !isObject(body.job)) fail('no job');
   const j = body.job;
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   return {
     ...parseJob(j),
-    summaryAt: number(j.summaryAt),
-    byHost: list(j.byHost).flatMap((h): HostUnits[] =>
+    byHost: list(j.byHost).flatMap((h): ReadJobDetail['byHost'] =>
       isObject(h) && text(h.host) !== ''
         ? [
             {
@@ -364,24 +291,16 @@ export function parseJobDetail(body: unknown): JobDetail {
           ]
         : [],
     ),
-    failed: list(j.failed).flatMap((f): FailedUnit[] =>
+    failed: list(j.failed).flatMap((f): ReadJobDetail['failed'] =>
       isObject(f) ? [{ seq: text(f.seq), host: text(f.host) || null, exit: number(f.exit) }] : [],
     ),
-    series: list(j.series).flatMap((p): SeriesPoint[] => {
-      const pairs = isObject(p) ? number(p.pairs) : null;
-      const nelo = isObject(p) ? estimate(p.nelo) : null;
-      const elo = isObject(p) ? estimate(p.elo) : null;
-      if (!isObject(p) || pairs === null || nelo === null || elo === null) return [];
-      return [{ pairs, llr: number(p.llr), nelo, elo }];
-    }),
-    path: list(j.series).flatMap((p): PathPoint[] => {
-      const pairs = isObject(p) ? number(p.pairs) : null;
-      const values = isObject(p) && Array.isArray(p.values) ? p.values.map(number) : [];
-      if (pairs === null || values.length === 0 || values.some((x) => x === null)) return [];
-      return [{ pairs, values: values.filter((x) => x !== null) }];
-    }),
+    series: list(j.series).flatMap((p) => seriesPoint(p) ?? []),
   };
 }
+
+/** a tune's values over its run, from the points of its series that hold them */
+export const tunePath = (series: readonly SeriesPoint[]): PathPoint[] =>
+  series.flatMap((p) => (p.values === undefined ? [] : [{ pairs: p.pairs, values: p.values }]));
 
 /** `url` with no slash at its end, or '' when it is no valid http(s) base address */
 export function managerBase(url: string): string {
@@ -413,7 +332,7 @@ export async function readJob(
   url: string,
   id: number,
   signal?: AbortSignal,
-): Promise<JobDetail | null> {
+): Promise<ReadJobDetail | null> {
   const r = await fetch(`${url}/jobs/${id}`, { signal, cache: 'no-store' });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`the manager answered ${r.status} for job ${id}`);

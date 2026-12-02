@@ -7,7 +7,7 @@ import OutcomeLine from '../components/OutcomeLine.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
 import ProgressBar from '../components/ProgressBar.vue';
-import type { Job } from '../manager/api.ts';
+import type { ReadJob } from '../manager/api.ts';
 import JobPage from './jobs/JobPage.vue';
 import {
   endText,
@@ -43,7 +43,7 @@ onBeforeUnmount(() => manager.open(null));
 
 /** the last read's time stands for now, so a row's text changes only with a read */
 const now = computed(() => manager.readAt ?? 0);
-const byState = (state: Job['state']) => manager.jobs.filter((j) => j.state === state);
+const byState = (state: ReadJob['state']) => manager.jobs.filter((j) => j.state === state);
 const running = computed(() => byState('running'));
 /** queued jobs in the queue's own order: by priority, then by age */
 const queued = computed(() => byState('queued'));
@@ -68,7 +68,7 @@ const groups = computed(() => [
 
 const line1 = 'flex items-baseline gap-2';
 const line2 = 'num mt-1 flex items-baseline gap-2 text-small text-dim';
-const hostsOf = (j: Job) => j.hosts.join(' ');
+const hostsOf = (j: ReadJob) => j.hosts.join(' ');
 </script>
 
 <template>
@@ -111,7 +111,7 @@ const hostsOf = (j: Job) => j.hosts.join(' ');
           v-if="j.summary && outcomeText(j)"
           :llr="verdictLlr(j.summary)"
           :text="outcomeText(j)"
-          :ptnml="j.summary.line === '' ? j.summary.ptnml : null"
+          :ptnml="j.summary.line ? null : (j.summary.ptnml ?? null)"
         />
         <div
           v-if="unitsNote(j)"

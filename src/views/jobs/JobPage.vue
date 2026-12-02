@@ -11,7 +11,7 @@ import PentaCounts from '../../components/PentaCounts.vue';
 import Panel from '../../components/Panel.vue';
 import ProgressBar from '../../components/ProgressBar.vue';
 import StatCard from '../../components/StatCard.vue';
-import type { JobDetail } from '../../manager/api.ts';
+import { tunePath, type ReadJobDetail } from '../../manager/api.ts';
 import {
   decisionText,
   endsText,
@@ -30,7 +30,7 @@ import { clockText, count, signed } from '../../ui/format.ts';
 import MatchChart, { type ChartPoint } from '../tourneys/MatchChart.vue';
 import TuneValues from './TuneValues.vue';
 
-const props = defineProps<{ job: JobDetail; now: number }>();
+const props = defineProps<{ job: ReadJobDetail; now: number }>();
 
 const s = computed(() => props.job.summary);
 const tag = computed(() => statusTag(props.job));
@@ -41,19 +41,25 @@ const decidedAt = computed(() =>
 /** the LLR over the pairs, with the decision's own point, which the series may have thinned out */
 const llrPoints = computed<ChartPoint[]>(() => {
   const points = props.job.series.flatMap((p) =>
-    p.llr === null ? [] : [{ pairs: p.pairs, value: p.llr }],
+    p.llr === undefined ? [] : [{ pairs: p.pairs, value: p.llr }],
   );
   const d = s.value?.decision;
   if (!d || points.some((p) => p.pairs === d.pairs)) return points;
   return [...points, { pairs: d.pairs, value: d.llr }].toSorted((a, b) => a.pairs - b.pairs);
 });
 const eloPoints = computed<ChartPoint[]>(() =>
-  props.job.series.map((p) => ({
-    pairs: p.pairs,
-    value: p.elo.value,
-    ci: p.elo.ci,
-    note: `nElo ${signed(p.nelo.value)}`,
-  })),
+  props.job.series.flatMap((p) =>
+    p.elo === undefined || p.nelo === undefined
+      ? []
+      : [
+          {
+            pairs: p.pairs,
+            value: p.elo.value,
+            ci: p.elo.ci,
+            note: `nElo ${signed(p.nelo.value)}`,
+          },
+        ],
+  ),
 );
 /** each host's wait for the job's queued units, in a few words; empty once none is queued */
 const waits = computed(
@@ -108,7 +114,7 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
     </template>
 
     <template v-if="s">
-      <MatchCards v-if="s.nelo" :llr="verdictLlr(s)" :nelo="s.nelo" :elo="s.elo">
+      <MatchCards v-if="s.nelo" :llr="verdictLlr(s)" :nelo="s.nelo" :elo="s.elo ?? null">
         <template v-if="decisionText(s)" #llr>{{ decisionText(s) }}</template>
         <StatCard label="Games · pairs">
           <template #help>
@@ -139,17 +145,17 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
               than this are noise.</HelpTip
             >
           </template>
-          {{ s.resolution === null ? '—' : `± ${s.resolution.toFixed(1)}` }}
+          {{ s.resolution === undefined ? '—' : `± ${s.resolution.toFixed(1)}` }}
           <template #sub>nElo</template>
         </StatCard>
       </div>
       <div v-if="s.line" class="num mb-3 text-dense break-words">{{ s.line }}</div>
-      <div v-if="s.forfeits !== '' && s.forfeits !== '0'" class="num mb-3 text-dense text-bad">
+      <div v-if="s.forfeits && s.forfeits !== '0'" class="num mb-3 text-dense text-bad">
         forfeits {{ s.forfeits }}
       </div>
     </template>
 
-    <TuneValues v-if="s?.values" :values="s.values" :path="job.path" />
+    <TuneValues v-if="s?.values" :values="s.values" :path="tunePath(job.series)" />
 
     <Panel v-if="eloPoints.length >= 2" title="Over pairs" note="hover for values">
       <div class="grid gap-4 px-3 py-2.5 @3xl:grid-cols-2">

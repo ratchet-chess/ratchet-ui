@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import ManagerGate from '../components/ManagerGate.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
-import type { Condition } from '../manager/api.ts';
+import type { ReadHost } from '../manager/api.ts';
 import { headline, runningText, runningUnits } from '../manager/show.ts';
 import { useManager } from '../stores/manager.ts';
 
@@ -13,7 +13,7 @@ const sub = computed(() =>
 );
 
 /** a condition's color: open takes work, silent says nothing, and the rest take none for a stated reason */
-const TONE: Record<Condition, string> = {
+const TONE: Record<ReadHost['condition'], string> = {
   open: 'text-good',
   closed: 'text-warn',
   allocated: 'text-accent',
