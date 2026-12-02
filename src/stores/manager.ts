@@ -5,8 +5,8 @@ import {
   readJob,
   readManager,
   type ReadHost,
-  type ReadJob,
-  type ReadJobDetail,
+  type Job,
+  type JobDetail,
 } from '../manager/api.ts';
 import { unreachableText } from '../manager/show.ts';
 import { useSettings } from './settings.ts';
@@ -29,14 +29,14 @@ export const useManager = defineStore('manager', () => {
   const url = computed(() => managerBase(settings.managerUrl));
   const link = ref<Link>('none');
   const hosts = shallowRef<ReadHost[]>([]);
-  const jobs = shallowRef<ReadJob[]>([]);
+  const jobs = shallowRef<Job[]>([]);
   /** this browser's clock at the last good read, in ms */
   const readAt = ref<number | null>(null);
   /** why the last read failed; empty after a good one */
   const problem = ref('');
   /** the job whose page is open, as its last read gave it; null before that read, and with no page open */
   const opened = ref<number | null>(null);
-  const job = shallowRef<ReadJobDetail | null>(null);
+  const job = shallowRef<JobDetail | null>(null);
   /** the manager has no job of the opened id */
   const jobMissing = ref(false);
 

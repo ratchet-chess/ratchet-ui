@@ -5,19 +5,25 @@
  */
 import type {
   Hours,
-  Kind,
   ReadHost,
   ReadHosts,
   ReadJob,
   ReadJobDetail,
-  ReadJobs,
   ReadState,
   SeriesPoint,
   Summary,
   Wait,
 } from '../../vendor/ratchet-bench/wire.ts';
 
-export type { ReadHost, ReadJob, ReadJobDetail, SeriesPoint, Summary, Wait };
+export type { ReadHost, SeriesPoint, Summary, Wait };
+
+/**
+ * A job as the app reads it: the wire's, with its kind as text. A manager newer than the copied wire may name a kind
+ * the copy does not, and its jobs still list.
+ */
+export type Job = Omit<ReadJob, 'kind'> & { kind: string };
+/** one job as its page reads it, with its kind as text (Job) */
+export type JobDetail = Omit<ReadJobDetail, 'kind'> & { kind: string };
 
 /** one value of an SPSA tune */
 export type TunedValue = NonNullable<Summary['values']>[number];
@@ -32,7 +38,7 @@ export interface Snapshot {
   /** the manager's clock at the read, in ms */
   at: number;
   hosts: ReadHost[];
-  jobs: ReadJob[];
+  jobs: Job[];
 }
 
 const CONDITIONS: ReadonlySet<string> = new Set([
@@ -49,16 +55,9 @@ const STATES: ReadonlySet<string> = new Set([
   'done',
   'cancelled',
 ] satisfies ReadState[]);
-const KINDS: ReadonlySet<string> = new Set([
-  'wallclock',
-  'nodeclock',
-  'batch',
-  'measurement',
-] satisfies Kind[]);
 const isCondition = (v: unknown): v is ReadHost['condition'] =>
   typeof v === 'string' && CONDITIONS.has(v);
 const isJobState = (v: unknown): v is ReadState => typeof v === 'string' && STATES.has(v);
-const isKind = (v: unknown): v is Kind => typeof v === 'string' && KINDS.has(v);
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
@@ -214,10 +213,9 @@ function parseWait(v: unknown): Wait | null {
 }
 
 /** a job's row; a value that is no job fails the read */
-function parseJob(j: unknown): ReadJob {
+function parseJob(j: unknown): Job {
   const id = isObject(j) ? number(j.id) : null;
-  if (!isObject(j) || id === null || !isJobState(j.state) || !isKind(j.kind))
-    fail('a row that is no job');
+  if (!isObject(j) || id === null || !isJobState(j.state)) fail('a row that is no job');
   const units: Record<string, number> = {};
   if (isObject(j.units)) for (const [k, v] of Object.entries(j.units)) units[k] = number(v) ?? 0;
   const waiting: Record<string, Wait> = {};
@@ -230,7 +228,7 @@ function parseJob(j: unknown): ReadJob {
     id,
     name: text(j.name),
     label: text(j.label) || null,
-    kind: j.kind,
+    kind: text(j.kind),
     priority: number(j.priority) ?? 0,
     allocation: j.allocation === true,
     exclusive: j.exclusive === true,
@@ -248,7 +246,7 @@ function parseJob(j: unknown): ReadJob {
 }
 
 /** the jobs of a `GET /jobs` answer */
-export function parseJobs(body: unknown): ReadJobs {
+export function parseJobs(body: unknown): { at: number; jobs: Job[] } {
   if (!isObject(body) || !Array.isArray(body.jobs)) fail('no jobs');
   return { at: number(body.at) ?? Date.now(), jobs: body.jobs.map(parseJob) };
 }
@@ -271,7 +269,7 @@ function seriesPoint(p: unknown): SeriesPoint | null {
 }
 
 /** the job of a `GET /jobs/<id>` answer; a row or a point of the wrong shape is left out */
-export function parseJobDetail(body: unknown): ReadJobDetail {
+export function parseJobDetail(body: unknown): JobDetail {
   if (!isObject(body) || !isObject(body.job)) fail('no job');
   const j = body.job;
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -332,7 +330,7 @@ export async function readJob(
   url: string,
   id: number,
   signal?: AbortSignal,
-): Promise<ReadJobDetail | null> {
+): Promise<JobDetail | null> {
   const r = await fetch(`${url}/jobs/${id}`, { signal, cache: 'no-store' });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`the manager answered ${r.status} for job ${id}`);

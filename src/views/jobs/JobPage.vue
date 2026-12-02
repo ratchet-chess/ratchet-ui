@@ -11,7 +11,7 @@ import PentaCounts from '../../components/PentaCounts.vue';
 import Panel from '../../components/Panel.vue';
 import ProgressBar from '../../components/ProgressBar.vue';
 import StatCard from '../../components/StatCard.vue';
-import { tunePath, type ReadJobDetail } from '../../manager/api.ts';
+import { tunePath, type JobDetail } from '../../manager/api.ts';
 import {
   decisionText,
   endsText,
@@ -30,7 +30,7 @@ import { clockText, count, signed } from '../../ui/format.ts';
 import MatchChart, { type ChartPoint } from '../tourneys/MatchChart.vue';
 import TuneValues from './TuneValues.vue';
 
-const props = defineProps<{ job: ReadJobDetail; now: number }>();
+const props = defineProps<{ job: JobDetail; now: number }>();
 
 const s = computed(() => props.job.summary);
 const tag = computed(() => statusTag(props.job));

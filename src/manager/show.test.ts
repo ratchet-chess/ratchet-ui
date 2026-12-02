@@ -7,7 +7,7 @@ import {
   managerBase,
   tunePath,
   type ReadHost,
-  type ReadJob,
+  type Job,
   type Summary,
   type TunedValue,
   type Wait,
@@ -38,7 +38,7 @@ import {
   waitingText,
 } from './show.ts';
 
-const job = (over: Partial<ReadJob>): ReadJob => ({
+const job = (over: Partial<Job>): Job => ({
   id: 931,
   name: 'pool-nodeclock-a-vs-b',
   label: 'sprt',
@@ -299,7 +299,10 @@ describe("the manager's answers", () => {
     expect(() => parseJobs({ jobs: [{ id: 'x', state: 'done', kind: 'batch' }] })).toThrow(
       'no job',
     );
-    expect(() => parseJobs({ jobs: [{ id: 7, state: 'done', kind: 'sprt' }] })).toThrow('no job');
+    // a kind the copied wire does not name, from a newer manager, still lists, as text
+    expect(parseJobs({ jobs: [{ id: 7, state: 'done', kind: 'tourney' }] }).jobs[0]?.kind).toBe(
+      'tourney',
+    );
   });
 
   it('reads a summary, and a part of the wrong type as absent', () => {
