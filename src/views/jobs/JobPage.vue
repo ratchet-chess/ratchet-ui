@@ -28,6 +28,7 @@ import {
 } from '../../manager/show.ts';
 import { clockText, count, signed } from '../../ui/format.ts';
 import MatchChart, { type ChartPoint } from '../tourneys/MatchChart.vue';
+import RunStandings from './RunStandings.vue';
 import TuneValues from './TuneValues.vue';
 
 const props = defineProps<{ job: JobDetail; now: number }>();
@@ -154,6 +155,8 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
         forfeits {{ s.forfeits }}
       </div>
     </template>
+
+    <RunStandings v-if="s?.standings?.length" :standings="s.standings" :points="s.points" />
 
     <TuneValues v-if="s?.values" :values="s.values" :path="tunePath(job.series)" />
 

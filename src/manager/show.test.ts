@@ -8,6 +8,7 @@ import {
   tunePath,
   type ReadHost,
   type Job,
+  type Standing,
   type Summary,
   type TunedValue,
   type Wait,
@@ -31,6 +32,10 @@ import {
   unreachableText,
   verdictLlr,
   verdictTag,
+  againstAnchors,
+  eloOfScore,
+  gauntletRow,
+  scoreText,
   moveText,
   tunedText,
   tuneOrder,
@@ -594,5 +599,42 @@ describe('the LLR at the decision', () => {
     expect(decisionText(ended)).toBe('at 797 pairs · 2.70 over all');
     expect(decisionText(summary({ games: 1594, decision: { pairs: 797, llr: 3.31 } }))).toBe('');
     expect(decisionText(summary({}))).toBe('');
+  });
+});
+
+describe("a run's standings", () => {
+  const row = (name: string, anchor: boolean, games: number, points: number): Standing => ({
+    name,
+    anchor,
+    games,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    points,
+    elo: null,
+  });
+  const gauntlet = [row('r', false, 12, 11.5), row('s25', true, 4, 0.5), row('s19', true, 4, 0)];
+  const grid = [
+    [0, 3.5, 4],
+    [0.5, 0, 0],
+    [0, 0, 0],
+  ];
+
+  it('finds a gauntlet by its one player that is not an anchor, and no other run', () => {
+    expect(gauntletRow(gauntlet, grid)).toBe(0);
+    expect(gauntletRow(gauntlet, undefined)).toBeNull();
+    expect(gauntletRow([row('a', false, 4, 2), row('b', false, 4, 2)], grid)).toBeNull();
+    expect(gauntletRow([row('a', true, 4, 2), row('b', true, 4, 2)], grid)).toBeNull();
+  });
+
+  it("reads the rated player's points against each anchor from the grid", () => {
+    expect(againstAnchors(gauntlet, grid, 0)).toEqual([
+      { name: 's25', games: 4, points: 3.5, elo: eloOfScore(3.5, 4) },
+      { name: 's19', games: 4, points: 4, elo: null },
+    ]);
+    expect(eloOfScore(2, 4)).toBe(0);
+    expect(eloOfScore(0, 0)).toBeNull();
+    expect(scoreText(11.5, 12)).toBe('95.8%');
+    expect(scoreText(0, 0)).toBe('—');
   });
 });

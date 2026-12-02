@@ -1,5 +1,5 @@
 /** How the manager view writes a host and a job for a reader: shared by Jobs, Hosts and the header. */
-import type { ReadHost, Job, Summary, TunedValue, Wait } from './api.ts';
+import type { ReadHost, Job, Standing, Summary, TunedValue, Wait } from './api.ts';
 import { clockText, count, sentence, signed } from '../ui/format.ts';
 
 type Tone = 'accent' | 'live' | 'bad' | 'good' | 'warn';
@@ -286,4 +286,50 @@ export function tuneOrder(values: TunedValue[], by: 'move' | 'effect'): number[]
         : Math.abs(v.effect);
   const keys = values.map(key);
   return keys.map((_, i) => i).toSorted((a, b) => (keys[b] ?? 0) - (keys[a] ?? 0));
+}
+
+/** the Elo difference that a score implies: `points` of `games` against the same opponents; null at 0%, 100% or no games */
+export function eloOfScore(points: number, games: number): number | null {
+  const x = games > 0 ? points / games : 0;
+  // + 0 turns an even score's -0 into 0
+  return x > 0 && x < 1 ? -400 * Math.log10(1 / x - 1) + 0 : null;
+}
+
+/** a score as a share: `47.8%`; a dash with no games */
+export const scoreText = (points: number, games: number): string =>
+  games > 0 ? `${((100 * points) / games).toFixed(1)}%` : '—';
+
+/**
+ * The row of a gauntlet's rated player in a run's standings: the one player that is not an anchor, so every game
+ * is between it and an anchor. Null for any other run, and without the points grid, which its results come from.
+ */
+export function gauntletRow(
+  standings: readonly Standing[],
+  points: readonly number[][] | undefined,
+): number | null {
+  const players = standings.flatMap((r, i) => (r.anchor ? [] : [i]));
+  return players.length === 1 && standings.length > 1 && points?.length === standings.length
+    ? (players[0] ?? null)
+    : null;
+}
+
+/** one anchor's part of a gauntlet: the rated player's points against it, of the anchor's games, which are all against that player */
+export interface AgainstAnchor {
+  name: string;
+  games: number;
+  points: number;
+  elo: number | null;
+}
+
+/** the rated player's result against each anchor, in the standings' order (gauntletRow) */
+export function againstAnchors(
+  standings: readonly Standing[],
+  points: readonly number[][],
+  rated: number,
+): AgainstAnchor[] {
+  return standings.flatMap((r, j) => {
+    if (j === rated) return [];
+    const p = points[rated]?.[j] ?? 0;
+    return [{ name: r.name, games: r.games, points: p, elo: eloOfScore(p, r.games) }];
+  });
 }

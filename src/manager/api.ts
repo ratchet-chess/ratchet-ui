@@ -16,7 +16,7 @@ import type {
   Wait,
 } from '../../vendor/ratchet-bench/wire.ts';
 
-export type { ReadHost, SeriesPoint, Summary, Wait };
+export type { ReadHost, SeriesPoint, Standing, Summary, Wait };
 
 /**
  * A job as the app reads it: the wire's, with its kind as text. A manager newer than the copied wire may name a kind
