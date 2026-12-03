@@ -29,6 +29,12 @@ const props = withDefaults(
     animated?: boolean;
     /** overlay arrows/circles (such as live PV arrows) */
     shapes?: readonly DrawShape[];
+    /**
+     * edits the pieces instead of playing: `drag` moves any piece anywhere and drops one off the
+     * board to remove it; `click` reports the pressed square for the parent to place or remove a
+     * piece there
+     */
+    edit?: 'drag' | 'click' | undefined;
   }>(),
   {
     dests: () => new Map<Key, Key[]>(),
@@ -38,14 +44,48 @@ const props = withDefaults(
     coordinates: true,
     animated: true,
     shapes: undefined,
+    edit: undefined,
   },
 );
-const emit = defineEmits<{ move: [orig: Key, dest: Key] }>();
+const emit = defineEmits<{
+  move: [orig: Key, dest: Key];
+  /** in edit mode: the board part of the FEN after a piece was dragged or dropped off */
+  edited: [board: string];
+  /** in edit mode: a square pressed, with `remove` for a right click */
+  square: [key: Key, remove: boolean];
+}>();
 
 const el = ref<HTMLElement | null>(null);
 let api: Api | undefined;
 
-const config = (): Config => ({
+const editConfig = (): Config => ({
+  fen: props.fen,
+  orientation: props.orientation,
+  check: false,
+  lastMove: undefined,
+  viewOnly: false,
+  coordinates: props.coordinates,
+  animation: { enabled: false },
+  disableContextMenu: true,
+  // a king dragged two squares is a king on a new square, not a castle
+  autoCastle: false,
+  movable:
+    props.edit === 'drag'
+      ? { free: true, color: 'both', showDests: false }
+      : { free: false, color: undefined, showDests: false },
+  draggable: { enabled: true, deleteOnDropOff: props.edit === 'drag' },
+  drawable: { visible: false, enabled: false, autoShapes: [] },
+  events: {
+    change: () => {
+      if (api) emit('edited', api.getFen());
+    },
+    select: (key) => {
+      if (props.edit === 'click') emit('square', key, false);
+    },
+  },
+});
+
+const playConfig = (): Config => ({
   fen: props.fen,
   orientation: props.orientation,
   turnColor: props.turn,
@@ -62,7 +102,21 @@ const config = (): Config => ({
     : props.viewOnly
       ? { visible: false, enabled: false }
       : { visible: true, enabled: true, autoShapes: [] },
+  disableContextMenu: false,
+  autoCastle: true,
+  draggable: { enabled: true, deleteOnDropOff: false },
+  events: { change: () => undefined, select: () => undefined },
 });
+
+const config = (): Config => (props.edit ? editConfig() : playConfig());
+
+/** a right click removes a piece in edit mode, as on Lichess's editor */
+function onContextMenu(e: MouseEvent): void {
+  if (!props.edit || !api) return;
+  e.preventDefault();
+  const key = api.getKeyAtDomPos([e.clientX, e.clientY]);
+  if (key) emit('square', key, true);
+}
 
 onMounted(() => {
   if (!el.value) return;
@@ -73,7 +127,12 @@ onMounted(() => {
       ? { free: false, color: undefined, showDests: false }
       : {
           ...config().movable,
-          events: { after: (orig, dest) => emit('move', orig, dest) },
+          events: {
+            after: (orig, dest) => {
+              // an edit's drag is a move to chessground, but not to the game
+              if (!props.edit) emit('move', orig, dest);
+            },
+          },
         },
   });
 });
@@ -93,6 +152,7 @@ watch(
     props.shapes
       ? props.shapes.map((s) => `${s.orig}:${s.dest ?? ''}:${s.brush ?? ''}`).join('|')
       : '',
+    props.edit,
   ],
   () => api?.set(config()),
 );
@@ -101,5 +161,7 @@ onBeforeUnmount(() => api?.destroy());
 </script>
 
 <template>
-  <div class="aspect-square w-full"><div ref="el" class="size-full" /></div>
+  <div class="aspect-square w-full" @contextmenu="onContextMenu">
+    <div ref="el" class="size-full" />
+  </div>
 </template>

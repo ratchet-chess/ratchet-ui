@@ -293,7 +293,7 @@ export function assessBundleReadiness(input: {
         ? input.book.id
         : input.book
           ? `${input.book.id} (local book)`
-          : 'Start position (no opening book)',
+          : 'Standard (no opening book)',
     },
     {
       id: 'paired',

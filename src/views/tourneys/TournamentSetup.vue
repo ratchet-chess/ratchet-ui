@@ -738,7 +738,7 @@ const terse = 'text-dense text-dim';
           <dt class="text-dim">Time</dt>
           <dd class="num">{{ form.control }}</dd>
           <dt class="text-dim">Opening</dt>
-          <dd class="num break-words">{{ form.book || 'Start position' }}</dd>
+          <dd class="num break-words">{{ form.book || 'Standard' }}</dd>
           <template v-if="unpairable">
             <dt class="text-dim">Colors</dt>
             <dd>{{ form.paired ? 'Paired (swapped)' : 'Single game each' }}</dd>

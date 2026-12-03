@@ -39,6 +39,8 @@
   /* bars: the empty track, and games in play beside those done */
   --color-track: #262c35;
   --color-live: #3a6f99;
+  /* the board's light square, behind a piece drawn off the board */
+  --color-square: #f0d9b5;
   /* evaluation graph lines: White's and Black's engines */
   --color-eval-white: #e8edf5;
   --color-eval-black: #5aa9e6;

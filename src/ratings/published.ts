@@ -401,7 +401,7 @@ export function consolidateBundles(
     seenIds.add(config.id);
     accepted.push(label);
     if (manifest.submitter) contributors.add(manifest.submitter);
-    booksUsed.add(config.book || 'Start position');
+    booksUsed.add(config.book || 'Standard');
     for (const e of manifest.engines) {
       if (!shaByEngine.has(e.id)) shaByEngine.set(e.id, e.sha256);
     }
@@ -415,7 +415,7 @@ export function consolidateBundles(
         if (prev === undefined || div < prev) divisionByEngine.set(id, div);
       }
       const divBooks = booksByDivision.get(div) ?? new Set<string>();
-      divBooks.add(config.book || 'Start position');
+      divBooks.add(config.book || 'Standard');
       booksByDivision.set(div, divBooks);
     }
     sources.push({

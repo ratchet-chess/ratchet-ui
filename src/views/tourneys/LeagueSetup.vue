@@ -482,7 +482,7 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
                   :aria-label="`Opening book for ${div.name}`"
                   @change="setDivisionBook(div.index, ($event.target as HTMLSelectElement).value)"
                 >
-                  <option value="">Start position</option>
+                  <option value="">Standard</option>
                   <option
                     v-if="div.book && !books.usable.some((b) => b.id === div.book)"
                     :value="div.book"

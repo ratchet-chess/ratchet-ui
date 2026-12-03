@@ -125,6 +125,15 @@ export function takebackPlies(
   return playedPlies >= 2 ? 2 : 0;
 }
 
+/** a new game at an opening's position with its moves played, each marked as from the book */
+function gameFrom(opening: Opening | undefined): Game {
+  const g = new Game(opening?.fen);
+  for (const m of opening?.moves ?? []) {
+    if (g.play(m)) g.annotate('book');
+  }
+  return g;
+}
+
 /**
  * One board's play: a person against an engine, two engines, or two people. Each engine runs in
  * its own Worker, made fresh for each game, so the two sides never share a table.
@@ -176,6 +185,8 @@ export function usePlay() {
   const saved = ref(false);
   /** the opening this game started from, as a reader sees it; empty for chess's start */
   const openingLabel = ref('');
+  /** where the next game starts, and what setup shows; undefined for chess's start */
+  let startFrom: Opening | undefined;
   /** half-moves played from the opening book at start, which Takeback does not undo past */
   const bookPlies = ref(0);
   /** deepest ECO opening recognized along the game's positions */
@@ -376,10 +387,7 @@ export function usePlay() {
     error.value = '';
     saved.value = false;
     viewPly.value = null;
-    game.value = new Game(bookOpening?.fen);
-    for (const m of bookOpening?.moves ?? []) {
-      if (game.value.play(m)) game.value.annotate('book');
-    }
+    game.value = gameFrom(bookOpening);
     bookPlies.value = game.value.san.length;
     openingLabel.value = bookOpening?.label ?? '';
     if (initialMove) game.value.play(initialMove);
@@ -440,7 +448,7 @@ export function usePlay() {
       if (!isLive()) return;
       error.value = e instanceof Error ? e.message : String(e);
       shutDown();
-      game.value = new Game();
+      game.value = gameFrom(startFrom);
       bookPlies.value = 0;
       openingLabel.value = '';
       changed();
@@ -458,6 +466,15 @@ export function usePlay() {
     next();
   }
 
+  /** sets where the next game starts; setup shows it on the board */
+  function setStart(from: Opening | undefined): void {
+    startFrom = from;
+    if (phase.value !== 'setup') return;
+    game.value = gameFrom(from);
+    viewPly.value = null;
+    changed();
+  }
+
   /** a person's move on the board; dragging in setup auto-starts the game with that move */
   function move(orig: string, dest: string, promotion = ''): void {
     if (personToMove() === undefined) return;
@@ -468,7 +485,7 @@ export function usePlay() {
         changed();
         return;
       }
-      void start(undefined, uci);
+      void start(startFrom, uci);
       return;
     }
     if (!game.value.play(uci)) {
@@ -554,6 +571,7 @@ export function usePlay() {
     save,
     personToMove,
     start,
+    setStart,
     move,
     takeback,
     resign,

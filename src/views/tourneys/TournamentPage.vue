@@ -181,7 +181,7 @@ const setupRows = computed<[string, string][]>(() => {
   const rows: [string, string][] = [
     ['Format', formatText(c.format, c.paired)],
     ['Control', c.control],
-    ['Book', c.book || 'Start position'],
+    ['Book', c.book || 'Standard'],
     [
       'Adjudication',
       c.adjudication ? (c.adjudication.resign ? 'Draw and resign' : 'Draw') : 'None',

@@ -87,3 +87,22 @@ export function openingMatches(eco: string, name: string, query: string): boolea
   const words = trimmed.toUpperCase().split(/\s+/);
   return words.every((w) => haystack.includes(w));
 }
+
+/** a named opening as a start: its position, ECO code and name */
+export interface NamedOpening {
+  /** the position after the opening's moves, as EPD: a FEN without its move counters */
+  epd: string;
+  eco: string;
+  name: string;
+}
+
+/** the named openings that match `query` as `openingMatches` reads it, in ECO order, at most `limit` */
+export function searchOpenings(query: string, limit: number): NamedOpening[] {
+  const out: NamedOpening[] = [];
+  for (const [epd, e] of openingsMap()) {
+    if (!openingMatches(e.eco, e.name, query)) continue;
+    out.push({ epd, eco: e.eco, name: e.name });
+  }
+  out.sort((a, b) => (a.eco === b.eco ? a.name.localeCompare(b.name) : a.eco.localeCompare(b.eco)));
+  return out.slice(0, limit);
+}

@@ -322,7 +322,7 @@ function queueNext(): void {
             :aria-label="`Book for ${div.name}`"
             @change="setNextBook(dIdx, ($event.target as HTMLSelectElement).value)"
           >
-            <option value="">Start position</option>
+            <option value="">Standard</option>
             <option
               v-if="div.book && !books.usable.some((b) => b.id === div.book)"
               :value="div.book"

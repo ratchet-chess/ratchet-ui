@@ -224,7 +224,7 @@ describe('rate', () => {
         games: [game('a', 'c', 0.5), game('c', 'a', 0.5)],
       },
     ];
-    expect(bookLabel('')).toBe('Start position');
+    expect(bookLabel('')).toBe('Standard');
     expect(bookLabel(UNKNOWN_BOOK)).toBe('Unknown book');
     expect(bookLabel('8moves_v3')).toBe('8moves_v3');
     expect([...booksOf(multi)]).toEqual([

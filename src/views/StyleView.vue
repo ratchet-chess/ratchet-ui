@@ -30,6 +30,7 @@ const COLORS: { group: string; names: string[] }[] = [
   },
   { group: 'Bars', names: ['track', 'live'] },
   { group: 'Eval', names: ['eval-white', 'eval-black'] },
+  { group: 'Board', names: ['square'] },
 ];
 
 /** literal class names, so Tailwind finds them */

@@ -18,7 +18,11 @@ const path = (process.env['BASE'] ?? '').replaceAll(/^\/+|\/+$/g, '');
 
 export default defineConfig({
   base: path ? `/${path}/` : '/',
-  plugins: [vue(), tailwindcss()],
+  // chessground draws a piece as a <piece> element, which a palette reuses for its look
+  plugins: [
+    vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'piece' } } }),
+    tailwindcss(),
+  ],
   server: { headers: isolation },
   preview: { headers: isolation },
   test: { include: ['src/**/*.test.ts'], environment: 'node' },

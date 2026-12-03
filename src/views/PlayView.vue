@@ -9,16 +9,17 @@ import {
 import type { Key } from 'chessground/types';
 import type { Color } from 'chessops/types';
 import { opposite } from 'chessops/util';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import type { Opening } from '../books/opening.ts';
 import Board from '../components/Board.vue';
 import EvalGraph from '../components/EvalGraph.vue';
-import OpeningSelect from '../components/OpeningSelect.vue';
 import Panel from '../components/Panel.vue';
 import { TIME_CONTROLS, describeControl, parseControl } from '../chess/clock.ts';
 import { summarizeOverrides, type OptionValue } from '../engine/options.ts';
 import { extractGameEval, formatEval } from '../games/eval.ts';
 import { usePlay, type Player } from '../play/usePlay.ts';
+import { useStart, type EditTool } from '../play/useStart.ts';
 import { useBooks } from '../stores/books.ts';
 import { defaultEngine, useEngines } from '../stores/engines.ts';
 import { PLAYED } from '../stores/games.ts';
@@ -27,6 +28,7 @@ import { thousands } from '../ui/format.ts';
 import { scrollChildIntoView } from '../ui/scroll.ts';
 import EngineOptionsPanel from './play/EngineOptionsPanel.vue';
 import PlaySidePicker from './play/PlaySidePicker.vue';
+import StartPanel from './play/StartPanel.vue';
 
 const CUSTOM_VALUE = '__custom__';
 const WIDE_BREAKPOINT = 1120;
@@ -37,9 +39,12 @@ const route = useRoute();
 const engines = useEngines();
 const books = useBooks();
 const settings = useSettings();
-/** the book a new game draws its opening from; empty for chess's start */
-const book = ref('');
+/** where the next game starts */
+const start = useStart();
+/** while a New game draws its opening from a book */
 const startingBook = ref(false);
+/** what a press on the board does while the Start panel edits it */
+const editTool = ref<EditTool>('drag');
 const play = usePlay();
 const {
   game,
@@ -57,8 +62,12 @@ const {
   viewingLive,
 } = play;
 
+/** the panel in the third column, or the drawer: a side's engine options, or the Start panel */
+const panel = ref<Color | 'start' | null>(null);
 /** which side's engine options panel is open, if any */
-const editingSide = ref<Color | null>(null);
+const editingSide = computed<Color | null>(() =>
+  panel.value === 'white' || panel.value === 'black' ? panel.value : null,
+);
 const containerRef = ref<HTMLElement | null>(null);
 const isWide = ref(true);
 const addingControl = ref(false);
@@ -118,7 +127,7 @@ const sideChoice = (c: Color): string =>
 function setSideChoice(c: Color, v: string): void {
   const next: Player = v === 'person' ? { kind: 'person' } : { kind: 'engine', id: v };
   play.setPlayer(c, next);
-  if (next.kind === 'person' && editingSide.value === c) editingSide.value = null;
+  if (next.kind === 'person' && editingSide.value === c) panel.value = null;
 }
 
 const timeSelectValue = computed({
@@ -156,7 +165,49 @@ const editingEngine = computed(() => {
 
 function toggleEdit(c: Color): void {
   if (play.players[c].kind !== 'engine') return;
-  editingSide.value = editingSide.value === c ? null : c;
+  panel.value = panel.value === c ? null : c;
+}
+
+/** the side an engine plays, which odds default to giving: Black unless only White is an engine */
+const engineSide = computed<Color>(() =>
+  play.players.white.kind === 'engine' && play.players.black.kind !== 'engine' ? 'white' : 'black',
+);
+
+/** whether the main board edits the start: the Start panel is open on a setup it holds */
+const editingStart = computed(
+  () => panel.value === 'start' && !locked.value && start.source.value.kind !== 'book',
+);
+
+/** the book a New game draws from, if the start is one */
+const startBook = computed(() => (start.source.value.kind === 'book' ? start.source.value.id : ''));
+/** one opening drawn from the start's book for setup to show; New game draws its own */
+const bookSample = shallowRef<Opening | undefined>();
+watch(
+  startBook,
+  async (id) => {
+    bookSample.value = undefined;
+    if (!id) return;
+    try {
+      const o = await books.randomOpening(id);
+      if (startBook.value === id) bookSample.value = o;
+    } catch {
+      // New game draws again and names the error then
+    }
+  },
+  { immediate: true },
+);
+
+// setup shows the start on the board, and a first drag plays from it
+watch(
+  [start.opening, bookSample],
+  ([o, sample]) => {
+    play.setStart(o ?? sample ?? undefined);
+  },
+  { immediate: true },
+);
+
+function onEditSquare(key: Key, remove: boolean): void {
+  start.press(key, editTool.value, remove);
 }
 
 function computeSideSummary(c: Color, includeLimit: boolean): string[] {
@@ -218,8 +269,12 @@ watch(
 const board = computed(() => {
   const g = game.value;
   const snap = g.positionAt(currentPly.value);
-  // a book's opening is played from its own position, so setup starts no game by a drag then
-  const fromBook = startingBook.value || (phase.value === 'setup' && book.value !== '');
+  // a book's opening is drawn at New game, so setup starts no game by a drag then; nor while the
+  // start cannot be played
+  const fromBook =
+    startingBook.value ||
+    (phase.value === 'setup' &&
+      (start.source.value.kind === 'book' || start.opening.value === null));
   const mover = fromBook ? undefined : play.personToMove();
   return {
     fen: snap.fen,
@@ -328,8 +383,8 @@ function onKey(e: KeyboardEvent): void {
     cancelPromotion();
     return;
   }
-  if (e.key === 'Escape' && editingSide.value !== null) {
-    editingSide.value = null;
+  if (e.key === 'Escape' && panel.value !== null) {
+    panel.value = null;
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -397,16 +452,19 @@ const sides = computed(() => {
 async function newGame(): Promise<void> {
   if (startingBook.value || phase.value === 'starting') return;
   promoting.value = null;
-  if (!book.value) {
-    await play.start();
+  const from = start.source.value;
+  if (from.kind !== 'book') {
+    const o = start.opening.value;
+    if (o === null) return;
+    await play.start(o);
     return;
   }
   startingBook.value = true;
   let picked;
   try {
-    picked = await books.randomOpening(book.value);
+    picked = await books.randomOpening(from.id);
   } catch (e) {
-    error.value = `No opening from ${book.value}: ${e instanceof Error ? e.message : String(e)}`;
+    error.value = `No opening from ${from.id}: ${e instanceof Error ? e.message : String(e)}`;
     return;
   } finally {
     startingBook.value = false;
@@ -452,16 +510,42 @@ function savePgn(): void {
     <div
       class="grid items-start gap-3.5 @[700px]:grid-cols-[minmax(320px,440px)_minmax(270px,1fr)]"
       :class="
-        editingSide && editingEngine
+        (editingSide && editingEngine) || panel === 'start'
           ? '@[1120px]:grid-cols-[minmax(0,540px)_minmax(300px,380px)_minmax(300px,400px)]'
           : '@[1120px]:grid-cols-[minmax(0,560px)_minmax(320px,440px)]'
       "
     >
       <!-- ── board ─────────────────────────────────────────────────────── -->
       <div class="min-w-0">
+        <div
+          v-if="editingStart"
+          class="mb-1.5 flex items-center justify-between gap-2 rounded-md border border-accent-line bg-chosen px-2.5 py-1 text-small text-accent"
+        >
+          <span class="truncate">Editing the start</span>
+          <button type="button" class="btn-sm h-6" @click="panel = null">Done</button>
+        </div>
+        <div
+          v-else-if="startBook && phase === 'setup'"
+          class="mb-1.5 flex items-center gap-2 rounded-md border border-line bg-panel2 px-2.5 py-1 text-small text-dim"
+        >
+          <span class="tag tone-dim shrink-0">Sample</span>
+          <span class="truncate">New game draws its own opening from {{ startBook }}</span>
+        </div>
         <template v-for="where in ['top', 'bottom'] as const" :key="where">
           <div v-if="where === 'bottom'" class="relative">
             <Board
+              v-if="editingStart"
+              :fen="start.setup.value.board"
+              :orientation="orientation"
+              :turn="start.setup.value.turn"
+              :check="false"
+              :edit="editTool === 'drag' ? 'drag' : 'click'"
+              class="rounded-sm outline-2 outline-offset-2 outline-accent"
+              @edited="start.dragged"
+              @square="onEditSquare"
+            />
+            <Board
+              v-else
               :fen="board.fen"
               :orientation="orientation"
               :turn="board.turn"
@@ -530,8 +614,17 @@ function savePgn(): void {
         </div>
       </div>
 
-      <!-- ── controls, thinking and moves ──────────────────────────────── -->
-      <div class="min-w-0">
+      <!-- ── controls, thinking and moves; narrow, the Start panel in their place ── -->
+      <div v-if="!isWide && panel === 'start'" class="min-w-0">
+        <StartPanel
+          v-model:tool="editTool"
+          :start="start"
+          :engine-side="engineSide"
+          :locked="locked"
+          @close="panel = null"
+        />
+      </div>
+      <div v-else class="min-w-0">
         <Panel title="Game">
           <div
             class="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 px-3 py-2.5 text-dense"
@@ -586,8 +679,45 @@ function savePgn(): void {
               </div>
             </template>
 
-            <span class="flex h-7 items-center text-dim">Opening</span>
-            <OpeningSelect v-model="book" size="sm" :disabled="locked" />
+            <span class="flex h-7 items-center text-dim">Start</span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="field-sm min-w-0 flex-1 truncate text-left disabled:cursor-not-allowed disabled:opacity-65"
+                  :disabled="locked"
+                  :title="start.summary.value.text"
+                  @click="panel = panel === 'start' ? null : 'start'"
+                >
+                  {{ start.summary.value.text }}
+                </button>
+                <button
+                  type="button"
+                  class="btn-sm h-7 shrink-0"
+                  :class="
+                    panel === 'start'
+                      ? 'border-accent bg-chosen text-text'
+                      : start.summary.value.changed
+                        ? 'border-accent-line text-accent'
+                        : ''
+                  "
+                  :disabled="locked"
+                  title="Edit the start: odds, a book, an opening or any position"
+                  @click="panel = panel === 'start' ? null : 'start'"
+                >
+                  <SlidersHorizontal :size="12" />
+                  Edit
+                </button>
+              </div>
+              <div
+                v-if="start.summary.value.note"
+                class="num mt-0.5 truncate text-small"
+                :class="start.summary.value.bad ? 'text-bad' : 'text-dim'"
+                :title="start.summary.value.note"
+              >
+                {{ start.summary.value.note }}
+              </div>
+            </div>
 
             <span class="flex h-7 items-center text-dim">Time</span>
             <div class="min-w-0">
@@ -647,7 +777,8 @@ function savePgn(): void {
           <div class="flex flex-wrap gap-1.5 border-t border-row px-3 py-2">
             <button
               :class="phase === 'setup' ? 'btn-primary' : 'btn'"
-              :disabled="phase === 'starting' || startingBook"
+              :disabled="phase === 'starting' || startingBook || start.summary.value.bad"
+              :title="start.summary.value.bad ? start.summary.value.note : ''"
               @click="newGame"
             >
               New game
@@ -813,7 +944,17 @@ function savePgn(): void {
         </section>
       </div>
 
-      <!-- ── edit panel, wide ──────────────────────────────────────────── -->
+      <!-- ── start panel and edit panel, wide ──────────────────────────── -->
+      <div v-if="isWide && panel === 'start'" class="min-w-0">
+        <StartPanel
+          v-model:tool="editTool"
+          class="max-h-[calc(100dvh-2rem)]"
+          :start="start"
+          :engine-side="engineSide"
+          :locked="locked"
+          @close="panel = null"
+        />
+      </div>
       <div v-if="isWide && editingSide && editingEngine" class="min-w-0">
         <EngineOptionsPanel
           class="max-h-[calc(100dvh-2rem)]"
@@ -822,7 +963,7 @@ function savePgn(): void {
           :config="play.sideConfig[editingSide]"
           :game-control="play.controlLabel.value"
           :locked="locked"
-          @close="editingSide = null"
+          @close="panel = null"
           @update-option="updateSideOption"
           @update-limit="updateSideLimit"
           @reset="play.resetSideConfig(editingSide)"
@@ -835,7 +976,7 @@ function savePgn(): void {
     <div
       v-if="!isWide && editingSide && editingEngine"
       class="fixed inset-0 z-40 flex justify-end bg-black/50"
-      @click.self="editingSide = null"
+      @click.self="panel = null"
     >
       <EngineOptionsPanel
         class="h-full w-[360px] max-w-[92vw] rounded-none border-y-0 border-r-0"
@@ -844,7 +985,7 @@ function savePgn(): void {
         :config="play.sideConfig[editingSide]"
         :game-control="play.controlLabel.value"
         :locked="locked"
-        @close="editingSide = null"
+        @close="panel = null"
         @update-option="updateSideOption"
         @update-limit="updateSideLimit"
         @reset="play.resetSideConfig(editingSide)"

@@ -277,7 +277,7 @@ function openTournament(tournamentId: string): void {
         </div>
 
         <div class="num flex flex-wrap items-center gap-2 text-small text-dim">
-          <span class="tag tone-dim">{{ card.div.book || 'Start position' }}</span>
+          <span class="tag tone-dim">{{ card.div.book || 'Standard' }}</span>
           <span>{{ count(card.div.entrants.length) }} engines</span>
           <span class="flex-1" />
           <span v-if="card.tournament">{{ card.progressText }} games</span>
@@ -352,7 +352,7 @@ function openTournament(tournamentId: string): void {
           <span class="min-w-0 flex-1 truncate">
             {{ item.po.upperEntrants.join(', ') }} vs {{ item.po.lowerEntrants.join(', ') }}
           </span>
-          <span class="tag tone-dim">{{ item.po.book || 'Start position' }}</span>
+          <span class="tag tone-dim">{{ item.po.book || 'Standard' }}</span>
           <span v-if="item.tournament" class="tag" :class="item.statusTone">
             {{ item.statusLabel }}
           </span>
@@ -373,7 +373,7 @@ function openTournament(tournamentId: string): void {
           <span class="min-w-0 flex-1 truncate text-dim">
             {{ item.po.upperEntrants.join(', ') }} vs {{ item.po.lowerEntrants.join(', ') }}
           </span>
-          <span class="tag tone-dim">{{ item.po.book || 'Start position' }}</span>
+          <span class="tag tone-dim">{{ item.po.book || 'Standard' }}</span>
           <span class="num text-small text-dim">{{ count(item.games) }} games</span>
         </div>
       </div>

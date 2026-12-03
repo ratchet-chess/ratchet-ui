@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from './game.ts';
-import { findOpening, lookupOpening, openingMatches } from './openings.ts';
+import { findOpening, lookupOpening, openingMatches, searchOpenings } from './openings.ts';
 
 function fensOf(uciMoves: string[]): string[] {
   const g = new Game();
@@ -56,5 +56,15 @@ describe('openings', () => {
     );
     expect(openingMatches('B90', 'Sicilian Defense: Najdorf Variation', 'french')).toBe(false);
     expect(openingMatches('', '', '')).toBe(true);
+  });
+});
+
+describe('searchOpenings', () => {
+  it('finds a named opening by name words or ECO code', () => {
+    const najdorf = searchOpenings('najdorf', 100);
+    expect(najdorf.length).toBeGreaterThan(5);
+    expect(najdorf.every((o) => o.name.includes('Najdorf'))).toBe(true);
+    expect(searchOpenings('C42', 100).every((o) => o.eco === 'C42')).toBe(true);
+    expect(searchOpenings('', 3)).toHaveLength(3);
   });
 });

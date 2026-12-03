@@ -31,7 +31,7 @@ export const bookKeyOf = (book: string | null | undefined): string => book ?? UN
 
 /** human-readable label for a book filter key */
 export const bookLabel = (key: string): string =>
-  key === '' ? 'Start position' : key === UNKNOWN_BOOK ? 'Unknown book' : key;
+  key === '' ? 'Standard' : key === UNKNOWN_BOOK ? 'Unknown book' : key;
 
 /** what the list counts */
 export interface Filter {

@@ -255,7 +255,7 @@ const terse = 'text-dense text-dim';
           :aria-label="`Opening book for band ${idx + 1}`"
           @change="setRuleBook(idx, ($event.target as HTMLSelectElement).value)"
         >
-          <option value="">Start position</option>
+          <option value="">Standard</option>
           <option
             v-if="rule.book && !books.usable.some((b) => b.id === rule.book)"
             :value="rule.book"

@@ -23,6 +23,7 @@ The rows for **release**, **Ratchet engine**, **WASI build** and **condition** q
 | **template**       | a setup saved under a name in this browser; a New may start from one                                                                                           |                                     |
 | **queue**          | the tournaments in this browser waiting their turn, in order; the manager's queue is ratchet-bench's, and holds jobs                                           |                                     |
 | **pool**           | engines rated on one scale: every two are linked through a chain of games. A rating compares only within its pool, and the anchor fixes its own pool's scale   | group, component                    |
+| **odds**           | a standard start with material taken off one side, the side that gives the odds; Play's Start panel names the presets                                          | handicap                            |
 
 ### UI wording and casing
 
@@ -31,15 +32,16 @@ The rows for **release**, **Ratchet engine**, **WASI build** and **condition** q
 - **Fonts:** Use bundled Geist (`--font-sans`) across the UI, with `.num` for proportional tabular figures (tables, clocks, stats, SAN moves, time controls, UCI options). Reserve `.mono` for code literals (hashes, commits, CLI commands, `.wasm` filenames, raw FEN/PGN, license text).
 - **Standard words:**
 
-| Concept                | Use                                                            | Avoid                                      |
-| ---------------------- | -------------------------------------------------------------- | ------------------------------------------ |
-| Browser storage        | `in browser`, `browser storage`                                | `here`, `kept in this browser`             |
-| Downloaded assets      | `Downloaded`, `Download`, `Remove download`, `Clear downloads` | `Pulled`, `Pull`, `Engine cache`, `Cached` |
-| User-uploaded engines  | `Uploaded`, `Uploaded engines`                                 | `In browser`, `In-browser engines`         |
-| User-uploaded books    | `local books`                                                  | `Yours`, `a book of yours`                 |
-| Parallel games / slots | `concurrent`                                                   | `at once`                                  |
-| Loading / polling      | `Loading…`, `Retry`, `Refresh`, `Updated`                      | `Reading…`, `Read again`, `read HH:MM`     |
-| Saving / validation    | `Saving…`, `Invalid …`                                         | `Keeping…`, `does not read`                |
+| Concept                        | Use                                                            | Avoid                                      |
+| ------------------------------ | -------------------------------------------------------------- | ------------------------------------------ |
+| Browser storage                | `in browser`, `browser storage`                                | `here`, `kept in this browser`             |
+| Downloaded assets              | `Downloaded`, `Download`, `Remove download`, `Clear downloads` | `Pulled`, `Pull`, `Engine cache`, `Cached` |
+| User-uploaded engines          | `Uploaded`, `Uploaded engines`                                 | `In browser`, `In-browser engines`         |
+| User-uploaded books            | `local books`                                                  | `Yours`, `a book of yours`                 |
+| Parallel games / slots         | `concurrent`                                                   | `at once`                                  |
+| Loading / polling              | `Loading…`, `Retry`, `Refresh`, `Updated`                      | `Reading…`, `Read again`, `read HH:MM`     |
+| Saving / validation            | `Saving…`, `Invalid …`                                         | `Keeping…`, `does not read`                |
+| The normal start, with no book | `Standard`                                                     | `Start position`                           |
 
 ## Rules
 
