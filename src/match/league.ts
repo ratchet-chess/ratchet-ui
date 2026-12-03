@@ -4,6 +4,7 @@
  * transitions (Promotion/relegation with newcomer cascade or Re-slice by Elo), and linked
  * tournament config builders.
  */
+import type { Rules } from '../chess/game.ts';
 import type { Adjudication } from './adjudicate.ts';
 import type { TournamentConfig } from './format.ts';
 
@@ -39,6 +40,8 @@ export interface LeagueConfig {
   latestPerFamily: boolean;
   control: string;
   bookRules: BookRule[];
+  /** the rules of every season's games; a league saved without it plays standard chess */
+  rules: Rules;
   adjudication: Adjudication | null;
   concurrency: number;
   paired: boolean;
@@ -674,6 +677,7 @@ export function divisionTournamentConfig(
     entrants: [...plan.entrants],
     control: league.control,
     book: plan.book,
+    rules: league.rules,
     adjudication: league.adjudication,
     concurrency: league.concurrency,
     seed,
@@ -708,6 +712,7 @@ export function playoffTournamentConfig(
     entrants: [...plan.upperEntrants, ...plan.lowerEntrants],
     control: league.control,
     book: plan.book,
+    rules: league.rules,
     adjudication: league.adjudication,
     concurrency: league.concurrency,
     seed,

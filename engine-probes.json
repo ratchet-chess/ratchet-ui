@@ -58,7 +58,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "Black's queen-side castle: played b8b2, not the mating castle c8b8"
     },
     "84326a41da06651f2b28127edea6659c97a2587d0ff96a47244965221b647e87": {
       "idName": "amundsen 0.65.1",
@@ -1002,7 +1004,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "39b4ab698357cd040222c3563f6624baf229e63c686a17283865d9f893151543": {
       "idName": "BBC 1.1",
@@ -1101,7 +1104,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "8d71d5affe6da7b63b61087c3d16ca9943d5c27ba1b0930b419ac32280162da1": {
       "idName": "Blunder 8.5.5",
@@ -1261,7 +1265,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "d091c17938593f2b78290fac51cf15c700fcd10a58b90af18fdfbb6d8c301fcc": {
       "idName": "Carp 3.0.1",
@@ -1433,7 +1438,9 @@
       "goNodes": "fail",
       "clock": "pass",
       "reportsNps": true,
-      "goNodesDetail": "Timed out after 4 s"
+      "goNodesDetail": "Timed out after 4 s",
+      "chess960": "fail",
+      "chess960Detail": "White's king-side castle, searched again: played b7b6, not the mating castle d1g1"
     },
     "58ae72e394e54fbb4a2760e583e403033456442e60859447df3b3d4934e349b5": {
       "idName": "Clover 9.1",
@@ -1484,7 +1491,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "460c8e0499809fcfbcbba0e989a46470f65ef565f4194826171f4b01384da9f8": {
       "idName": "Clovis III",
@@ -1662,7 +1670,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "204c7c01d11cd2f83cc312732da95e3bbf1ca0e32aec914808d197e449cba2a8": {
       "idName": "Demolito 2020-04-26",
@@ -1715,7 +1724,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": false
+      "reportsNps": false,
+      "chess960": "pass"
     },
     "2d95b5fb9f03d53811989935ddc049a4c0d045ced7edc848e7cb7a75c4a0c7c2": {
       "idName": "Diablo 0.5.1",
@@ -1861,7 +1871,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "White's queen-side castle: played b1b7, not the mating castle c1b1"
     },
     "72b235bf1003372e0c0ed8075d1014440cd10ade306466a5f2748a9385c8530c": {
       "idName": "Ethereal 12.75",
@@ -1950,7 +1962,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "White's queen-side castle: played b1b7, not the mating castle c1b1"
     },
     "a78ad75867d6166cfd7a990fae81880f04ce6fa6936abeabfe308cf44dd25abe": {
       "idName": "EXchess 5.01b",
@@ -2437,7 +2451,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "Black's queen-side castle: played b8b4, not the mating castle c8b8"
     },
     "50ef75ab5149d975e15dbceeca81fc5f044050f92f0e48d1212118e9cad816e8": {
       "idName": "Glaurung 2.2",
@@ -2889,7 +2905,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "206c8641049618d9a04717fa645f61f266975dfa37530561a7314fb65ccd3802": {
       "idName": "Glaurung Mainz",
@@ -2994,7 +3011,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "Black's queen-side castle: played b8b4, not the mating castle c8b8"
     },
     "cb4957ff1e61729b405b0b1e87d4a6ad2e80cd69b0adb01248291d78f7f7d661": {
       "idName": "GNU Chess 3.1",
@@ -3427,7 +3446,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "bd6b3464fa3f538ea9c5cea2c2c33fb96d20f267d512757502c0c4feed9307b6": {
       "idName": "HoiChess 0.10.3",
@@ -3842,7 +3862,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "9308c239906aa3617d1457199d476f08f3e6352f84cdb8bd6a2ab606d47918b6": {
       "idName": "Minic 2.46",
@@ -3993,7 +4014,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "White's queen-side castle: played O-O-O, not the mating castle c1b1"
     },
     "79b9106d164b3afa547612626085c1fd16cae2ee71fbffa7a843969b978cdebe": {
       "idName": "Monolith 2",
@@ -4099,7 +4122,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "a5553c27696a83921574e003f60258b031d061115fdbc89d43c23e3c843408c9": {
       "idName": "MSCP 1.4",
@@ -4207,7 +4231,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": false
+      "reportsNps": false,
+      "chess960": "pass"
     },
     "634d1a08cd7acfd4441f8c7cb3b89c7445f3153b51f3cefe27e943b12bfa831b": {
       "idName": "Patricia 5.0",
@@ -4274,7 +4299,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "1d2f4389b662b0773e38a3f0380201a33079c6033cbf47472d3300e0c5cb0047": {
       "idName": "pawnocchio 2.0",
@@ -4373,7 +4399,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "1bdba6e253e99c844f3cfadeff5d1c3d25a355edb3e28244e4e5d9a4a0c69bba": {
       "idName": "Pepito v1.59",
@@ -4531,7 +4558,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "78d992da63a2f103b6b5711a5e985e4b5fb014497af7af85ec076930d571a8df": {
       "idName": "Prune 4.0.1",
@@ -4616,7 +4644,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "27cfa7d1267dd212ace12db979fcdbf68ffc09fea7f6286be228688b161e5a94": {
       "idName": "Pulse C++ 1.7.1",
@@ -4698,7 +4727,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "050a58604dbfd7cd1fb9cc2b67dcd71c598ea1ebec614dc35b4ff683bc6d00e3": {
       "idName": "Rodent III 0.244 32-bit/CLANG 23.1.0-wasi-sdk (https://github.com/llvm/llvm-project 895aa2c896ada719451be2e3673c83da8ddf1141)",
@@ -4834,7 +4864,8 @@
       "goNodes": "fail",
       "clock": "pass",
       "reportsNps": true,
-      "goNodesDetail": "Timed out after 4 s"
+      "goNodesDetail": "Timed out after 4 s",
+      "chess960": "pass"
     },
     "07e4d4f96616502eb179fffea8b5de6f15b118d3673478ae6087f947251beb01": {
       "idName": "Sentinel 2.0",
@@ -4956,7 +4987,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "af7cffa7f749b56aded033e54542b4142037b97f75f5247047c0527f107cac2a": {
       "idName": "Stash v11.0.1",
@@ -5009,7 +5041,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "80b1d34360b97efd700ef07a639e983713e829a83ea432fce1880cdd22087c77": {
       "idName": "Stash v13.0.1",
@@ -5062,7 +5095,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "f865957f251dac0484a004967d035352f4f37a901cfa7471c59316ee0f822723": {
       "idName": "Stash v15.3",
@@ -5115,7 +5149,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "d24f2db37d664e0c15a99830cba7342f404d51fe986dc39cb40d99761b6d3f46": {
       "idName": "Stash v19.0",
@@ -5168,7 +5203,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "8e6a4becfc5d992be4a032f6121c3617a8e87badd23fb781445d5449281add12": {
       "idName": "Stash v21.0",
@@ -5221,7 +5257,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "f55af995299f9d1782d52e9a3e6b835178ce91b0a6850e23194ccd13dfd67ae8": {
       "idName": "Stash v25.0",
@@ -5274,7 +5311,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "b88df65831d76d8894a424d38b37ec89e024dfe81cc7813d90e4af6585d5a6ad": {
       "idName": "Stash v30.0",
@@ -5327,7 +5365,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "9ad847fd03f7875f943237356bf6938a622f237a38b7482d5027c556efe742a9": {
       "idName": "Stash v37.0",
@@ -5398,7 +5437,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "2541007874ebd2a2752c3dd5ba3c44139a5a25d002ec3522b064ebfeeae0d51f": {
       "idName": "Stockfish 1.0",
@@ -5872,7 +5912,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "White's queen-side castle: played e8c8, not the mating castle c1b1"
     },
     "ead05b1f46fe753f0d8eaac8f7d3d86a5dac09d4f321a2fe9b2dba588cbdd4de": {
       "idName": "Stockfish 1.4 64bit",
@@ -6286,7 +6328,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "White's queen-side castle: played e8c8, not the mating castle c1b1"
     },
     "d9904d0a932b9a490fe2a94e150ed597af9867e034d8a697ae9ff3e4d8cd915f": {
       "idName": "Stockfish 2.0.1 64bit",
@@ -6595,7 +6639,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "7c5ab1d436a8bcb4a6816ed31048e8a99b3b2e9de2335151c886bb2fbced87bf": {
       "idName": "Stockfish 3 64bit",
@@ -6822,7 +6867,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "f0c8b07c1cf4d5a088c5728c7d8f6b210386c4db98dd1bd2ac714dbf976307d7": {
       "idName": "Stockfish 5 64",
@@ -7045,7 +7091,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "e8867e4a4c754e948e7dacbff5e246b5c6c82d45248f23cad5a10a0a7ee09ebf": {
       "idName": "Stockfish 7 64 POPCNT",
@@ -7178,7 +7225,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "effedd005b0b7c382973e8370ca883c8e4d2a855aa2703708f672036465b5149": {
       "idName": "Stockfish 8 64 POPCNT",
@@ -7311,7 +7359,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "6e97bffacf3db17c728d5aa78c1887ed8376769d7e2e333711dcf5fe596cc7a0": {
       "idName": "Stockfish 9 64 POPCNT",
@@ -7444,7 +7493,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "04aa397cf7934040e9c4cb82d52bb4d6e874dfa2c6a161ba98da5510ce030ef4": {
       "idName": "Stockfish 10 64 POPCNT",
@@ -7590,7 +7640,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "c3d7ac93e9762a5fcab9b7e6b9bc751f7eca86e9625ac0a9cbf233c85a9cce04": {
       "idName": "Stockfish 11 64 POPCNT",
@@ -7750,7 +7801,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "562ff554daf93f7bcf10b9e5e71b3a33f0127f2726640694d0f738d80fe9c69d": {
       "idName": "Stockfish 12",
@@ -7920,7 +7972,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "3b56cf02b2c8ccbf6a4dc222ce6f7629f9c53e2a972d2b7cc7c569d7f2d2cfb6": {
       "idName": "Stockfish 19",
@@ -8061,7 +8114,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "90d980816a4778a64284d3dd9402bf9e74c5f7b0cfe4933e06ad43a8e77f554e": {
       "idName": "Texel 1.08a11 32-bit",
@@ -8905,7 +8959,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "2abe6811e1c5ec5671cc1fa2b9efce1891601e35bba060f81c56f6f420141715": {
       "idName": "Viper 0.1",
@@ -8996,7 +9051,9 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "fail",
+      "chess960Detail": "Black's queen-side castle: played b8b4, not the mating castle c8b8"
     },
     "afc1f7d36bba1540eeb288ca56f740aa6cb9edf463cc3903df0b8d7ba3883c05": {
       "idName": "Viridithas 20.0.0-dev",
@@ -9069,7 +9126,8 @@
       ],
       "goNodes": "pass",
       "clock": "pass",
-      "reportsNps": true
+      "reportsNps": true,
+      "chess960": "pass"
     },
     "81f57331aa5d462d12397e733e14559e171568496b60dfe3a0f01c1622f4041c": {
       "idName": "Wahoo v4.0.0",

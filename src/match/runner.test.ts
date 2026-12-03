@@ -46,6 +46,7 @@ describe('Run stop and error invariants', () => {
     entrants: ['a', 'b'],
     control: '10+0.1',
     book: 'book.epd',
+    rules: 'standard',
     adjudication: null,
     concurrency: 1,
     paired: true,
@@ -294,5 +295,88 @@ describe('Run stop and error invariants', () => {
     expect(state.games).toHaveLength(1);
     expect(state.games[0]?.result).toBe('1-0');
     expect(problemOf(state.games[0]?.reason ?? '')).toBe('failed');
+  });
+});
+
+describe('a run under its rules', () => {
+  // the castle c1b1 (king takes the b1 rook, king stays on c1) is White's one mate
+  const castleMate = '8/1b6/8/3k4/4R3/2R3N1/5P2/1RK5 w B - 0 1';
+
+  async function playOne(rules: TournamentConfig['rules'], fen: string | undefined, move: string) {
+    const sent: string[] = [];
+    const pgns: string[] = [];
+    let done: (() => void) | undefined;
+    const finished = new Promise<void>((r) => {
+      done = r;
+    });
+    const config: TournamentConfig = {
+      id: 'rules',
+      name: 'Rules',
+      created: '2026-01-01T00:00:00.000Z',
+      format: { kind: 'match', pairs: 1, sprt: null },
+      entrants: ['a', 'b'],
+      control: '200k nodes',
+      book: '',
+      rules,
+      adjudication: null,
+      concurrency: 1,
+      paired: false,
+      seed: 1,
+    };
+    const tc = parseControl('200k nodes');
+    if (!tc) throw new Error('control');
+    const run = new Run(
+      config,
+      [
+        { id: 'a', name: 'a', workerUrl: 'blob:a' },
+        { id: 'b', name: 'b', workerUrl: 'blob:b' },
+      ],
+      tc,
+      stateOf(config, [], []),
+      {
+        opening: async () => ({ fen, moves: [], label: '' }),
+        createEngine: (url): RunnerEngine => ({
+          identify: async () => ({ name: url, author: '', options: [] }),
+          send: (line) => {
+            if (url === 'blob:a') sent.push(line);
+          },
+          ready: async () => undefined,
+          go: async (position) => {
+            if (url === 'blob:a') sent.push(`position ${position}`);
+            return { move };
+          },
+          stop: () => undefined,
+          terminate: () => undefined,
+        }),
+        savePair: async () => undefined,
+        saveGame: async (_record, pgn) => {
+          pgns.push(pgn);
+        },
+        saveEnd: async () => {
+          done?.();
+        },
+      },
+    );
+    run.start();
+    await finished;
+    return { sent, pgn: pgns[0] ?? '' };
+  }
+
+  it('turns on UCI_Chess960 before ucinewgame and sends the start in Shredder-FEN', async () => {
+    const { sent, pgn } = await playOne('chess960', castleMate, 'c1b1');
+    expect(sent.slice(0, 3)).toEqual([
+      'setoption name UCI_Chess960 value true',
+      'ucinewgame',
+      `position fen ${castleMate}`,
+    ]);
+    expect(pgn).toContain('[Variant "Chess960"]');
+    expect(pgn).toContain('O-O-O#');
+  });
+
+  it('sends a standard game as before: no UCI_Chess960, the start as startpos', async () => {
+    const { sent, pgn } = await playOne('standard', undefined, '0000');
+    expect(sent.slice(0, 2)).toEqual(['ucinewgame', 'position startpos']);
+    expect(sent.some((l) => l.includes('UCI_Chess960'))).toBe(false);
+    expect(pgn).not.toContain('Variant');
   });
 });

@@ -45,6 +45,7 @@ const baseConfig = (overrides: Partial<LeagueConfig> = {}): LeagueConfig => ({
   latestPerFamily: false,
   control: '10+0.1',
   bookRules: RULES,
+  rules: 'standard',
   adjudication: null,
   concurrency: 4,
   paired: true,

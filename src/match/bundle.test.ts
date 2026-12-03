@@ -20,6 +20,7 @@ const CONFIG: TournamentConfig = {
   entrants: ['stockfish-10', 'berserk-14'],
   control: '10+0.1',
   book: '8moves_v3.pgn',
+  rules: 'standard',
   adjudication: null,
   concurrency: 4,
   seed: 42,

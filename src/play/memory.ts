@@ -1,6 +1,6 @@
 import type { Color } from 'chessops/types';
 import { resolveControl, type ClockState } from '../chess/clock.ts';
-import { Game, type Outcome } from '../chess/game.ts';
+import { Game, type Outcome, type Rules } from '../chess/game.ts';
 import type { OptionValue, OptionValues } from '../engine/options.ts';
 import type { Player, SideConfig } from './usePlay.ts';
 
@@ -21,6 +21,7 @@ export interface PlayMemory {
 /** a game as Play keeps it: enough to show it again, or to play on from where it stood */
 export interface GameMemory {
   startFen: string;
+  rules: Rules;
   /** UCI moves, the book's first */
   moves: string[];
   /** each move's PGN comment */
@@ -119,8 +120,12 @@ export function gameMemoryOf(x: unknown): GameMemory | null {
   if (!names || (x.outcome !== null && !outcome)) return null;
   const clock = x.clock === null ? null : clockOf(x.clock);
   if (x.clock !== null && !clock) return null;
+  // a game kept before Chess960 was offered is standard chess
+  const rules = x.rules === undefined ? 'standard' : x.rules;
+  if (rules !== 'standard' && rules !== 'chess960') return null;
   const kept: GameMemory = {
     startFen: x.startFen,
+    rules,
     moves: x.moves,
     comments: x.comments,
     bookPlies: x.bookPlies,
@@ -141,7 +146,7 @@ export function gameMemoryOf(x: unknown): GameMemory | null {
 
 /** the game a kept one holds, its moves played again; throws on a move that is not legal */
 export function gameOf(kept: GameMemory): Game {
-  const g = new Game(kept.startFen);
+  const g = new Game(kept.startFen, kept.rules);
   kept.moves.forEach((uci, i) => {
     if (!g.play(uci)) throw new Error(`move ${i + 1}, ${uci}, is not legal`);
     g.annotate(kept.comments[i] ?? '');

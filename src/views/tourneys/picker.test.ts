@@ -245,6 +245,7 @@ describe('filterEngines', () => {
           options: [{ name: 'UCI_Chess960', type: 'check', defaultValue: 'false', range: '' }],
           nodesProbe: evaluateNodesProbe({ move: 'e2e4', nodes: 10_200, elapsedMs: 12 }),
           clockProbe: evaluateClockProbe({ move: 'e2e4', nps: 900_000, elapsedMs: 102 }),
+          chess960Probe: { status: 'pass', detail: '' },
           error: '',
         },
       ],

@@ -22,6 +22,7 @@ const config = (id: string, name = 'Gauntlet'): TournamentConfig => ({
   entrants: ['a', 'b'],
   control: '10+0.1',
   book: '',
+  rules: 'standard',
   adjudication: STANDARD_ADJUDICATION,
   concurrency: 4,
   paired: true,

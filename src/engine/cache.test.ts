@@ -1,3 +1,6 @@
+import { Chess } from 'chessops/chess';
+import { parseFen } from 'chessops/fen';
+import { makeUci } from 'chessops/util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearEngineCache,
@@ -14,6 +17,7 @@ import {
   type WasiCheckReport,
 } from './cache.ts';
 import {
+  CHESS960_PROBE,
   NODES_PROBE_CAP,
   ProbeTimeoutError,
   evaluateClockProbe,
@@ -139,22 +143,31 @@ describe('engine cache persistence and validation', () => {
       ],
       nodesProbe: evaluateNodesProbe({ move: 'e2e4', nodes: 10_412, elapsedMs: 24 }),
       clockProbe: evaluateClockProbe({ move: 'd2d4', nps: 420_000, elapsedMs: 102 }),
+      chess960Probe: { status: 'pass', detail: '' },
     };
+    // probed before the Chess960 probe existed
+    const { chess960Probe, ...before960 } = full;
+    void chess960Probe;
     persistEngineInspection('eng-full', 'sha-full', full);
     persistEngineInspection('eng-legacy', 'sha-legacy', sampleInspection);
+    persistEngineInspection('eng-before-960', 'sha-before-960', before960);
 
     const loaded = loadEngineCache();
     expect(loaded['eng-full']?.inspection).toEqual(full);
     expect(loaded['eng-legacy']?.inspection).toEqual(sampleInspection);
+    expect(loaded['eng-before-960']?.inspection).toEqual(before960);
     expect(hasFullInspection(loaded['eng-full']?.inspection)).toBe(true);
     expect(hasFullInspection(loaded['eng-legacy']?.inspection)).toBe(false);
+    expect(hasFullInspection(loaded['eng-before-960']?.inspection)).toBe(false);
     expect(engineCapabilities(loaded['eng-full']?.inspection)).toEqual({
       inspected: true,
-      chess960: true,
+      chess960: 'pass',
       goNodes: 'pass',
       clock: 'pass',
       reportsNps: true,
     });
+    expect(engineCapabilities(loaded['eng-before-960']?.inspection).chess960).toBe('unknown');
+    expect(engineCapabilities(loaded['eng-legacy']?.inspection).chess960).toBe('fail');
   });
 
   it('drops inspections with malformed nodesProbe or clockProbe payloads', () => {
@@ -234,6 +247,7 @@ describe('capability probe evaluators', () => {
       options: [{ name: 'UCI_Chess960', type: 'check', defaultValue: 'false', range: '' }],
       nodesProbe: evaluateNodesProbe({ move: null, nodes: null, elapsedMs: 4000, timedOut: true }),
       clockProbe: evaluateClockProbe({ move: 'e2e4', nps: null, elapsedMs: 112 }),
+      chess960Probe: { status: 'fail', detail: "White's queen-side castle: played c1c2" },
     });
     expect(isStaticEngineProbe(stat)).toBe(true);
     expect(stat).toEqual({
@@ -244,19 +258,26 @@ describe('capability probe evaluators', () => {
       goNodesDetail: 'Timed out after 4 s',
       clock: 'pass',
       reportsNps: false,
+      chess960: 'fail',
+      chess960Detail: "White's queen-side castle: played c1c2",
     });
     const insp = inspectionFromStatic(stat);
     expect(hasFullInspection(insp)).toBe(true);
     expect(insp.source).toBe('manifest');
     expect(insp.nodesProbe?.detail).toBe('Timed out after 4 s');
     expect(insp.clockProbe?.detail).toBe('');
+    expect(insp.chess960Probe?.detail).toBe("White's queen-side castle: played c1c2");
     expect(engineCapabilities(insp)).toEqual({
       inspected: true,
-      chess960: true,
+      chess960: 'fail',
       goNodes: 'fail',
       clock: 'pass',
       reportsNps: false,
     });
+    // a static probe from before the Chess960 probe leaves it to be run
+    const { chess960, chess960Detail, ...before960 } = stat;
+    void [chess960, chess960Detail];
+    expect(hasFullInspection(inspectionFromStatic(before960))).toBe(false);
   });
 });
 
@@ -353,5 +374,107 @@ describe('runCapabilityProbes', () => {
     expect(respawn).not.toHaveBeenCalled();
     expect(clockProbe.status).toBe('fail');
     expect(nodesProbe.status).toBe('pass');
+  });
+});
+
+describe('the Chess960 probe', () => {
+  const driverFor = (answer: (fen: string) => string) => {
+    const prepared: (readonly string[] | undefined)[] = [];
+    const searched: string[] = [];
+    const respawn = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const driver: CapabilityProbeDriver = {
+      prepare: async (_ms, commands) => {
+        prepared.push(commands);
+      },
+      search: async (pos, limits) => {
+        if (!pos.startsWith('fen ')) return limits.startsWith('movetime') ? 'e2e4' : 'd2d4';
+        searched.push(pos.slice(4));
+        return answer(pos.slice(4));
+      },
+      respawn,
+    };
+    return { driver, prepared, searched, respawn };
+  };
+
+  it('holds one mate in one per position, the castle, promotions included', () => {
+    for (const p of CHESS960_PROBE) {
+      const pos = Chess.fromSetup(parseFen(p.fen).unwrap()).unwrap();
+      const mates: string[] = [];
+      for (const [from, tos] of pos.allDests()) {
+        for (const to of tos) {
+          const promotes = pos.board.pawn.has(from) && (to >> 3 === 0 || to >> 3 === 7);
+          for (const promotion of promotes
+            ? (['queen', 'rook', 'bishop', 'knight'] as const)
+            : [undefined]) {
+            const after = pos.clone();
+            const move = promotion ? { from, to, promotion } : { from, to };
+            after.play(move);
+            if (after.isCheckmate()) mates.push(makeUci(move));
+          }
+        }
+      }
+      expect(mates, p.label).toEqual([p.castle]);
+    }
+  });
+
+  it('passes an engine that plays every castle, with UCI_Chess960 on before each', async () => {
+    const castles = new Map<string, string>(CHESS960_PROBE.map((p) => [p.fen, p.castle]));
+    const { driver, prepared, searched } = driverFor((fen) => castles.get(fen) ?? '');
+    const { chess960Probe } = await runCapabilityProbes(driver, 100, true);
+    expect(chess960Probe).toEqual({ status: 'pass', detail: '' });
+    expect(searched).toEqual(CHESS960_PROBE.flatMap((p) => [p.fen, p.fen]));
+    expect(prepared.slice(2)).toEqual(
+      searched.map(() => ['setoption name UCI_Chess960 value true']),
+    );
+  });
+
+  it('fails at the first castle missed, and stops there', async () => {
+    const [first, second] = CHESS960_PROBE;
+    const { driver, searched } = driverFor((fen) => (fen === first.fen ? first.castle : 'd1e2'));
+    const { chess960Probe } = await runCapabilityProbes(driver, 100, true);
+    expect(chess960Probe).toEqual({
+      status: 'fail',
+      detail: `${second.label}: played d1e2, not the mating castle ${second.castle}`,
+    });
+    expect(searched).toEqual([first.fen, first.fen, second.fen]);
+  });
+
+  it('fails an engine that castles on its first search of a position and not on the second', async () => {
+    const [first] = CHESS960_PROBE;
+    let seen = 0;
+    const { driver } = driverFor((fen) =>
+      fen === first.fen && seen++ === 0 ? first.castle : 'b7b6',
+    );
+    const { chess960Probe } = await runCapabilityProbes(driver, 100, true);
+    expect(chess960Probe).toEqual({
+      status: 'fail',
+      detail: `${first.label}, searched again: played b7b6, not the mating castle ${first.castle}`,
+    });
+  });
+
+  it('fails an engine that times out, and runs for no engine that does not declare UCI_Chess960', async () => {
+    const hangs = driverFor(() => '');
+    hangs.driver.search = async (pos) => {
+      if (pos.startsWith('fen ')) throw new ProbeTimeoutError();
+      return 'e2e4';
+    };
+    const { chess960Probe } = await runCapabilityProbes(hangs.driver, 1000, true);
+    expect(chess960Probe?.detail).toBe(`${CHESS960_PROBE[0].label}: timed out after 1 s`);
+    const plain = driverFor(() => '');
+    expect((await runCapabilityProbes(plain.driver, 100)).chess960Probe).toBeUndefined();
+    expect(plain.searched).toEqual([]);
+  });
+
+  it('respawns before the Chess960 probe when the node probe crashed', async () => {
+    const castles = new Map<string, string>(CHESS960_PROBE.map((p) => [p.fen, p.castle]));
+    const t = driverFor((fen) => castles.get(fen) ?? '');
+    const search = t.driver.search.bind(t.driver);
+    t.driver.search = async (pos, limits, ms, onInfo) => {
+      if (limits.startsWith('nodes')) throw new Error('engine exited (1)');
+      return search(pos, limits, ms, onInfo);
+    };
+    const { chess960Probe } = await runCapabilityProbes(t.driver, 100, true);
+    expect(t.respawn).toHaveBeenCalledOnce();
+    expect(chess960Probe?.status).toBe('pass');
   });
 });

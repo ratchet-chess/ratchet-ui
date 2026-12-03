@@ -1,3 +1,4 @@
+import { UCI_CHESS960_ON } from '../chess/chess960.ts';
 import { count, thousands } from '../ui/format.ts';
 import type { Info } from './info.ts';
 
@@ -47,6 +48,58 @@ export interface ClockProbe {
 }
 
 /**
+ * Result of the Chess960 probe: castling-only mates sent in Shredder-FEN, which an engine passes
+ * only by playing every castle.
+ */
+export interface Chess960Probe {
+  status: ProbeCheckStatus;
+  /** the first position missed and why, as a reader sees it; empty on a pass */
+  detail: string;
+}
+
+/**
+ * The Chess960 probe's positions, each searched twice in a row. In each, a castle is the one mate in one: queen side with the king
+ * staying on c1, king side with the king on d1, for White and then Black, every rook off the a and
+ * h files. Engines that read castling rights as the a and h rooks, or that cannot castle with the
+ * king standing still, miss one of them.
+ */
+export const CHESS960_PROBE = [
+  {
+    label: "White's queen-side castle",
+    fen: '8/1b6/8/3k4/4R3/2R3N1/5P2/1RK5 w B - 0 1',
+    castle: 'c1b1',
+  },
+  {
+    label: "White's king-side castle",
+    fen: '6N1/1R6/1p4p1/8/5p2/8/7Q/1k1K2R1 w G - 0 1',
+    castle: 'd1g1',
+  },
+  {
+    label: "Black's queen-side castle",
+    fen: '1rk5/5p2/2r3n1/4r3/3K4/8/1B6/8 b b - 0 1',
+    castle: 'c8b8',
+  },
+  {
+    label: "Black's king-side castle",
+    fen: '1K1k2r1/7q/8/5P2/8/1P4P1/1r6/6n1 b g - 0 1',
+    castle: 'd8g8',
+  },
+] as const;
+
+/** whether an engine declares UCI_Chess960, which earns it the Chess960 probe */
+export const declaresChess960 = (options: readonly UciOption[]): boolean =>
+  options.some((o) => o.name.toLowerCase() === 'uci_chess960');
+
+/** the search each Chess960 position gets, as the probe run of the served builds used */
+const CHESS960_PROBE_LIMIT = 'depth 6';
+
+/**
+ * how often each Chess960 position is searched in a row: Cinnamon 2.4 castles on its first search
+ * of a position and plays another move on the next, which a game can meet
+ */
+const CHESS960_PROBE_REPEATS = ['first', 'second'] as const;
+
+/**
  * Deterministic, timing-free UCI identity, option list, and capability summary for one pinned
  * `.wasm` release (stored in `engine-probes.json` keyed by sha256 and merged into `public/engines.json`).
  */
@@ -61,6 +114,10 @@ export interface StaticEngineProbe {
   /** Non-timed failure reason when `clock` is `'fail'`. */
   clockDetail?: string;
   reportsNps: boolean;
+  /** the Chess960 probe; absent for an engine that does not declare UCI_Chess960 */
+  chess960?: ProbeCheckStatus;
+  /** why the Chess960 probe failed */
+  chess960Detail?: string;
 }
 
 const AFTER_TYPE = new Set(['default', 'min', 'max', 'var']);
@@ -190,7 +247,9 @@ export function isStaticEngineProbe(x: unknown): x is StaticEngineProbe {
     (x.goNodesDetail === undefined || isString(x.goNodesDetail)) &&
     (x.clock === 'pass' || x.clock === 'fail') &&
     (x.clockDetail === undefined || isString(x.clockDetail)) &&
-    typeof x.reportsNps === 'boolean'
+    typeof x.reportsNps === 'boolean' &&
+    (x.chess960 === undefined || x.chess960 === 'pass' || x.chess960 === 'fail') &&
+    (x.chess960Detail === undefined || isString(x.chess960Detail))
   );
 }
 
@@ -306,6 +365,7 @@ export function staticProbeFromResults(input: {
   options: readonly UciOption[];
   nodesProbe: NodesProbe;
   clockProbe: ClockProbe;
+  chess960Probe?: Chess960Probe;
 }): StaticEngineProbe {
   const out: StaticEngineProbe = {
     idName: input.idName,
@@ -320,6 +380,10 @@ export function staticProbeFromResults(input: {
   }
   if (input.clockProbe.status === 'fail' && input.clockProbe.detail) {
     out.clockDetail = input.clockProbe.detail;
+  }
+  if (input.chess960Probe) {
+    out.chess960 = input.chess960Probe.status;
+    if (input.chess960Probe.status === 'fail') out.chess960Detail = input.chess960Probe.detail;
   }
   return out;
 }
@@ -350,8 +414,11 @@ export function withProbeTimeout<T>(promise: Promise<T>, ms: number): Promise<T>
 
 /** Driver interface for running the standard timed-search and node-limit capability probes. */
 export interface CapabilityProbeDriver {
-  /** Sends `ucinewgame` and waits for `readyok`, throwing `ProbeTimeoutError` on timeout. */
-  prepare(timeoutMs: number): Promise<void>;
+  /**
+   * Sends `commands`, then `ucinewgame`, and waits for `readyok`, throwing `ProbeTimeoutError` on
+   * timeout.
+   */
+  prepare(timeoutMs: number, commands?: readonly string[]): Promise<void>;
   /**
    * Searches `position` with `limits`, invoking `onInfo` for each parsed `info` line, and returns
    * the reported bestmove token (throwing `ProbeTimeoutError` on timeout).
@@ -369,20 +436,61 @@ export interface CapabilityProbeDriver {
   respawn(): Promise<void>;
 }
 
-/** Combined results of the timed-search (`go movetime`) and fixed-node (`go nodes`) probes. */
+/** Combined results of the timed-search, fixed-node and Chess960 probes. */
 export interface CapabilityProbeResults {
   clockProbe: ClockProbe;
   nodesProbe: NodesProbe;
+  /** present when the Chess960 probe ran */
+  chess960Probe?: Chess960Probe;
+}
+
+/** the Chess960 probe: each position in turn, stopping at the first one the engine misses */
+async function probeChess960(
+  driver: CapabilityProbeDriver,
+  timeoutMs: number,
+): Promise<Chess960Probe> {
+  for (const p of CHESS960_PROBE) {
+    for (const search of CHESS960_PROBE_REPEATS) {
+      const where = search === 'first' ? p.label : `${p.label}, searched again`;
+      let move: string | null;
+      try {
+        await driver.prepare(timeoutMs, [UCI_CHESS960_ON]);
+        move = await driver.search(
+          `fen ${p.fen}`,
+          CHESS960_PROBE_LIMIT,
+          timeoutMs,
+          () => undefined,
+        );
+      } catch (err) {
+        const why =
+          err instanceof ProbeTimeoutError
+            ? `timed out after ${Math.round(timeoutMs / 1000)} s`
+            : err instanceof Error
+              ? err.message
+              : String(err);
+        return { status: 'fail', detail: `${where}: ${why}` };
+      }
+      const played = (move ?? '').trim();
+      if (played !== p.castle) {
+        return {
+          status: 'fail',
+          detail: `${where}: played ${played || 'no move'}, not the mating castle ${p.castle}`,
+        };
+      }
+    }
+  }
+  return { status: 'pass', detail: '' };
 }
 
 /**
- * Runs the standard `go movetime` and `go nodes` capability probes against `driver`.
- * Respawns a clean instance before `go nodes` whenever the timed probe times out or throws
- * (e.g., engine crash or premature exit).
+ * Runs the `go movetime` and `go nodes` capability probes against `driver`, then the Chess960
+ * probe when `chess960` is true, since it leaves UCI_Chess960 on. Respawns a clean instance after
+ * a probe that times out or throws (e.g., engine crash or premature exit).
  */
 export async function runCapabilityProbes(
   driver: CapabilityProbeDriver,
   timeoutMs = CAPABILITY_PROBE_TIMEOUT_MS,
+  chess960 = false,
 ): Promise<CapabilityProbeResults> {
   // Probe 1: brief timed search (`go movetime`) for bestmove validity and `info nps` telemetry
   let clockProbe: ClockProbe;
@@ -424,6 +532,7 @@ export async function runCapabilityProbes(
 
   // Probe 2: fixed-node search (`go nodes`) to catch engines that ignore node limits
   let nodesProbe: NodesProbe;
+  let nodesCrashedOrTimedOut = false;
   {
     let lastNodes: number | null = null;
     const t0 = performance.now();
@@ -443,6 +552,7 @@ export async function runCapabilityProbes(
         elapsedMs: performance.now() - t0,
       });
     } catch (err) {
+      nodesCrashedOrTimedOut = true;
       const timedOut = err instanceof ProbeTimeoutError;
       nodesProbe = evaluateNodesProbe({
         move: null,
@@ -454,5 +564,7 @@ export async function runCapabilityProbes(
     }
   }
 
-  return { clockProbe, nodesProbe };
+  if (!chess960) return { clockProbe, nodesProbe };
+  if (nodesCrashedOrTimedOut) await driver.respawn();
+  return { clockProbe, nodesProbe, chess960Probe: await probeChess960(driver, timeoutMs) };
 }

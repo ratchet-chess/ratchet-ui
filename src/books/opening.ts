@@ -1,6 +1,7 @@
 import { emptyHeaders, parsePgn, type Game as PgnGame, type PgnNodeData } from 'chessops/pgn';
 import { parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
+import { chess960Fen } from '../chess/chess960.ts';
 import { Game } from '../chess/game.ts';
 
 /** An opening drawn from a book: a start position and the moves played from it. */
@@ -11,6 +12,11 @@ export interface Opening {
   moves: string[];
   /** the opening as a reader sees it: its moves in SAN, or its FEN */
   label: string;
+}
+
+/** Chess960 start `n` (0 to 959) as an opening, named by its number */
+export function chess960Opening(n: number): Opening {
+  return { fen: chess960Fen(n), moves: [], label: `Chess960 #${n}` };
 }
 
 const NL = 0x0a;

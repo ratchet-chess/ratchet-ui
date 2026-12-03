@@ -1,7 +1,9 @@
 import type { Info } from './info.ts';
 import type { ProbeSuite } from './options.ts';
 import {
+  declaresChess960,
   isUciOption,
+  type Chess960Probe,
   type ClockProbe,
   type NodesProbe,
   type StaticEngineProbe,
@@ -32,6 +34,8 @@ export interface EngineInspection {
   options: UciOption[];
   nodesProbe?: NodesProbe;
   clockProbe?: ClockProbe;
+  /** present once the Chess960 probe ran, which it does only for an engine declaring UCI_Chess960 */
+  chess960Probe?: Chess960Probe;
   error: string;
 }
 
@@ -59,6 +63,14 @@ export function inspectionFromStatic(p: StaticEngineProbe): EngineInspection {
       elapsedMs: 0,
       detail: p.clockDetail ?? (p.clock === 'fail' ? 'Failed' : ''),
     },
+    ...(p.chess960
+      ? {
+          chess960Probe: {
+            status: p.chess960,
+            detail: p.chess960Detail ?? (p.chess960 === 'fail' ? 'Failed' : ''),
+          },
+        }
+      : {}),
     error: '',
   };
 }
@@ -66,29 +78,29 @@ export function inspectionFromStatic(p: StaticEngineProbe): EngineInspection {
 /** Summarized engine capabilities derived from a completed `EngineInspection`. */
 export interface EngineCapabilities {
   inspected: boolean;
-  chess960: boolean;
+  /** `pass` once the Chess960 probe passed; `fail` for a failed probe or no UCI_Chess960 option */
+  chess960: 'pass' | 'fail' | 'unknown';
   goNodes: 'pass' | 'fail' | 'unknown';
   clock: 'pass' | 'fail' | 'unknown';
   reportsNps: boolean | null;
 }
 
-/** True when `insp` completed both the UCI handshake and its capability probes. */
+/**
+ * True when `insp` completed the UCI handshake and its capability probes, the Chess960 probe
+ * included for an engine that declares UCI_Chess960.
+ */
 export const hasFullInspection = (insp: EngineInspection | undefined): boolean =>
-  insp?.state === 'done' && insp.nodesProbe !== undefined && insp.clockProbe !== undefined;
-
-/** Case-insensitive check for a declared UCI option on `insp`. */
-export const hasUciOption = (insp: EngineInspection | undefined, name: string): boolean => {
-  if (insp?.state !== 'done') return false;
-  const target = name.toLowerCase();
-  return insp.options.some((o) => o.name.toLowerCase() === target);
-};
+  insp?.state === 'done' &&
+  insp.nodesProbe !== undefined &&
+  insp.clockProbe !== undefined &&
+  (insp.chess960Probe !== undefined || !declaresChess960(insp.options));
 
 /** Derives capability flags from a cached or live `EngineInspection`. */
 export function engineCapabilities(insp: EngineInspection | undefined): EngineCapabilities {
   if (insp?.state !== 'done') {
     return {
       inspected: false,
-      chess960: false,
+      chess960: 'unknown',
       goNodes: 'unknown',
       clock: 'unknown',
       reportsNps: null,
@@ -96,7 +108,11 @@ export function engineCapabilities(insp: EngineInspection | undefined): EngineCa
   }
   return {
     inspected: true,
-    chess960: hasUciOption(insp, 'UCI_Chess960'),
+    chess960: !declaresChess960(insp.options)
+      ? 'fail'
+      : insp.chess960Probe
+        ? insp.chess960Probe.status
+        : 'unknown',
     goNodes: insp.nodesProbe ? insp.nodesProbe.status : 'unknown',
     clock: insp.clockProbe ? insp.clockProbe.status : 'unknown',
     reportsNps: insp.clockProbe ? insp.clockProbe.reportsNps : null,
@@ -227,6 +243,10 @@ function isClockProbe(x: unknown): x is ClockProbe {
   );
 }
 
+function isChess960Probe(x: unknown): x is Chess960Probe {
+  return isRecord(x) && (x.status === 'pass' || x.status === 'fail') && isString(x.detail);
+}
+
 function isInspection(x: unknown): x is EngineInspection {
   return (
     isRecord(x) &&
@@ -239,6 +259,7 @@ function isInspection(x: unknown): x is EngineInspection {
     x.options.every(isUciOption) &&
     (x.nodesProbe === undefined || isNodesProbe(x.nodesProbe)) &&
     (x.clockProbe === undefined || isClockProbe(x.clockProbe)) &&
+    (x.chess960Probe === undefined || isChess960Probe(x.chess960Probe)) &&
     isString(x.error)
   );
 }

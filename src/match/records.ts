@@ -1,3 +1,4 @@
+import type { Rules } from '../chess/game.ts';
 import { isRec, reqNum, reqRec, reqStr, type Rec } from '../storage/json.ts';
 import type { Adjudication } from './adjudicate.ts';
 import type { Format, LeagueRef, Sprt, TournamentConfig } from './format.ts';
@@ -113,6 +114,13 @@ function leagueRefOf(x: unknown): LeagueRef | undefined {
   };
 }
 
+/** a saved config's rules; one saved before Chess960 was offered played standard chess */
+function rulesOf(x: unknown): Rules {
+  if (x === undefined || x === 'standard') return 'standard';
+  if (x === 'chess960') return 'chess960';
+  throw new Error(`rules ${JSON.stringify(x)} are not known`);
+}
+
 export function configOf(text: string): TournamentConfig {
   const r = reqRec(JSON.parse(text), 'config');
   const entrants = r.entrants;
@@ -128,6 +136,7 @@ export function configOf(text: string): TournamentConfig {
     entrants,
     control: reqStr(r, 'control'),
     book: reqStr(r, 'book'),
+    rules: rulesOf(r.rules),
     adjudication: adjudicationOf(r.adjudication),
     concurrency: reqNum(r, 'concurrency'),
     seed: reqNum(r, 'seed'),
@@ -229,6 +238,7 @@ export function leagueConfigOf(text: string): LeagueConfig {
     latestPerFamily: r.latestPerFamily === true,
     control: reqStr(r, 'control'),
     bookRules,
+    rules: rulesOf(r.rules),
     adjudication: adjudicationOf(r.adjudication),
     concurrency: reqNum(r, 'concurrency'),
     paired: r.paired !== false,

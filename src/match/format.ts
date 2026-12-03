@@ -1,3 +1,4 @@
+import type { Rules } from '../chess/game.ts';
 import type { Adjudication } from './adjudicate.ts';
 
 /** An SPRT on normalized Elo, as fishtest and OpenBench run it. */
@@ -87,6 +88,8 @@ export interface TournamentConfig {
   control: string;
   /** a pulled book's id; empty for the start position */
   book: string;
+  /** the rules every game is played under; a config saved without it played standard chess */
+  rules: Rules;
   adjudication: Adjudication | null;
   /** games played at once */
   concurrency: number;

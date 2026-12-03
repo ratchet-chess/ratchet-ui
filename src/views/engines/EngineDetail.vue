@@ -555,12 +555,26 @@ const pctText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
             >
               {{ caps.reportsNps ? 'Reports NPS' : 'No NPS' }}
             </span>
+            <span
+              v-if="inspection.chess960Probe"
+              class="inline-flex items-center gap-1.5"
+              :title="inspection.chess960Probe.detail || undefined"
+            >
+              <span
+                class="tag"
+                :class="inspection.chess960Probe.status === 'pass' ? 'tone-good' : 'tone-warn'"
+              >
+                Chess960 · {{ inspection.chess960Probe.status === 'pass' ? 'Pass' : 'Fail' }}
+              </span>
+              <span v-if="inspection.chess960Probe.detail" class="num text-dim">
+                {{ inspection.chess960Probe.detail }}
+              </span>
+            </span>
           </template>
           <span v-else class="text-dim">
-            Capability probes (<span class="mono">go nodes</span>, timed search) not yet run — click
-            Re-inspect.
+            Capability probes (<span class="mono">go nodes</span>, timed search, Chess960) not yet
+            run — click Re-inspect.
           </span>
-          <span v-if="caps.chess960" class="tag tone-accent">Chess960</span>
           <span
             v-if="hasUciOptions"
             class="num ml-auto"

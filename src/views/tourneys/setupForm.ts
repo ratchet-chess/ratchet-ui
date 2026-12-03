@@ -3,6 +3,7 @@
  * concurrency heuristics, format construction, and validation.
  */
 import { resolveControl } from '../../chess/clock.ts';
+import type { Rules } from '../../chess/game.ts';
 import { familyOf } from '../../engine/filter.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import { STANDARD_ADJUDICATION, type Adjudication } from '../../match/adjudicate.ts';
@@ -133,6 +134,7 @@ export interface SetupFormState {
   meMaxRoundsEdited: boolean;
   control: string;
   book: string;
+  rules: Rules;
   adjudicationChoice: AdjudicationChoice;
   paired: boolean;
   concurrency: number;
@@ -179,6 +181,7 @@ export function defaultSetupForm(opts: DefaultFormOptions): SetupFormState {
     meMaxRoundsEdited: false,
     control: DEFAULT_CONTROL,
     book: opts.defaultBook,
+    rules: 'standard',
     adjudicationChoice: 'standard',
     paired: true,
     concurrency: defaultConcurrency(DEFAULT_CONTROL, opts.hardwareThreads),
@@ -228,6 +231,7 @@ export function setupToFormState(s: Setup, opts: DefaultFormOptions): SetupFormS
   }
   form.control = s.control;
   form.book = s.book;
+  form.rules = s.rules;
   form.adjudicationChoice = adjudicationToChoice(s.adjudication);
   form.paired = s.paired;
   form.concurrency = s.concurrency;
@@ -329,6 +333,7 @@ export function buildSetup(
     entrants: [...entrants],
     control: form.control,
     book: form.book,
+    rules: form.rules,
     adjudication: choiceToAdjudication(form.adjudicationChoice),
     concurrency: Math.max(1, form.concurrency),
     // a Swiss and a knockout always play pairs, whatever the switch said under another format

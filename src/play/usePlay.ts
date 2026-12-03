@@ -1,8 +1,9 @@
 import type { Color } from 'chessops/types';
 import { opposite } from 'chessops/util';
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, triggerRef } from 'vue';
+import { UCI_CHESS960_ON } from '../chess/chess960.ts';
 import { pgnTimeControl, resolveControl, type Clock, type TimeControl } from '../chess/clock.ts';
-import { Game } from '../chess/game.ts';
+import { Game, type Rules } from '../chess/game.ts';
 import { findOpening } from '../chess/openings.ts';
 import type { Opening } from '../books/opening.ts';
 import type { Info } from '../engine/info.ts';
@@ -127,8 +128,8 @@ export function takebackPlies(
 }
 
 /** a new game at an opening's position with its moves played, each marked as from the book */
-function gameFrom(opening: Opening | undefined): Game {
-  const g = new Game(opening?.fen);
+function gameFrom(opening: Opening | undefined, rules: Rules): Game {
+  const g = new Game(opening?.fen, rules);
   for (const m of opening?.moves ?? []) {
     if (g.play(m)) g.annotate('book');
   }
@@ -188,6 +189,8 @@ export function usePlay() {
   const openingLabel = ref('');
   /** where the next game starts, and what setup shows; undefined for chess's start */
   let startFrom: Opening | undefined;
+  /** the rules the next game is played under */
+  let startRules: Rules = 'standard';
   /** a kept game while its engines start again, which Play keeps as it was until it plays on */
   let resuming: GameMemory | null = null;
   /** half-moves played from the opening book at start, which Takeback does not undo past */
@@ -417,6 +420,7 @@ export function usePlay() {
       for (const cmd of buildSetOptions(declared, sideConfig[c].options, threadsCap)) {
         w.send(cmd);
       }
+      if (game.value.rules === 'chess960') w.send(UCI_CHESS960_ON);
       await w.ready();
       if (!isLive()) return;
       // Warm-up before move 1 removes cold WASM/JIT startup lag from the game clock
@@ -440,7 +444,7 @@ export function usePlay() {
     error.value = '';
     saved.value = false;
     viewPly.value = null;
-    game.value = gameFrom(bookOpening);
+    game.value = gameFrom(bookOpening, startRules);
     bookPlies.value = game.value.san.length;
     openingLabel.value = bookOpening?.label ?? '';
     if (initialMove) game.value.play(initialMove);
@@ -460,7 +464,7 @@ export function usePlay() {
       if (!isLive()) return;
       error.value = e instanceof Error ? e.message : String(e);
       shutDown();
-      game.value = gameFrom(startFrom);
+      game.value = gameFrom(startFrom, startRules);
       bookPlies.value = 0;
       openingLabel.value = '';
       changed();
@@ -546,6 +550,7 @@ export function usePlay() {
     if ((p !== 'playing' && p !== 'over') || g.uci.length === 0) return null;
     return {
       startFen: g.startFen,
+      rules: g.rules,
       moves: [...g.uci],
       comments: [...g.comments],
       bookPlies: bookPlies.value,
@@ -593,11 +598,12 @@ export function usePlay() {
     return gone;
   }
 
-  /** sets where the next game starts; setup shows it on the board */
-  function setStart(from: Opening | undefined): void {
+  /** sets where the next game starts, and under which rules; setup shows it on the board */
+  function setStart(from: Opening | undefined, rules: Rules): void {
     startFrom = from;
+    startRules = rules;
     if (phase.value !== 'setup') return;
-    game.value = gameFrom(from);
+    game.value = gameFrom(from, rules);
     viewPly.value = null;
     changed();
   }
@@ -607,7 +613,7 @@ export function usePlay() {
     if (personToMove() === undefined) return;
     const uci = orig + dest + promotion;
     if (phase.value === 'setup') {
-      const check = new Game(game.value.fen);
+      const check = new Game(game.value.fen, game.value.rules);
       if (!check.play(uci)) {
         changed();
         return;

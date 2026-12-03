@@ -4,6 +4,10 @@ import { INITIAL_FEN, makeBoardFen, makeFen, parseFen } from 'chessops/fen';
 import { makeSanAndPlay } from 'chessops/san';
 import type { Color, Move, SquareName } from 'chessops/types';
 import { kingCastlesTo, makeSquare, makeUci, opposite, parseUci } from 'chessops/util';
+import { shredderFen } from './chess960.ts';
+
+/** the rules a game is played under: standard chess, or Chess960 from any of its starts */
+export type Rules = 'standard' | 'chess960';
 
 /** How a game ended. */
 export interface Outcome {
@@ -17,14 +21,19 @@ export interface Outcome {
 const win = (color: Color): Outcome['result'] => (color === 'white' ? '1-0' : '0-1');
 
 /**
- * One game of standard chess from a start position: its moves, as UCI and as SAN, and its outcome.
- * chessops judges legality; this adds the draws a position alone cannot see, and the outcomes
- * that come from outside the board (time, resignation, an engine's illegal move).
+ * One game from a start position, under standard or Chess960 rules: its moves, as UCI and as SAN,
+ * and its outcome. chessops judges legality; this adds the draws a position alone cannot see, and
+ * the outcomes that come from outside the board (time, resignation, an engine's illegal move).
  */
 export class Game {
+  /** the start position; Shredder-FEN under Chess960 */
   readonly startFen: string;
+  readonly rules: Rules;
   pos: Chess;
-  /** the moves in UCI as engines write them: castling is the king's move to its target square */
+  /**
+   * the moves in UCI as engines write them: castling is the king's move to its target square, or
+   * under Chess960 the king taking its own rook
+   */
   readonly uci: string[] = [];
   readonly san: string[] = [];
   /** each move's PGN comment, such as an engine's score, depth and time; empty for none */
@@ -35,9 +44,10 @@ export class Game {
   /** how often each position has occurred, keyed as the repetition rule compares positions */
   private readonly seen = new Map<string, number>();
 
-  constructor(fen: string = INITIAL_FEN) {
-    this.startFen = fen;
+  constructor(fen: string = INITIAL_FEN, rules: Rules = 'standard') {
+    this.rules = rules;
     this.pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+    this.startFen = rules === 'chess960' ? this.fen : fen;
     this.fens.push(this.fen);
     this.count();
   }
@@ -47,12 +57,14 @@ export class Game {
   }
 
   get fen(): string {
-    return makeFen(this.pos.toSetup());
+    return this.fenOf(this.pos);
   }
 
   /** the legal moves, as chessground takes them; empty once the game is over */
   dests(): Map<SquareName, SquareName[]> {
-    return this.outcome ? new Map<SquareName, SquareName[]>() : chessgroundDests(this.pos);
+    return this.outcome
+      ? new Map<SquareName, SquareName[]>()
+      : chessgroundDests(this.pos, { chess960: this.rules === 'chess960' });
   }
 
   /** the last move's squares, for chessground's highlight */
@@ -81,15 +93,13 @@ export class Game {
     const pos = Chess.fromSetup(parseFen(this.startFen).unwrap()).unwrap();
     let last: [SquareName, SquareName] | undefined;
     for (let i = 0; i < target; i++) {
-      const u = this.uci[i];
-      const parsed = u === undefined ? undefined : parseUci(u);
-      if (!parsed) break;
-      const move = normalizeMove(pos, parsed);
+      const move = this.moveIn(pos, this.uci[i] ?? '');
+      if (!move) break;
       pos.play(move);
       last = 'from' in move ? [makeSquare(move.from), makeSquare(move.to)] : undefined;
     }
     return {
-      fen: makeFen(pos.toSetup()),
+      fen: this.fenOf(pos),
       turn: pos.turn,
       lastMove: last,
       check: pos.isCheck(),
@@ -110,13 +120,11 @@ export class Game {
    */
   play(uci: string): boolean {
     if (this.outcome) return false;
-    const parsed = parseUci(uci);
-    if (!parsed) return false;
-    const move = normalizeMove(this.pos, parsed);
-    if (!this.pos.isLegal(move)) return false;
-    const standard = this.standardUci(move);
+    const move = this.moveIn(this.pos, uci);
+    if (!move || !this.pos.isLegal(move)) return false;
+    const written = this.rules === 'chess960' ? makeUci(move) : this.standardUci(move);
     this.san.push(makeSanAndPlay(this.pos, move));
-    this.uci.push(standard);
+    this.uci.push(written);
     this.comments.push('');
     this.fens.push(this.fen);
     this.settle();
@@ -140,9 +148,9 @@ export class Game {
     this.seen.clear();
     this.count();
     for (const u of this.uci) {
-      const parsed = parseUci(u);
-      if (!parsed) break;
-      this.pos.play(normalizeMove(this.pos, parsed));
+      const move = this.moveIn(this.pos, u);
+      if (!move) break;
+      this.pos.play(move);
       this.count();
     }
     return count;
@@ -187,10 +195,8 @@ export class Game {
     const pos = this.pos.clone();
     const out: string[] = [];
     for (const u of uci.slice(0, limit)) {
-      const parsed = parseUci(u);
-      if (!parsed) break;
-      const move = normalizeMove(pos, parsed);
-      if (!pos.isLegal(move)) break;
+      const move = this.moveIn(pos, u);
+      if (!move || !pos.isLegal(move)) break;
       out.push(makeSanAndPlay(pos, move));
     }
     return out;
@@ -209,7 +215,9 @@ export class Game {
       ...tags,
       Result: result,
     };
-    if (this.startFen !== INITIAL_FEN) {
+    if (this.rules === 'chess960') all.Variant = 'Chess960';
+    // a Chess960 game always names its start, since start 518 is the standard position
+    if (this.rules === 'chess960' || this.startFen !== INITIAL_FEN) {
       all.SetUp = '1';
       all.FEN = this.startFen;
     }
@@ -264,6 +272,25 @@ export class Game {
     }
     lines.push(line);
     return `${head.join('\n')}\n\n${lines.join('\n')}\n`;
+  }
+
+  /** a position's FEN in the dialect of these rules */
+  private fenOf(pos: Chess): string {
+    const setup = pos.toSetup();
+    return this.rules === 'chess960' ? shredderFen(setup) : makeFen(setup);
+  }
+
+  /**
+   * A move in UCI as these rules read it; undefined for one they do not take. Standard chess takes
+   * castling in either form. Chess960 takes it only as the king taking its own rook: chessops,
+   * even in `isLegal`, reads a king's move of two files as a castle, and in Chess960 that castle
+   * may be one the engine did not mean.
+   */
+  private moveIn(pos: Chess, uci: string): Move | undefined {
+    const parsed = parseUci(uci);
+    if (!parsed) return undefined;
+    if (this.rules === 'standard') return normalizeMove(pos, parsed);
+    return 'from' in parsed && pos.dests(parsed.from).has(parsed.to) ? parsed : undefined;
   }
 
   /** a move's UCI as an engine writes it in standard chess: castling as the king's move to its target */

@@ -60,9 +60,10 @@ export function isDefaultOptionValue(opt: UciOption, value: OptionValue | undefi
   return value === optionDefaultValue(opt);
 }
 
-const HIDDEN_PLAY_OPTIONS = new Set(['syzygypath', 'debug log file']);
+/** options Play sets itself or cannot use: UCI_Chess960 follows the game's rules */
+const HIDDEN_PLAY_OPTIONS = new Set(['syzygypath', 'debug log file', 'uci_chess960']);
 
-/** True for UCI options that have no browser-editable value in Play (buttons and file paths). */
+/** True for UCI options Play shows no field for: buttons, file paths, and options it sets itself. */
 export function isHiddenPlayOption(opt: UciOption): boolean {
   return opt.type === 'button' || HIDDEN_PLAY_OPTIONS.has(opt.name.toLowerCase());
 }

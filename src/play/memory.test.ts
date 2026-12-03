@@ -5,6 +5,7 @@ const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 const kept: GameMemory = {
   startFen: START,
+  rules: 'standard',
   moves: ['e2e4', 'c7c5', 'g1f3'],
   comments: ['book', 'book', '+0.30/12 0.5s'],
   bookPlies: 2,
@@ -32,6 +33,22 @@ describe('gameMemoryOf', () => {
     expect(g.outcome?.reason).toBe('white resigned');
   });
 
+  it('reads a game kept before Chess960 as standard chess, and keeps a Chess960 game', () => {
+    const { rules, ...older } = kept;
+    void rules;
+    expect(gameMemoryOf(older)?.rules).toBe('standard');
+    const castle = {
+      ...kept,
+      startFen: 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/5RKR w HFhf - 0 1',
+      rules: 'chess960' as const,
+      moves: ['g1f1'],
+      comments: [''],
+      bookPlies: 0,
+    };
+    expect(gameMemoryOf(castle)).toEqual(castle);
+    expect(gameOf(castle).san).toEqual(['O-O-O']);
+  });
+
   it('refuses a game that does not hold together', () => {
     for (const bad of [
       { ...kept, moves: ['e2e4', 'e2e4', 'g1f3'] },
@@ -42,6 +59,7 @@ describe('gameMemoryOf', () => {
       { ...kept, outcome: { result: '2-0', reason: '', termination: 'normal' } },
       { ...kept, clock: { left: { white: 1 }, made: { white: 0, black: 0 } } },
       { ...kept, names: null },
+      { ...kept, rules: 'crazyhouse' },
     ]) {
       expect(gameMemoryOf(bad)).toBeNull();
     }

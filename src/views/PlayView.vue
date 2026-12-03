@@ -268,7 +268,7 @@ watch(
 watch(
   [start.opening, bookSample],
   ([o, sample]) => {
-    play.setStart(o ?? sample ?? undefined);
+    play.setStart(o ?? sample ?? undefined, 'standard');
   },
   { immediate: true },
 );

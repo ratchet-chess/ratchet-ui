@@ -17,6 +17,7 @@ import { kindsOf } from '../engine/filter.ts';
 import { IN_BROWSER_SOURCE, parseServed, type ServedEngine } from '../engine/manifest.ts';
 import {
   ProbeTimeoutError,
+  declaresChess960,
   parseOptionsList,
   runCapabilityProbes,
   withProbeTimeout,
@@ -1126,6 +1127,9 @@ export const useEngines = defineStore('engines', () => {
       ...insp,
       ...(insp.nodesProbe === undefined && prev?.nodesProbe ? { nodesProbe: prev.nodesProbe } : {}),
       ...(insp.clockProbe === undefined && prev?.clockProbe ? { clockProbe: prev.clockProbe } : {}),
+      ...(insp.chess960Probe === undefined && prev?.chess960Probe
+        ? { chess960Probe: prev.chess960Probe }
+        : {}),
     };
     const state = reactive(merged);
     inspections.set(e.id, state);
@@ -1171,8 +1175,9 @@ export const useEngines = defineStore('engines', () => {
       state.options = parseOptionsList(id.options);
 
       const driver: CapabilityProbeDriver = {
-        async prepare(timeoutMs) {
+        async prepare(timeoutMs, commands = []) {
           if (!isCurrent() || !engine) throw new DOMException('Aborted', 'AbortError');
+          for (const cmd of commands) engine.send(cmd);
           engine.send('ucinewgame');
           await withProbeTimeout(engine.ready(), timeoutMs);
         },
@@ -1193,12 +1198,17 @@ export const useEngines = defineStore('engines', () => {
         },
       };
 
-      const { clockProbe, nodesProbe } = await runCapabilityProbes(driver);
+      const { clockProbe, nodesProbe, chess960Probe } = await runCapabilityProbes(
+        driver,
+        undefined,
+        declaresChess960(state.options),
+      );
       if (!isCurrent()) return state;
 
       state.source = 'browser';
       state.clockProbe = clockProbe;
       state.nodesProbe = nodesProbe;
+      if (chess960Probe) state.chess960Probe = chess960Probe;
       state.state = 'done';
       persistEngineInspection(e.id, e.sha256, state);
     } catch (err) {

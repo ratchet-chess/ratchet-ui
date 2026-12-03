@@ -11,11 +11,16 @@ const NODES_WAIT_MS = 30_000;
 /** how long past its clock an engine may stay silent before the referee stops waiting; the flag is judged at the move */
 const SILENT_GRACE_MS = 5_000;
 
-/** the UCI `position` command for a game as it stands */
+/**
+ * the UCI `position` command for a game as it stands; a Chess960 game always sends its start in
+ * Shredder-FEN, start 518 included
+ */
 function positionCommand(game: Game): string {
-  const from = game.startFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -')
-    ? 'startpos'
-    : `fen ${game.startFen}`;
+  const from =
+    game.rules === 'standard' &&
+    game.startFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -')
+      ? 'startpos'
+      : `fen ${game.startFen}`;
   return game.uci.length > 0 ? `${from} moves ${game.uci.join(' ')}` : from;
 }
 

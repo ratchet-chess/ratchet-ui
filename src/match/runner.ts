@@ -1,5 +1,6 @@
 import type { Color, SquareName } from 'chessops/types';
 import { pgnTimeControl, type Clock, type TimeControl } from '../chess/clock.ts';
+import { UCI_CHESS960_ON } from '../chess/chess960.ts';
 import { Game, type Outcome } from '../chess/game.ts';
 import type { Opening } from '../books/opening.ts';
 import type { Info } from '../engine/info.ts';
@@ -159,7 +160,7 @@ function pvToSan(game: Game, s: SideSearch | null): string[] {
   const fen = game.fens[s.ply];
   if (!fen) return [];
   try {
-    return new Game(fen).lineSan(s.pv, 8);
+    return new Game(fen, game.rules).lineSan(s.pv, 8);
   } catch {
     return [];
   }
@@ -485,7 +486,7 @@ export class Run {
     const key = `${pair.pair}.${n}`;
     const live: LiveGame = { pair: pair.pair, game: n, white, black, plies: 0, last: '' };
     this.state.live.push(live);
-    const game = new Game(opening?.fen);
+    const game = new Game(opening?.fen, this.config.rules);
     for (const m of opening?.moves ?? []) game.play(m);
     const book = game.san.length;
     const session: LiveSession = {
@@ -550,6 +551,7 @@ export class Run {
         try {
           await withStartTimeout(engine.identify(), startTimeoutMs, e.name);
           if (this.stopped()) throw new Error('stopped');
+          if (this.config.rules === 'chess960') engine.send(UCI_CHESS960_ON);
           engine.send('ucinewgame');
           await withStartTimeout(engine.ready(), startTimeoutMs, e.name);
           if (this.stopped()) throw new Error('stopped');

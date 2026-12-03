@@ -114,7 +114,7 @@ function matchesCapability(insp: EngineInspection | undefined, cap: CapabilityFi
     case 'nps':
       return c.reportsNps === true;
     case 'chess960':
-      return c.chess960;
+      return c.chess960 === 'pass';
     case 'inspected':
       return c.inspected;
   }

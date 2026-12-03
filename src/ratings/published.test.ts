@@ -96,6 +96,7 @@ async function makeBundle(
     entrants: [a, b],
     control: '10+0.1',
     book: '8moves_v3.pgn',
+    rules: 'standard',
     adjudication: null,
     concurrency: 2,
     seed: 1,

@@ -134,3 +134,57 @@ describe('Game', () => {
     for (const line of pgn.split('\n')) expect(line.length).toBeLessThanOrEqual(79);
   });
 });
+
+describe('Game under Chess960', () => {
+  // start 0 with White's queen side cleared: king g1, rooks f1 and h1
+  const cleared = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/5RKR w HFhf - 0 1';
+
+  it('keeps its start and every FEN in Shredder-FEN', () => {
+    const g = new Game('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'chess960');
+    expect(g.startFen).toBe('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1');
+    playAll(g, 'e2e4');
+    expect(g.fen).toBe('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b HAha - 0 1');
+    expect(g.fens).toEqual([g.startFen, g.fen]);
+  });
+
+  it('castles only as the king taking its own rook, and writes it so', () => {
+    const g = new Game(cleared, 'chess960');
+    expect(g.play('g1e1')).toBe(false);
+    playAll(g, 'g1f1');
+    expect(g.uci).toEqual(['g1f1']);
+    expect(g.san).toEqual(['O-O-O']);
+    expect(g.fen.split(' ')[0]).toBe('bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/2KR3R');
+  });
+
+  it("refuses a king's two-file move that standard chess would read as a castle", () => {
+    const g = new Game('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQK2R w HAha - 0 1', 'chess960');
+    expect(g.play('e1g1')).toBe(false);
+    playAll(g, 'e1h1');
+    expect(g.san).toEqual(['O-O']);
+  });
+
+  it('gives chessground the king-takes-rook square', () => {
+    const g = new Game(cleared, 'chess960');
+    expect(g.dests().get('g1')).toEqual(['f1']);
+  });
+
+  it('steps back, undoes and reads a line with king-takes-rook castling', () => {
+    const g = new Game(cleared, 'chess960');
+    playAll(g, 'g1f1 e7e5');
+    expect(g.positionAt(1).lastMove).toEqual(['g1', 'f1']);
+    expect(g.positionAt(1).fen).toBe(g.fens[1]);
+    expect(g.undo(1)).toBe(1);
+    expect(g.fen).toBe(g.fens[1]);
+    expect(new Game(cleared, 'chess960').lineSan(['g1f1', 'e7e5'])).toEqual(['O-O-O', 'e5']);
+    expect(new Game(cleared, 'chess960').lineSan(['g1e1', 'e7e5'])).toEqual([]);
+  });
+
+  it('names the variant and its start in PGN, the standard start included', () => {
+    const g = new Game('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1', 'chess960');
+    const pgn = g.pgn({});
+    expect(pgn).toContain('[Variant "Chess960"]');
+    expect(pgn).toContain('[SetUp "1"]');
+    expect(pgn).toContain('[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1"]');
+    expect(new Game().pgn({})).not.toContain('Variant');
+  });
+});

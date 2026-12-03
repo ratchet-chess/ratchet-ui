@@ -327,6 +327,7 @@ async function submit(queueNow: boolean): Promise<void> {
         minElo: r.minElo !== null ? Math.round(r.minElo) : null,
         book: r.book,
       })),
+      rules: 'standard',
       adjudication: choiceToAdjudication(adjudicationChoice.value),
       concurrency: concurrency.value,
       paired: paired.value,

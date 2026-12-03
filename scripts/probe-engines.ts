@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { parseInfo } from '../src/engine/info.ts';
 import {
   ProbeTimeoutError,
+  declaresChess960,
   isStaticEngineProbe,
   parseOptionsList,
   runCapabilityProbes,
@@ -188,8 +189,9 @@ async function probeWasmFile(wasmPath: string, wasmName: string): Promise<Static
   let session = started.session;
   try {
     const driver: CapabilityProbeDriver = {
-      async prepare(timeoutMs) {
+      async prepare(timeoutMs, commands = []) {
         const rp = session.waitLines((l) => l.trim() === 'readyok', timeoutMs);
+        for (const cmd of commands) session.send(cmd);
         session.send('ucinewgame');
         session.send('isready');
         const r = await rp;
@@ -217,13 +219,18 @@ async function probeWasmFile(wasmPath: string, wasmName: string): Promise<Static
       },
     };
 
-    const { clockProbe, nodesProbe } = await runCapabilityProbes(driver);
+    const { clockProbe, nodesProbe, chess960Probe } = await runCapabilityProbes(
+      driver,
+      undefined,
+      declaresChess960(started.options),
+    );
     return staticProbeFromResults({
       idName: started.idName,
       idAuthor: started.idAuthor,
       options: started.options,
       nodesProbe,
       clockProbe,
+      ...(chess960Probe ? { chess960Probe } : {}),
     });
   } finally {
     session.terminate();
@@ -285,6 +292,7 @@ export async function probeCommand(
         `nodes:${res.goNodes}`,
         `clock:${res.clock}`,
         res.reportsNps ? 'nps' : 'no-nps',
+        ...(res.chess960 ? [`chess960:${res.chess960}`] : []),
         `${res.options.length} opts`,
       ].join(' ');
       console.log(`  [${i + 1}/${targets.length}] ${e.id} -> ${flags}`);

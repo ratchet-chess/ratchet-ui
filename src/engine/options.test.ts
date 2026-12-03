@@ -91,6 +91,9 @@ describe('UCI option parser', () => {
     expect(isHiddenPlayOption(clearHash)).toBe(true);
     expect(isHiddenPlayOption(syzygy)).toBe(true);
     expect(isHiddenPlayOption(debugLog)).toBe(true);
+    expect(isHiddenPlayOption(mustParse('option name UCI_Chess960 type check default false'))).toBe(
+      true,
+    );
     const grouped = groupPlayOptions(opts);
     expect(grouped.strength.map((o) => o.name)).toEqual([
       'UCI_LimitStrength',

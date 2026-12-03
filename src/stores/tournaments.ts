@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, reactive, ref } from 'vue';
+import { chess960Opening } from '../books/opening.ts';
+import { CHESS960_STARTS } from '../chess/chess960.ts';
 import { resolveControl } from '../chess/clock.ts';
 import type { TournamentConfig } from '../match/format.ts';
 import { configOf, gamesOf, pairsOf } from '../match/records.ts';
@@ -244,8 +246,13 @@ export const useTournaments = defineStore('tournaments', () => {
     try {
       await removeFile(path, 'end.json');
       run = new Run(config, players, control, item.state, {
-        opening: async (pair) =>
-          config.book ? books.openingAt(config.book, pick(config.seed, pair)) : undefined,
+        opening: async (pair) => {
+          const u = pick(config.seed, pair);
+          if (config.book) return books.openingAt(config.book, u);
+          return config.rules === 'chess960'
+            ? chess960Opening(Math.floor(u * CHESS960_STARTS))
+            : undefined;
+        },
         workerUrl: async (entrant) => {
           const entry = engines.list.find((e) => e.id === entrant.id);
           return entry ? engines.ensureWorkerUrl(entry) : entrant.workerUrl;

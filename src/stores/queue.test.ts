@@ -13,6 +13,7 @@ function q(id: string, queued: number | null, over: Partial<TournamentConfig> = 
       entrants: ['x-1', 'y-2'],
       control: '10+0.1',
       book: '',
+      rules: 'standard',
       adjudication: null,
       concurrency: 4,
       seed: 1,
