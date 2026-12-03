@@ -8,6 +8,7 @@ import { X } from '@lucide/vue';
 import type { Color, Role } from 'chessops/types';
 import { computed, ref, watch } from 'vue';
 import Segmented from '../../components/Segmented.vue';
+import type { BookSearch } from '../../books/opening.ts';
 import { searchOpenings } from '../../chess/openings.ts';
 import {
   ODDS,
@@ -91,6 +92,62 @@ const bookList = computed(() => {
   return books.usable.filter((b) => !q || b.id.toLowerCase().includes(q));
 });
 const bookOn = computed(() => (s.source.value.kind === 'book' ? s.source.value.id : ''));
+/** the chosen book, when its openings can be searched by their moves */
+const pgnOn = computed(() => books.usable.find((b) => b.id === bookOn.value && b.format === 'pgn'));
+const pickOn = computed(() =>
+  s.source.value.kind === 'book' ? (s.source.value.pick?.index ?? -1) : -1,
+);
+
+const BOOK_MODES = [
+  { value: 'random', label: 'Random each game' },
+  { value: 'pick', label: 'Pick one' },
+] as const;
+const bookMode = ref<'random' | 'pick'>(pickOn.value >= 0 ? 'pick' : 'random');
+function setBookMode(mode: 'random' | 'pick'): void {
+  bookMode.value = mode;
+  if (mode === 'random' && bookOn.value) s.loadBook(bookOn.value);
+}
+
+const BOOK_ROWS = 60;
+/** opens on the picked opening, by its number, so it shows chosen */
+const lineQuery = ref(pickOn.value >= 0 ? `#${pickOn.value + 1}` : '');
+const lines = ref<BookSearch | null>(null);
+const linesError = ref('');
+const searching = ref(false);
+/** each search's number; a search that is no longer the latest stops */
+let searchRun = 0;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  [bookOn, lineQuery, bookMode],
+  ([book], [before]) => {
+    clearTimeout(searchTimer);
+    const run = ++searchRun;
+    // one book's hits are never picked under another's name
+    if (book !== before) lines.value = null;
+    searching.value = false;
+    const id = pgnOn.value?.id;
+    if (!id || bookMode.value !== 'pick') return;
+    searching.value = true;
+    searchTimer = setTimeout(() => {
+      books
+        .search(id, lineQuery.value, BOOK_ROWS, () => run !== searchRun)
+        .then((found) => {
+          if (run !== searchRun || !found) return;
+          lines.value = found;
+          linesError.value = '';
+        })
+        .catch((e: unknown) => {
+          if (run !== searchRun) return;
+          lines.value = null;
+          linesError.value = e instanceof Error ? e.message : String(e);
+        })
+        .finally(() => {
+          if (run === searchRun) searching.value = false;
+        });
+    }, 200);
+  },
+  { immediate: true },
+);
 
 const OPENING_ROWS = 60;
 const openingQuery = ref('');
@@ -110,7 +167,7 @@ const ROLE_NAMES: Record<Role, string> = {
   knight: 'knight',
   pawn: 'pawn',
 };
-const editable = computed(() => s.source.value.kind !== 'book');
+const editable = computed(() => !s.drawsFrom.value);
 
 const CASTLES = [
   { right: 'K', label: 'White O-O' },
@@ -257,6 +314,56 @@ const balance = computed(() => balanceText(s.setup.value));
                   No match
                 </div>
               </div>
+              <template v-if="pgnOn">
+                <Segmented
+                  class="mt-2"
+                  size="sm"
+                  :options="BOOK_MODES"
+                  :model-value="bookMode"
+                  @update:model-value="setBookMode"
+                />
+                <template v-if="bookMode === 'pick'">
+                  <input
+                    v-model="lineQuery"
+                    type="text"
+                    class="field-sm num mt-2 w-full"
+                    placeholder="Moves, such as d4 Nf6 c4, or #1042"
+                    aria-label="Search the book's openings"
+                  />
+                  <div class="mt-1.5 max-h-48 overflow-auto rounded-md border border-line">
+                    <button
+                      v-for="h in lines?.hits ?? []"
+                      :key="h.index"
+                      type="button"
+                      class="row flex w-full items-baseline gap-2 px-2 py-1 text-left text-dense"
+                      :class="pickOn === h.index ? 'bg-chosen' : ''"
+                      :title="`#${h.index + 1} ${h.opening.label}`"
+                      @click="s.pickBook(pgnOn.id, h)"
+                    >
+                      <span class="num shrink-0 text-small text-faint">#{{ h.index + 1 }}</span>
+                      <span class="num truncate">{{ h.opening.label }}</span>
+                    </button>
+                    <div v-if="linesError" class="px-2 py-1 text-dense text-bad">
+                      {{ linesError }}
+                    </div>
+                    <div
+                      v-else-if="searching && !lines?.hits.length"
+                      class="px-2 py-1 text-dense text-faint"
+                    >
+                      Searching…
+                    </div>
+                    <div
+                      v-else-if="lines && lines.hits.length === 0"
+                      class="px-2 py-1 text-dense text-faint"
+                    >
+                      No line starts with these moves
+                    </div>
+                    <div v-else-if="lines?.more" class="px-2 py-1 text-small text-faint">
+                      More match — type more moves to narrow
+                    </div>
+                  </div>
+                </template>
+              </template>
             </template>
           </template>
 

@@ -53,6 +53,23 @@ describe('useStart', () => {
     expect(s.summary.value).toMatchObject({ text: '8moves_v3.pgn', bad: false });
   });
 
+  it('starts every game from a picked book opening, until an edit makes it a position', () => {
+    const s = useStart();
+    s.loadBook('8moves_v3.pgn');
+    expect(s.drawsFrom.value).toBe('8moves_v3.pgn');
+    const opening = { fen: undefined, moves: ['e2e4', 'c7c5'], label: 'e4 c5' };
+    s.pickBook('8moves_v3.pgn', { index: 1041, opening });
+    expect(s.drawsFrom.value).toBe('');
+    expect(s.summary.value).toMatchObject({ text: '8moves_v3.pgn #1042', note: 'e4 c5' });
+    expect(s.opening.value).toEqual({ ...opening, label: '8moves_v3.pgn #1042' });
+    expect(s.setup.value.board).toBe('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR');
+    s.press('a7', 'erase', false);
+    expect(s.source.value).toEqual({ kind: 'position', from: '8moves_v3.pgn #1042' });
+    expect(s.opening.value?.moves).toEqual([]);
+    s.loadBook('8moves_v3.pgn');
+    expect(s.opening.value).toBeNull();
+  });
+
   it('reads a pasted FEN, or says why not and keeps the setup', () => {
     const s = useStart();
     expect(s.paste('not a fen')).toBe('the board field is malformed');

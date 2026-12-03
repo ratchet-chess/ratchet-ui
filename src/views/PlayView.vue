@@ -175,11 +175,11 @@ const engineSide = computed<Color>(() =>
 
 /** whether the main board edits the start: the Start panel is open on a setup it holds */
 const editingStart = computed(
-  () => panel.value === 'start' && !locked.value && start.source.value.kind !== 'book',
+  () => panel.value === 'start' && !locked.value && !start.drawsFrom.value,
 );
 
-/** the book a New game draws from, if the start is one */
-const startBook = computed(() => (start.source.value.kind === 'book' ? start.source.value.id : ''));
+/** the book a New game draws a random opening from, if the start is one */
+const startBook = computed(() => start.drawsFrom.value);
 /** one opening drawn from the start's book for setup to show; New game draws its own */
 const bookSample = shallowRef<Opening | undefined>();
 watch(
@@ -271,10 +271,7 @@ const board = computed(() => {
   const snap = g.positionAt(currentPly.value);
   // a book's opening is drawn at New game, so setup starts no game by a drag then; nor while the
   // start cannot be played
-  const fromBook =
-    startingBook.value ||
-    (phase.value === 'setup' &&
-      (start.source.value.kind === 'book' || start.opening.value === null));
+  const fromBook = startingBook.value || (phase.value === 'setup' && start.opening.value === null);
   const mover = fromBook ? undefined : play.personToMove();
   return {
     fen: snap.fen,
@@ -452,8 +449,8 @@ const sides = computed(() => {
 async function newGame(): Promise<void> {
   if (startingBook.value || phase.value === 'starting') return;
   promoting.value = null;
-  const from = start.source.value;
-  if (from.kind !== 'book') {
+  const book = start.drawsFrom.value;
+  if (!book) {
     const o = start.opening.value;
     if (o === null) return;
     await play.start(o);
@@ -462,9 +459,9 @@ async function newGame(): Promise<void> {
   startingBook.value = true;
   let picked;
   try {
-    picked = await books.randomOpening(from.id);
+    picked = await books.randomOpening(book);
   } catch (e) {
-    error.value = `No opening from ${from.id}: ${e instanceof Error ? e.message : String(e)}`;
+    error.value = `No opening from ${book}: ${e instanceof Error ? e.message : String(e)}`;
     return;
   } finally {
     startingBook.value = false;

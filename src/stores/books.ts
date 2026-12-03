@@ -7,6 +7,8 @@ import {
   checkBook,
   indexBook,
   openingAt as openingAt_,
+  searchBook,
+  type BookSearch,
   type Opening,
 } from '../books/opening.ts';
 import { readText, removeFile, removeFolder, writeStream, writeText } from '../storage/opfs.ts';
@@ -33,6 +35,7 @@ export interface UserBook {
 /** a book that Play and Tourneys can draw openings from */
 export interface UsableBook {
   id: string;
+  format: 'epd' | 'pgn';
   positions: number;
 }
 
@@ -329,11 +332,10 @@ export const useBooks = defineStore('books', () => {
     await estimate();
   }
 
-  /**
-   * An opening of a downloaded book, chosen by `u` in [0, 1): the same `u` gives the same opening, so
-   * a pair's two games share one. The book's index is built on first use.
-   */
-  async function openingAt(id: string, u: number): Promise<Opening> {
+  /** a book's file, its format and its index of opening starts, built on first use */
+  async function opened(
+    id: string,
+  ): Promise<{ file: File; format: 'epd' | 'pgn'; starts: Uint32Array }> {
     const listedBook = list.find((b) => b.id === id);
     const book = listedBook ?? user.value.find((b) => b.id === id);
     if (!book) throw new Error(`no book ${id} in this browser`);
@@ -349,14 +351,33 @@ export const useBooks = defineStore('books', () => {
       });
       index = built;
     }
-    const starts = await index;
+    return { file, format: book.format, starts: await index };
+  }
+
+  /**
+   * An opening of a downloaded book, chosen by `u` in [0, 1): the same `u` gives the same opening, so
+   * a pair's two games share one. The book's index is built on first use.
+   */
+  async function openingAt(id: string, u: number): Promise<Opening> {
+    const { file, format, starts } = await opened(id);
     if (starts.length === 0) throw new Error(`${id} holds no openings`);
     return openingAt_(
       file,
-      book.format,
+      format,
       starts,
       Math.min(starts.length - 1, Math.floor(u * starts.length)),
     );
+  }
+
+  /** the openings of a book that a query finds, as `searchBook` reads it; null once stale */
+  async function search(
+    id: string,
+    query: string,
+    limit: number,
+    stale?: () => boolean,
+  ): Promise<BookSearch | null> {
+    const { file, format, starts } = await opened(id);
+    return searchBook(file, format, starts, query, limit, stale);
   }
 
   /** a random opening from a downloaded book */
@@ -384,5 +405,6 @@ export const useBooks = defineStore('books', () => {
     mergeList,
     openingAt,
     randomOpening,
+    search,
   };
 });

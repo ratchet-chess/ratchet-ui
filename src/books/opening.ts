@@ -180,3 +180,99 @@ export async function checkBook(
   }
   progress?.(starts.length);
 }
+
+/** an opening a book search found: its number in the book, from 0, and the opening */
+export interface BookHit {
+  index: number;
+  opening: Opening;
+}
+
+/** what a book search found: its first hits, and whether more match */
+export interface BookSearch {
+  hits: BookHit[];
+  more: boolean;
+}
+
+/**
+ * The moves of PGN text as bare SAN: tag lines, comments, variations, NAGs, move numbers, results
+ * and the `+ # ! ?` marks go. Movetext may wrap mid-move, so a caller compares these tokens.
+ */
+export function sanTokens(text: string): string[] {
+  let t = text
+    .replaceAll(/^\[.*$/gm, ' ')
+    .replaceAll(/\{[^}]*\}/g, ' ')
+    .replaceAll(/;[^\n]*/g, ' ');
+  // innermost variations first, so nested ones go too
+  for (let prev = ''; prev !== t;) {
+    prev = t;
+    t = t.replaceAll(/\([^()]*\)/g, ' ');
+  }
+  return (
+    t
+      .replaceAll(/\$\d+/g, ' ')
+      .replaceAll(/\d+\.(?:\.\.)?/g, ' ')
+      .split(/\s+/)
+      .map((w) => w.replaceAll(/[+#!?]/g, ''))
+      // a move number typed without its dot is no move
+      .filter((w) => w !== '' && !/^(?:1-0|0-1|1\/2-1\/2|\*|\d+)$/.test(w))
+  );
+}
+
+/** whether a line's moves start with the query's; its last move may be typed in part */
+function startsWith(moves: readonly string[], query: readonly string[]): boolean {
+  return query.every((q, k) => {
+    const m = moves[k];
+    if (m === undefined) return false;
+    return k === query.length - 1 ? m.startsWith(q) : m === q;
+  });
+}
+
+/**
+ * The openings of a PGN book whose moves start with `query`'s, as `1. d4 Nf6 2. c4` or `d4 Nf6
+ * c4`; its last move may be in part. `#123` finds that opening alone. An empty query
+ * lists the first openings. Reads a slice at a time, lets the page draw between slices, and stops
+ * at `limit` hits, or with null once `stale` says a newer search has begun.
+ */
+export async function searchBook(
+  book: Blob,
+  format: 'epd' | 'pgn',
+  starts: Uint32Array,
+  query: string,
+  limit: number,
+  stale: () => boolean = () => false,
+): Promise<BookSearch | null> {
+  const end = (k: number) => starts[k + 1] ?? book.size;
+  const number = /^#\s*(\d+)$/.exec(query.trim());
+  if (number) {
+    const i = Number(number[1]) - 1;
+    if (i < 0 || i >= starts.length) return { hits: [], more: false };
+    return { hits: [{ index: i, opening: await openingAt(book, format, starts, i) }], more: false };
+  }
+  const want = format === 'pgn' ? sanTokens(query) : [];
+  const hits: BookHit[] = [];
+  const decoder = new TextDecoder();
+  let sliceStart = performance.now();
+  let i = 0;
+  while (i < starts.length) {
+    const from = starts[i] ?? 0;
+    let j = i + 1;
+    while (j < starts.length && (starts[j] ?? 0) - from < CHECK_READ) j++;
+    const bytes = new Uint8Array(await book.slice(from, end(j - 1)).arrayBuffer());
+    if (stale()) return null;
+    for (let k = i; k < j; k++) {
+      if (performance.now() - sliceStart > CHECK_SLICE) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        if (stale()) return null;
+        sliceStart = performance.now();
+      }
+      const text = decoder.decode(bytes.subarray((starts[k] ?? 0) - from, end(k) - from));
+      if (want.length > 0 && !startsWith(sanTokens(text), want)) continue;
+      if (hits.length === limit) return { hits, more: true };
+      hits.push({ index: k, opening: readOpening(text, format, k) });
+    }
+    i = j;
+  }
+  return { hits, more: false };
+}

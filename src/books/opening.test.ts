@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookFormat, checkBook, indexBook, openingAt } from './opening.ts';
+import { bookFormat, checkBook, indexBook, openingAt, sanTokens, searchBook } from './opening.ts';
 
 const EPD = [
   'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - hmvc 0; fmvn 1;',
@@ -119,5 +119,69 @@ describe('openingAt', () => {
     const book = new Blob([PGN]);
     const o = await openingAt(book, 'pgn', await indexBook(book, 'pgn'), 0);
     expect(o).toEqual({ fen: undefined, moves: ['e2e4', 'e7e5', 'g1f3'], label: 'e4 e5 Nf3' });
+  });
+});
+
+describe('searchBook', () => {
+  const BOOK = `[Event "?"]
+[Eco "A07"]
+
+1. Nf3 d5 2. g3 c6 3. Bg2 Nf6 4. d3 Bg4 5. h3 Bh5 6. b3 e6 7. Bb2 Qa5+ 8.
+Qd2 Qxd2+ 1/2-1/2
+
+[Event "?"]
+
+1. d4 Nf6 2. c4 e6 {a comment} 3. Nf3 (3. Nc3 Bb4) b6 1/2-1/2
+
+[Event "?"]
+
+1. d4 d5 *
+`;
+  const search = async (query: string, limit = 10) => {
+    const book = new Blob([BOOK]);
+    const found = await searchBook(book, 'pgn', await indexBook(book, 'pgn'), query, limit);
+    return found && { indexes: found.hits.map((h) => h.index), more: found.more };
+  };
+
+  it('reads bare moves from wrapped movetext, without numbers, marks, comments or variations', () => {
+    expect(sanTokens('7. Bb2 Qa5+ 8.\nQd2 Qxd2+ 1/2-1/2')).toEqual(['Bb2', 'Qa5', 'Qd2', 'Qxd2']);
+    expect(sanTokens('1. d4 {x} Nf6 (1... d5 (2. c4)) 2. c4!? $1 *')).toEqual(['d4', 'Nf6', 'c4']);
+  });
+
+  it('finds the lines that start with the moves, numbered or not', async () => {
+    expect(await search('d4')).toEqual({ indexes: [1, 2], more: false });
+    expect(await search('1. d4 Nf6 2. c4')).toEqual({ indexes: [1], more: false });
+    expect(await search('1. d4 Nf6 2')).toEqual({ indexes: [1], more: false });
+    expect(await search('Nf6')).toEqual({ indexes: [], more: false });
+  });
+
+  it('matches a move across a wrapped line and past a check mark', async () => {
+    expect(await search('Nf3 d5 g3 c6 Bg2 Nf6 d3 Bg4 h3 Bh5 b3 e6 Bb2 Qa5+ Qd2')).toEqual({
+      indexes: [0],
+      more: false,
+    });
+  });
+
+  it('takes the last move in part, as it is typed', async () => {
+    expect(await search('d4 N')).toEqual({ indexes: [1], more: false });
+  });
+
+  it('finds an opening by its number, and says when more match than it lists', async () => {
+    expect(await search('#3')).toEqual({ indexes: [2], more: false });
+    expect(await search('#9')).toEqual({ indexes: [], more: false });
+    expect(await search('', 2)).toEqual({ indexes: [0, 1], more: true });
+  });
+
+  it('gives each hit its opening, as a game would start from it', async () => {
+    const book = new Blob([BOOK]);
+    const found = await searchBook(book, 'pgn', await indexBook(book, 'pgn'), 'd4 d5', 5);
+    expect(found?.hits[0]?.opening).toMatchObject({ moves: ['d2d4', 'd7d5'], label: 'd4 d5' });
+  });
+
+  it('gives up once a newer search has begun', async () => {
+    const book = new Blob([BOOK]);
+    expect(await searchBook(book, 'pgn', await indexBook(book, 'pgn'), 'd4', 5, () => true)).toBe(
+      null,
+    );
   });
 });

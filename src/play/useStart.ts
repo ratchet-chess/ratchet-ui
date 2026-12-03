@@ -2,7 +2,8 @@ import { makeBoardFen, parseBoardFen } from 'chessops/fen';
 import { ROLES, type Color, type Role } from 'chessops/types';
 import { parseSquare } from 'chessops/util';
 import { computed, ref } from 'vue';
-import type { Opening } from '../books/opening.ts';
+import type { BookHit, Opening } from '../books/opening.ts';
+import { Game } from '../chess/game.ts';
 import type { NamedOpening } from '../chess/openings.ts';
 import {
   ODDS,
@@ -26,14 +27,16 @@ export type EditTool = 'drag' | 'erase' | `${Color} ${Role}`;
 
 /**
  * Where Play's next game starts. Standard, odds and an edited position are fixed setups that the
- * editor holds; a book draws a new opening at each New game; a named opening is its position.
+ * editor holds; a book draws a new opening at each New game, unless one of its openings is picked;
+ * a named opening is its position.
  */
 export type StartSource =
   | { kind: 'standard' }
   | { kind: 'odds'; odds: OddsId; giver: Color }
   /** a position edited or pasted; `from` names what it was edited from */
   | { kind: 'position'; from: string }
-  | { kind: 'book'; id: string }
+  /** `pick` is the one opening every game starts from; without it, each draws its own */
+  | { kind: 'book'; id: string; pick?: BookHit }
   | { kind: 'opening'; opening: NamedOpening };
 
 /** what the Start row shows: the source, and a line under it */
@@ -59,6 +62,9 @@ export function balanceText(setup: StartSetup): string {
 /** the label of an odds preset, as `Knight odds` */
 const oddsLabel = (id: OddsId) => `${ODDS.find((o) => o.id === id)?.label ?? id} odds`;
 
+/** a book's opening as a reader names it: `8moves_v3.pgn #1042`, numbered from 1 */
+const pickName = (id: string, pick: BookHit) => `${id} #${pick.index + 1}`;
+
 /** the start of Play's next game, and the setup its editor holds */
 export function useStart() {
   const source = ref<StartSource>({ kind: 'standard' });
@@ -67,6 +73,12 @@ export function useStart() {
 
   /** whether the start is a setup the editor holds, rather than a book or a named opening */
   const fixed = computed(() => ['standard', 'odds', 'position'].includes(source.value.kind));
+
+  /** the book each New game draws a random opening from; empty when the start is fixed */
+  const drawsFrom = computed(() => {
+    const s = source.value;
+    return s.kind === 'book' && !s.pick ? s.id : '';
+  });
 
   /** why no game can start from the start, as a reader sees it; empty when one can */
   const error = computed(() => (fixed.value ? startError(setup.value) : ''));
@@ -101,7 +113,9 @@ export function useStart() {
         };
       }
       case 'book':
-        return { ...base, text: s.id, note: 'Random opening each game' };
+        return s.pick
+          ? { ...base, text: pickName(s.id, s.pick), note: s.pick.opening.label }
+          : { ...base, text: s.id, note: 'Random opening each game' };
       case 'opening':
         return { ...base, text: s.opening.name, note: s.opening.eco };
     }
@@ -113,7 +127,8 @@ export function useStart() {
     if (s.kind === 'odds') return oddsLabel(s.odds);
     if (s.kind === 'opening') return s.opening.name;
     if (s.kind === 'standard') return 'Standard';
-    return s.kind === 'position' ? s.from : '';
+    if (s.kind === 'book') return s.pick ? pickName(s.id, s.pick) : s.id;
+    return s.from;
   }
 
   function loadStandard(): void {
@@ -130,18 +145,26 @@ export function useStart() {
     source.value = { kind: 'book', id };
   }
 
+  /** starts every game from one opening of a book; the editor holds the position it ends in */
+  function pickBook(id: string, pick: BookHit): void {
+    const g = new Game(pick.opening.fen);
+    for (const uci of pick.opening.moves) g.play(uci);
+    source.value = { kind: 'book', id, pick };
+    setup.value = setupOf(g.fen);
+  }
+
   function loadOpening(opening: NamedOpening): void {
     source.value = { kind: 'opening', opening };
     setup.value = setupOf(opening.epd);
   }
 
   /**
-   * Sets the editor's setup. An edit of the standard start or a named opening becomes a position;
-   * an edit of odds stays odds, marked edited.
+   * Sets the editor's setup. An edit of the standard start, a named opening or a book's picked
+   * opening becomes a position; an edit of odds stays odds, marked edited.
    */
   function edit(next: StartSetup): void {
     const s = source.value;
-    if (s.kind === 'standard' || s.kind === 'opening')
+    if (s.kind === 'standard' || s.kind === 'opening' || s.kind === 'book')
       source.value = { kind: 'position', from: describe() };
     setup.value = next;
   }
@@ -187,12 +210,14 @@ export function useStart() {
 
   /**
    * The opening a game starts from: undefined for the standard start; null while no game can
-   * start, or for a book, whose opening is drawn at New game.
+   * start, or for a book that draws its opening at New game.
    */
   const opening = computed<Opening | undefined | null>(() => {
     const s = source.value;
     if (s.kind === 'standard') return undefined;
-    if (s.kind === 'book' || error.value) return null;
+    if (s.kind === 'book')
+      return s.pick ? { ...s.pick.opening, label: pickName(s.id, s.pick) } : null;
+    if (error.value) return null;
     // the line under the moves reads `from <label>`
     let label = summary.value.text;
     if (s.kind === 'opening') label = `${s.opening.eco} ${s.opening.name}`;
@@ -205,12 +230,14 @@ export function useStart() {
     source,
     setup,
     fixed,
+    drawsFrom,
     error,
     summary,
     opening,
     loadStandard,
     loadOdds,
     loadBook,
+    pickBook,
     loadOpening,
     edit,
     clear,
