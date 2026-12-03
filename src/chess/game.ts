@@ -4,10 +4,16 @@ import { INITIAL_FEN, makeBoardFen, makeFen, parseFen } from 'chessops/fen';
 import { makeSanAndPlay } from 'chessops/san';
 import type { Color, Move, SquareName } from 'chessops/types';
 import { kingCastlesTo, makeSquare, makeUci, opposite, parseUci } from 'chessops/util';
-import { shredderFen } from './chess960.ts';
+import { shredderFen, standardCastling } from './chess960.ts';
 
 /** the rules a game is played under: standard chess, or Chess960 from any of its starts */
 export type Rules = 'standard' | 'chess960';
+
+/** each rules as a Rules choice names them, standard chess first */
+export const RULES_OPTIONS: readonly { value: Rules; label: string }[] = [
+  { value: 'standard', label: 'Chess' },
+  { value: 'chess960', label: 'Chess960' },
+];
 
 /** How a game ended. */
 export interface Outcome {
@@ -19,20 +25,6 @@ export interface Outcome {
 }
 
 const win = (color: Color): Outcome['result'] => (color === 'white' ? '1-0' : '0-1');
-
-/** whether each castling right of `pos` has its king on e1 or e8 and its rook in that corner */
-function standardCastling(pos: Chess): boolean {
-  for (const color of ['white', 'black'] as const) {
-    const back = color === 'white' ? 0 : 56;
-    for (const side of ['a', 'h'] as const) {
-      const rook = pos.castles.rook[color][side];
-      if (rook === undefined) continue;
-      if (pos.board.kingOf(color) !== back + 4 || rook !== back + (side === 'a' ? 0 : 7))
-        return false;
-    }
-  }
-  return true;
-}
 
 /**
  * One game from a start position, under standard or Chess960 rules: its moves, as UCI and as SAN,
@@ -67,7 +59,7 @@ export class Game {
   constructor(fen: string = INITIAL_FEN, rules: Rules = 'standard') {
     this.rules = rules;
     this.pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
-    this.chess960Castling = !standardCastling(this.pos);
+    this.chess960Castling = !standardCastling(this.pos.toSetup());
     if (rules === 'standard' && this.chess960Castling)
       throw new Error(
         'its castling rights are Chess960’s: standard chess castles only with the king on e1 or e8 and a rook in its corner',

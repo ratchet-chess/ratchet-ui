@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chess960Fen } from '../chess/chess960.ts';
-import { parseCollection, replay, rulesOfVariant } from './pgn.ts';
+import { parseCollection, replay } from './pgn.ts';
 
 /** the n-th game of a PGN text, which the test knows is there */
 function nth(text: string, n: number) {
@@ -67,16 +67,7 @@ describe('replay under Chess960', () => {
   const c960 = (variant: string, fen: string, moves: string) =>
     nth(`[Variant "${variant}"]\n[SetUp "1"]\n[FEN "${fen}"]\n\n${moves} *\n`, 0);
 
-  it('reads the Variant tag as other programs write it', () => {
-    expect(['Chess960', 'chess 960', 'Fischerandom', 'Fischer Random'].map(rulesOfVariant)).toEqual(
-      ['chess960', 'chess960', 'chess960', 'chess960'],
-    );
-    expect([undefined, 'Standard', 'chess'].map(rulesOfVariant)).toEqual([
-      'standard',
-      'standard',
-      'standard',
-    ]);
-    expect(rulesOfVariant('Atomic')).toBeUndefined();
+  it('refuses a variant it does not play', () => {
     expect(replay(c960('Atomic', chess960Fen(0), '')).error).toBe(
       'the variant Atomic is not supported',
     );

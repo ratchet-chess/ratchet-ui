@@ -49,6 +49,7 @@ describe('scanHeaders', () => {
         forfeit: false,
         round: '1.1',
         control: '10+0.1',
+        rules: 'standard',
       },
       {
         white: 'stash "9"',
@@ -57,9 +58,18 @@ describe('scanHeaders', () => {
         forfeit: true,
         round: '1.2',
         control: '',
+        rules: 'standard',
       },
       // a draw is never a forfeit, whatever the tag says
-      { white: 'a', black: 'b', score: 0.5, forfeit: false, round: '', control: '' },
+      {
+        white: 'a',
+        black: 'b',
+        score: 0.5,
+        forfeit: false,
+        round: '',
+        control: '',
+        rules: 'standard',
+      },
     ]);
   });
 
@@ -77,7 +87,15 @@ describe('scanHeaders', () => {
     const { games, total } = scanHeaders(bom);
     expect(total).toBe(1);
     expect(games).toEqual([
-      { white: 'a', black: 'b', score: 1, forfeit: true, round: '', control: '' },
+      {
+        white: 'a',
+        black: 'b',
+        score: 1,
+        forfeit: true,
+        round: '',
+        control: '',
+        rules: 'standard',
+      },
     ]);
   });
 });
@@ -125,5 +143,16 @@ describe('isForfeitReason', () => {
     ]) {
       expect(isForfeitReason(normal)).toBe(false);
     }
+  });
+
+  it("reads each game's rules, and keeps no game of a variant it does not play", () => {
+    const tag = (variant: string, fen: string) =>
+      `[White "a"]\n[Black "b"]\n[Result "1-0"]${variant ? `\n[Variant "${variant}"]` : ''}${fen ? `\n[SetUp "1"]\n[FEN "${fen}"]` : ''}\n\n1-0\n\n`;
+    const frc = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1';
+    const { games, total } = scanHeaders(
+      tag('', '') + tag('Chess960', '') + tag('', frc) + tag('Atomic', '') + tag('Standard', ''),
+    );
+    expect(total).toBe(5);
+    expect(games.map((g) => g.rules)).toEqual(['standard', 'chess960', 'chess960', 'standard']);
   });
 });

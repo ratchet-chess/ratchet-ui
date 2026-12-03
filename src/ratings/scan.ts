@@ -1,8 +1,10 @@
 /**
  * Reads a PGN collection's games for Ratings from their tags alone: the players, the result, the
- * Round and the time control. Moves are never parsed, so a collection of 50,000 games reads in one
- * pass over its text.
+ * Round, the time control and the rules. Moves are never parsed, so a collection of 50,000 games
+ * reads in one pass over its text.
  */
+import { rulesOfTags } from '../chess/chess960.ts';
+import type { Rules } from '../chess/game.ts';
 
 /** PGN Termination values that mean a game ended by forfeit. */
 const FORFEITS = new Set([
@@ -37,9 +39,14 @@ export interface ScannedGame {
   round: string;
   /** the TimeControl tag, or '' */
   control: string;
+  /** the rules its Variant and FEN tags give, as Games replays it */
+  rules: Rules;
 }
 
-/** a collection's finished games; games without a result or players are counted but not kept */
+/**
+ * a collection's finished games; games without a result or players, or of a variant the app does not
+ * play, are counted but not kept
+ */
 export interface Scan {
   games: ScannedGame[];
   /** games in the text, finished or not, as Games counts them */
@@ -66,7 +73,8 @@ export function scanHeaders(text: string): Scan {
     const score = SCORES[tags.Result ?? ''];
     const white = tags.White;
     const black = tags.Black;
-    if (score !== undefined && white && black) {
+    const rules = rulesOfTags(tags.Variant, tags.FEN);
+    if (score !== undefined && white && black && rules) {
       games.push({
         white: engineName(white),
         black: engineName(black),
@@ -74,6 +82,7 @@ export function scanHeaders(text: string): Scan {
         forfeit: score !== 0.5 && isForfeitTermination(tags.Termination ?? ''),
         round: tags.Round ?? '',
         control: tags.TimeControl ?? '',
+        rules,
       });
     }
     tags = null;

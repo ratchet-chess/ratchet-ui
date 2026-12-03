@@ -4,6 +4,7 @@
  * inline Elo edits, and manual add/remove controls.
  */
 import { computed, ref, watch } from 'vue';
+import type { Rules } from '../../chess/game.ts';
 import type { EngineRatingLookup } from '../../engine/filter.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import EngineCombo from './EngineCombo.vue';
@@ -12,9 +13,14 @@ import { finiteNum, sortLadder } from './setupForm.ts';
 
 const props = defineProps<{
   engines: readonly ServedEngine[];
+  /** the ratings of the setup's rules: Chess960's has no metadata to fall back on */
   ratings: ReadonlyMap<string, EngineRatingLookup>;
+  rules: Rules;
   exclude: readonly string[];
 }>();
+
+const auto = () =>
+  autoLadder(props.engines, props.ratings, new Set(props.exclude), undefined, props.rules);
 
 const ladder = defineModel<LadderRung[]>({ required: true });
 const touched = defineModel<boolean>('touched', { required: true });
@@ -31,7 +37,7 @@ const availableForLadder = computed(() => {
 });
 
 function autoFill(): void {
-  ladder.value = autoLadder(props.engines, props.ratings, new Set(props.exclude));
+  ladder.value = auto();
   touched.value = false;
 }
 
@@ -67,16 +73,14 @@ function removeRung(id: string): void {
 watch(
   [() => props.engines.length, () => props.ratings, () => props.exclude],
   () => {
-    if (!touched.value) {
-      ladder.value = autoLadder(props.engines, props.ratings, new Set(props.exclude));
-    }
+    if (!touched.value) ladder.value = auto();
   },
   { immediate: true, deep: true },
 );
 
 watch(addRungId, (id) => {
   const e = engineMap.value.get(id);
-  const refElo = e ? referenceEloOf(e, props.ratings) : null;
+  const refElo = e ? referenceEloOf(e, props.ratings, props.rules) : null;
   if (refElo) addRungElo.value = refElo.elo;
 });
 </script>
@@ -91,7 +95,11 @@ watch(addRungId, (id) => {
       <button
         type="button"
         class="btn-sm"
-        title="Select up to 12 evenly spaced rated engines from Ratings or metadata"
+        :title="
+          rules === 'chess960'
+            ? 'Select up to 12 evenly spaced engines rated in the Chess960 pool'
+            : 'Select up to 12 evenly spaced rated engines from Ratings or metadata'
+        "
         @click="autoFill"
       >
         Auto-fill
@@ -131,7 +139,12 @@ watch(addRungId, (id) => {
         </button>
       </div>
       <div v-if="sortedLadder.length === 0" class="px-2 py-2.5 text-dense text-faint">
-        No rated engines found yet. Add at least two rungs below with estimated Elos.
+        {{
+          rules === 'chess960'
+            ? 'No engine is rated in the Chess960 pool yet.'
+            : 'No rated engines found yet.'
+        }}
+        Add at least two rungs below with estimated Elos.
       </div>
     </div>
 

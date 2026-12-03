@@ -1,7 +1,8 @@
+import type { Rules } from '../../chess/game.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 import {
   ANCHOR_NAME,
-  ANCHOR_RATING,
+  DEFAULT_ANCHOR,
   type Anchor,
   type RatingList,
   type Row,
@@ -101,18 +102,23 @@ export interface PickedAnchor {
 /**
  * Resolves the next anchor name and rating when the user picks an engine (or None):
  * - None clears both name and rating (average 0).
- * - The default engine restores its default CCRL rating.
+ * - The default engine restores its default CCRL rating for the rules.
  * - An engine already rated in an anchored pool keeps its rounded rating, preserving the scale.
  * - An engine in an unanchored pool starts at 0 and asks the UI to focus the rating input.
  *
  * @param list - current rating list before the switch
  * @param nextName - chosen engine name, or null for None
+ * @param rules - the rules whose pool the anchor fixes
  * @returns next anchor name, rating, and whether the rating box should be focused
  */
-export function pickAnchor(list: RatingList, nextName: string | null): PickedAnchor {
+export function pickAnchor(
+  list: RatingList,
+  nextName: string | null,
+  rules: Rules = 'standard',
+): PickedAnchor {
   if (nextName === null) return { name: null, rating: null, needsRating: false };
   if (nextName === ANCHOR_NAME) {
-    return { name: ANCHOR_NAME, rating: ANCHOR_RATING, needsRating: false };
+    return { name: ANCHOR_NAME, rating: DEFAULT_ANCHOR[rules].rating, needsRating: false };
   }
   const row = list.rows.find((r) => r.name === nextName);
   if (list.anchored && row?.pool === 0) {
@@ -121,9 +127,17 @@ export function pickAnchor(list: RatingList, nextName: string | null): PickedAnc
   return { name: nextName, rating: 0, needsRating: true };
 }
 
-/** reference rating for an engine from CCRL default or engine metadata, else null */
-function metaRatingOf(name: string, byId: ReadonlyMap<string, ServedEngine>): number | null {
-  if (name === ANCHOR_NAME) return ANCHOR_RATING;
+/**
+ * reference rating for an engine from the rules' CCRL default or engine metadata, else null;
+ * metadata rates standard chess, so Chess960 reads only the default
+ */
+function metaRatingOf(
+  name: string,
+  byId: ReadonlyMap<string, ServedEngine>,
+  rules: Rules,
+): number | null {
+  if (name === ANCHOR_NAME) return DEFAULT_ANCHOR[rules].rating;
+  if (rules === 'chess960') return null;
   const r = byId.get(name)?.meta?.ratings?.find((x) => Number.isFinite(x.elo));
   return r ? Math.round(r.elo) : null;
 }
@@ -136,9 +150,10 @@ export function suggestedAnchorRating(
   list: RatingList,
   engines: readonly ServedEngine[],
   name: string,
+  rules: Rules = 'standard',
 ): number {
   const byId = new Map(engines.map((e) => [e.id, e]));
-  const meta = metaRatingOf(name, byId);
+  const meta = metaRatingOf(name, byId, rules);
   if (meta !== null) return meta;
   const row = list.rows.find((r) => r.name === name);
   if (list.anchored && row?.pool === 0) return Math.round(row.elo);
@@ -170,6 +185,7 @@ export function autoAnchorSet(
   list: RatingList,
   engines: readonly ServedEngine[],
   max = 8,
+  rules: Rules = 'standard',
 ): Anchor[] {
   const byId = new Map(engines.map((e) => [e.id, e]));
   const pool0 = list.rows.filter((r) => r.pool === 0 && r.bound === null);
@@ -191,7 +207,7 @@ export function autoAnchorSet(
 
   const fromMeta: Anchor[] = [];
   for (const row of candidates) {
-    const elo = metaRatingOf(row.name, byId);
+    const elo = metaRatingOf(row.name, byId, rules);
     if (elo !== null) fromMeta.push({ name: row.name, rating: elo });
   }
   if (fromMeta.length >= 2) {

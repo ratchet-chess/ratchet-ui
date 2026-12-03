@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR_NAME, ANCHOR_RATING } from '../ratings/list.ts';
+import { ANCHOR_960_RATING, ANCHOR_NAME, ANCHOR_RATING } from '../ratings/list.ts';
 import { settingsFileOf, unionOf } from './settings.ts';
 
 describe('settingsFileOf', () => {
@@ -7,6 +7,20 @@ describe('settingsFileOf', () => {
     const f = settingsFileOf({});
     expect(f.anchorName).toBe(ANCHOR_NAME);
     expect(f.anchorRating).toBe(ANCHOR_RATING);
+    expect(f.chess960Anchor).toEqual({ name: ANCHOR_NAME, rating: ANCHOR_960_RATING, set: [] });
+  });
+
+  it("keeps the Chess960 pool's anchor apart from standard chess's", () => {
+    const f = settingsFileOf({
+      anchorRating: 3000,
+      chess960Anchor: { name: null, set: [{ name: 'clover-9.1', rating: 3500 }, { name: '' }] },
+    });
+    expect(f.anchorRating).toBe(3000);
+    expect(f.chess960Anchor).toEqual({
+      name: null,
+      rating: ANCHOR_960_RATING,
+      set: [{ name: 'clover-9.1', rating: 3500 }],
+    });
   });
 
   it('keeps a cleared anchor rating or cleared anchor name as null', () => {

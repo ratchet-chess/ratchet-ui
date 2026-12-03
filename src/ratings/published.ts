@@ -302,6 +302,10 @@ export function consolidateBundles(
     if (scanned.length !== games.length) {
       reasons.push(`PGN game count (${scanned.length}) differs from games.jsonl (${games.length})`);
     }
+    // a published list rates one pool of standard chess: Chess960 waits for lists split by rules
+    if (config.rules !== 'standard' || scanned.some((g) => g.rules !== 'standard')) {
+      reasons.push('Chess960 games are not published');
+    }
     if (!options.allowDraft && checkOf('finished')?.ok !== true) {
       reasons.push('tournament is not finished');
     }

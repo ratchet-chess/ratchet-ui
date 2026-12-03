@@ -4,11 +4,13 @@
  * which every served engine that plays Chess960 reads, where X-FEN's KQkq is read by some as the
  * a and h rooks.
  */
-import { makeFen } from 'chessops/fen';
+import { Castles } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
 import type { Setup } from 'chessops/setup';
 import { SquareSet } from 'chessops/squareSet';
 import { COLORS, FILE_NAMES } from 'chessops/types';
 import { squareFile } from 'chessops/util';
+import type { Rules } from './game.ts';
 
 /** the UCI command that a Chess960 game, and the probe for it, sends before `ucinewgame` */
 export const UCI_CHESS960_ON = 'setoption name UCI_Chess960 value true';
@@ -85,3 +87,39 @@ export function chess960Number(fen: string): number | null {
 }
 
 const fields4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
+
+/** whether each castling right of a setup has its king on e1 or e8 and its rook in that corner */
+export function standardCastling(setup: Setup): boolean {
+  const castles = Castles.fromSetup(setup);
+  for (const color of COLORS) {
+    const back = color === 'white' ? 0 : 56;
+    for (const side of ['a', 'h'] as const) {
+      const rook = castles.rook[color][side];
+      if (rook === undefined) continue;
+      if (setup.board.kingOf(color) !== back + 4 || rook !== back + (side === 'a' ? 0 : 7))
+        return false;
+    }
+  }
+  return true;
+}
+
+/** the rules a PGN Variant tag names, as other programs write it; undefined for any other */
+export function rulesOfVariant(variant: string | undefined): Rules | undefined {
+  if (variant === undefined || /^(standard|chess)$/i.test(variant)) return 'standard';
+  if (/^(chess ?960|fischerandom|fischer ?random)$/i.test(variant)) return 'chess960';
+  return undefined;
+}
+
+/**
+ * The rules a PGN game is played under, from its Variant and FEN tags; undefined for a variant the
+ * app does not play. A game with no Variant tag is Chess960 when its FEN's castling rights are, so
+ * Games and Ratings read such a file alike.
+ */
+export function rulesOfTags(
+  variant: string | undefined,
+  fen: string | undefined,
+): Rules | undefined {
+  if (variant !== undefined || fen === undefined) return rulesOfVariant(variant);
+  const setup = parseFen(fen);
+  return setup.isOk && !standardCastling(setup.value) ? 'chess960' : 'standard';
+}

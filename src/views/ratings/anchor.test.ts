@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ServedEngine } from '../../engine/manifest.ts';
-import { ANCHOR_NAME, ANCHOR_RATING, type RatingList, type Row } from '../../ratings/list.ts';
+import {
+  ANCHOR_960_RATING,
+  ANCHOR_NAME,
+  ANCHOR_RATING,
+  type RatingList,
+  type Row,
+} from '../../ratings/list.ts';
 import {
   ANCHOR_LIMIT,
   anchorFooterText,
@@ -97,6 +103,7 @@ describe('pickAnchor', () => {
       rating: ANCHOR_RATING,
       needsRating: false,
     });
+    expect(pickAnchor(list, ANCHOR_NAME, 'chess960').rating).toBe(ANCHOR_960_RATING);
   });
 
   it('preserves the scale when switching within an anchored pool', () => {
@@ -199,6 +206,9 @@ describe('anchor set helpers', () => {
     expect(suggestedAnchorRating(list, [], 'alpha')).toBe(2642);
     expect(suggestedAnchorRating(list, [], 'beta')).toBe(2000);
     expect(suggestedAnchorRating(list, [], ANCHOR_NAME)).toBe(ANCHOR_RATING);
+    // metadata rates standard chess: Chess960 takes only the default's FRC rating
+    expect(suggestedAnchorRating(list, [engine('alpha', 2710)], 'alpha', 'chess960')).toBe(2642);
+    expect(suggestedAnchorRating(list, [], ANCHOR_NAME, 'chess960')).toBe(ANCHOR_960_RATING);
   });
 
   it('summarizes active anchors and their mean reference rating', () => {

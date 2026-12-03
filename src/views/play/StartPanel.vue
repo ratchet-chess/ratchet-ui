@@ -11,7 +11,7 @@ import Segmented from '../../components/Segmented.vue';
 import type { BookSearch } from '../../books/opening.ts';
 import { searchOpenings } from '../../chess/openings.ts';
 import { CHESS960_STARTS } from '../../chess/chess960.ts';
-import type { Rules } from '../../chess/game.ts';
+import { RULES_OPTIONS, type Rules } from '../../chess/game.ts';
 import type { Lacks960 } from '../../engine/cache.ts';
 import {
   ODDS,
@@ -121,10 +121,6 @@ const bookList = computed(() => {
   return books.usable.filter((b) => !q || b.id.toLowerCase().includes(q));
 });
 const bookOn = computed(() => (s.source.value.kind === 'book' ? s.source.value.id : ''));
-const RULES_OPTIONS = [
-  { value: 'standard', label: 'Chess' },
-  { value: 'chess960', label: 'Chess960' },
-] as const;
 /** how the book's openings read; a change draws from the book again, under the new rules */
 const bookRules = ref<Rules>(s.source.value.kind === 'book' ? s.source.value.rules : 'standard');
 function setBookRules(rules: Rules): void {

@@ -7,6 +7,7 @@ import {
   controlKey,
   controlLabel,
   controlsOf,
+  ofRules,
   pairUp,
   rate,
   type Source,
@@ -26,6 +27,7 @@ const game = (
   forfeit: false,
   round,
   control: '',
+  rules: 'standard',
   ...extra,
 });
 
@@ -225,6 +227,7 @@ describe('rate', () => {
       },
     ];
     expect(bookLabel('')).toBe('Standard');
+    expect(bookLabel('', 'chess960')).toBe('Chess960 starts');
     expect(bookLabel(UNKNOWN_BOOK)).toBe('Unknown book');
     expect(bookLabel('8moves_v3')).toBe('8moves_v3');
     expect([...booksOf(multi)]).toEqual([
@@ -257,5 +260,35 @@ describe('rate', () => {
     expect(anchoredRows.map((r) => r.name).toSorted()).toEqual(['a', 'c']);
     const mean = anchoredRows.reduce((s, r) => s + r.elo, 0) / anchoredRows.length;
     expect(mean).toBeCloseTo(2500, 6);
+  });
+});
+
+describe('ofRules', () => {
+  const src = (id: string, games: ScannedGame[]): Source => ({
+    id,
+    games,
+    per: null,
+    control: null,
+  });
+  const c960 = { rules: 'chess960' as const };
+
+  it("keeps each source's games under one rules, and leaves out a source with none", () => {
+    const mixed = src('mixed', [game('a', 'b', 1), game('a', 'b', 0, '', c960)]);
+    const chess = src('chess', [game('a', 'b', 1)]);
+    const frc = src('frc', [game('a', 'b', 1, '', c960)]);
+    const empty = src('empty', []);
+    const all = [mixed, chess, frc, empty];
+    const standard = ofRules(all, 'standard');
+    expect(standard.map((s) => [s.id, s.games.length])).toEqual([
+      ['mixed', 1],
+      ['chess', 1],
+      ['empty', 0],
+    ]);
+    // a source wholly under the rules is passed as it is
+    expect(standard[1]).toBe(chess);
+    expect(ofRules(all, 'chess960').map((s) => [s.id, s.games.length])).toEqual([
+      ['mixed', 1],
+      ['frc', 1],
+    ]);
   });
 });

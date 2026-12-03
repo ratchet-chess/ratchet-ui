@@ -8,10 +8,12 @@ import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../components/HelpTip.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
+import Segmented from '../components/Segmented.vue';
 import Tabs from '../components/Tabs.vue';
+import { RULES_OPTIONS } from '../chess/game.ts';
 import {
   ANCHOR_NAME,
-  ANCHOR_RATING,
+  DEFAULT_ANCHOR,
   bookLabel,
   booksOf,
   controlLabel,
@@ -79,7 +81,13 @@ const tab = computed<Tab>({
 });
 
 // ── local browser games ──────────────────────────────────────────────────────
-const counted = computed(() => ratings.collections.filter((c) => ratings.counted(c)));
+const c960 = computed(() => ratings.rules === 'chess960');
+/** the collections with games under the chosen rules, each holding only those games */
+const ruled = computed(() => ratings.byRules[ratings.rules]);
+/** how the chosen rules' scale is fixed */
+const anchor = computed(() => settings.anchors[ratings.rules]);
+const anchors = computed(() => ratings.anchorsOf(ratings.rules));
+const counted = computed(() => ruled.value.filter((c) => ratings.counted(c)));
 const picked = computed(() => new Set(counted.value.map((c) => c.id)));
 const controls = computed(() => [...controlsOf(counted.value)].toSorted((a, b) => b[1] - a[1]));
 const books = computed(() =>
@@ -102,21 +110,20 @@ const localList = computed(() =>
       book: ratings.book,
       forfeits: ratings.forfeits,
     },
-    ratings.activeAnchors,
+    anchors.value,
   ),
 );
-const setSummary = computed(() => anchorSetSummary(settings.anchorSet, localList.value));
+const setSummary = computed(() => anchorSetSummary(anchor.value.set, localList.value));
 const anchorPresent = computed(() =>
-  settings.anchorSet.length > 0
+  anchor.value.set.length > 0
     ? setSummary.value.active.length > 0
-    : settings.anchorName !== null &&
-      localList.value.rows.some((r) => r.name === settings.anchorName),
+    : anchor.value.name !== null && localList.value.rows.some((r) => r.name === anchor.value.name),
 );
 const localAnchorFooter = computed(() =>
   anchorFooterText(
-    ratings.activeAnchors,
+    anchors.value,
     localList.value,
-    settings.anchorSet.length === 0 && !anchorPresent.value ? settings.anchorName : null,
+    anchor.value.set.length === 0 && !anchorPresent.value ? anchor.value.name : null,
   ),
 );
 
@@ -206,17 +213,17 @@ function heading(): string[] {
   const l = localList.value;
   const bookNote =
     ratings.book !== null
-      ? ` · Book: ${bookLabel(ratings.book)}`
+      ? ` · Book: ${bookLabel(ratings.book, ratings.rules)}`
       : mixedBooks.value
         ? ` · Books: mixed (${books.value.length})`
         : '';
   const anchorLine = !l.anchored
     ? 'Anchor: none; ratings average 0'
-    : settings.anchorSet.length > 0
+    : anchor.value.set.length > 0
       ? `Anchor set: ${setSummary.value.active.length} engines, mean ${Math.round(setSummary.value.mean ?? 0)} (${setSummary.value.active.map((a) => `${a.name}=${a.rating}`).join(', ')})`
-      : `Anchor: ${settings.anchorName} at ${settings.anchorRating}`;
+      : `Anchor: ${anchor.value.name} at ${anchor.value.rating}`;
   return [
-    `Ratings: ${l.rows.length} engines, ${l.games} games, ${picked.value.size} collections`,
+    `Ratings${c960.value ? ' (Chess960)' : ''}: ${l.rows.length} engines, ${l.games} games, ${picked.value.size} collections`,
     `Control: ${ratings.control === null ? 'every' : controlLabel(ratings.control)}${bookNote} · Forfeits: ${ratings.forfeits ? 'counted' : 'left out'}`,
     anchorLine,
     `ratchet-ui, ${new Date().toISOString().slice(0, 10)}`,
@@ -314,8 +321,14 @@ async function copy(markdown: boolean): Promise<void> {
     v-if="!activePublished"
     class="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-line bg-panel px-2.5 py-2"
   >
+    <Segmented
+      v-if="ratings.hasChess960"
+      v-model="ratings.rules"
+      :options="RULES_OPTIONS"
+      aria-label="rules"
+    />
     <CollectionPicker
-      :collections="ratings.collections"
+      :collections="ruled"
       :picked="picked"
       @set="(ids, on) => ratings.choose(ids, on)"
     />
@@ -333,7 +346,7 @@ async function copy(markdown: boolean): Promise<void> {
     >
       <option :value="null">Every book</option>
       <option v-for="[key, n] in books" :key="key" :value="key">
-        {{ bookLabel(key) }} · {{ count(n) }}
+        {{ bookLabel(key, ratings.rules) }} · {{ count(n) }}
       </option>
     </select>
     <label class="flex items-center gap-1.5 text-dense text-dim">
@@ -362,18 +375,23 @@ async function copy(markdown: boolean): Promise<void> {
     >
       Anchor
       <AnchorPicker
-        v-model:anchor-name="settings.anchorName"
-        v-model:anchor-rating="settings.anchorRating"
-        v-model:anchor-set="settings.anchorSet"
+        v-model:anchor-name="anchor.name"
+        v-model:anchor-rating="anchor.rating"
+        v-model:anchor-set="anchor.set"
         :list="localList"
         :engines="engines.list"
         :present="anchorPresent"
+        :rules="ratings.rules"
       />
       <HelpTip side="left"
         >The anchor fixes the scale of the engines linked to it through games. Single mode holds one
-        engine fixed (default {{ ANCHOR_NAME }} at {{ count(ANCHOR_RATING) }}, CCRL Blitz). Set mode
-        applies a rigid shift so the selected anchors preserve their mean reference rating without
-        distorting fitted gaps.</HelpTip
+        engine fixed (default {{ ANCHOR_NAME }} at
+        {{ count(DEFAULT_ANCHOR[ratings.rules].rating) }},
+        {{ c960 ? 'CCRL 40/2 FRC' : 'CCRL Blitz' }}). Set mode applies a rigid shift so the selected
+        anchors preserve their mean reference rating without distorting fitted gaps.
+        <template v-if="ratings.hasChess960"
+          >Chess and Chess960 are rated apart, each with its own anchor.</template
+        ></HelpTip
       >
     </span>
   </div>

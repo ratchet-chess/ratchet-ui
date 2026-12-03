@@ -1,4 +1,5 @@
 import { compareEngineIds, type EngineRatingLookup } from '../../engine/filter.ts';
+import type { Rules } from '../../chess/game.ts';
 import type { ServedEngine } from '../../engine/manifest.ts';
 
 /**
@@ -28,15 +29,20 @@ export interface LadderRung {
   source: 'local' | 'meta' | 'custom';
 }
 
-/** Best available reference Elo for an engine: local pool-0 rating first, else calibrated metadata. */
+/**
+ * Best available reference Elo for an engine: local pool-0 rating first, else calibrated metadata.
+ * Metadata rates standard chess, so under Chess960 only the local rating counts.
+ */
 export function referenceEloOf(
   engine: ServedEngine,
   ratings: ReadonlyMap<string, EngineRatingLookup>,
+  rules: Rules = 'standard',
 ): { elo: number; source: 'local' | 'meta' } | null {
   const local = ratings.get(engine.id);
   if (local?.row.pool === 0 && local.anchored && !local.row.bound) {
     return { elo: Math.round(local.row.elo), source: 'local' };
   }
+  if (rules === 'chess960') return null;
   const meta = engine.meta?.ratings?.find((r) => Number.isFinite(r.elo));
   if (meta) return { elo: Math.round(meta.elo), source: 'meta' };
   return null;
@@ -51,11 +57,12 @@ export function autoLadder(
   ratings: ReadonlyMap<string, EngineRatingLookup>,
   exclude: ReadonlySet<string>,
   maxRungs = 12,
+  rules: Rules = 'standard',
 ): LadderRung[] {
   const all: LadderRung[] = [];
   for (const e of engines) {
     if (exclude.has(e.id)) continue;
-    const ref = referenceEloOf(e, ratings);
+    const ref = referenceEloOf(e, ratings, rules);
     if (ref) all.push({ id: e.id, elo: ref.elo, source: ref.source });
   }
   all.sort((a, b) => (a.elo !== b.elo ? a.elo - b.elo : a.id.localeCompare(b.id)));

@@ -94,7 +94,8 @@ function hydrateCache(list: readonly ServedEngine[]): void {
 
 // ── filter, sort, and selection ─────────────────────────────────────────────
 
-const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList));
+// the Engines page rates standard chess; Chess960 ratings are read in Ratings
+const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList('standard')));
 
 const isFiltered = computed(
   () => filter.value.query.trim() !== '' || hasActiveStructuredFilters(filter.value),

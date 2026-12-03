@@ -393,6 +393,11 @@ describe('autoLadder and referenceEloOf', () => {
     expect(referenceEloOf(CHESS46, ratings)).toBeNull();
   });
 
+  it('reads no metadata under Chess960, which rates standard chess', () => {
+    expect(referenceEloOf(SF10, ratings, 'chess960')).toEqual({ elo: 3509, source: 'local' });
+    expect(referenceEloOf(withMeta, ratings, 'chess960')).toBeNull();
+  });
+
   it('picks evenly spaced ascending rungs and excludes candidates', () => {
     const rungs = autoLadder(
       [SF10, withMeta, STASH15, RATCHET],

@@ -6,7 +6,7 @@
 import { computed } from 'vue';
 import HelpTip from '../../components/HelpTip.vue';
 import Segmented from '../../components/Segmented.vue';
-import type { Rules } from '../../chess/game.ts';
+import { RULES_OPTIONS, type Rules } from '../../chess/game.ts';
 import type { Lacks960 } from '../../engine/cache.ts';
 import type { BookRule, SeamKind, TransitionKind } from '../../match/league.ts';
 import { useBooks } from '../../stores/books.ts';
@@ -14,7 +14,7 @@ import { count } from '../../ui/format.ts';
 import Chess960Notice from './Chess960Notice.vue';
 import ControlPicker from './ControlPicker.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
-import { ADJUDICATION_OPTIONS, RULES_OPTIONS } from './setupForm.ts';
+import { ADJUDICATION_OPTIONS } from './setupForm.ts';
 
 const props = withDefaults(
   defineProps<{

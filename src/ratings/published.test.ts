@@ -275,6 +275,24 @@ describe('consolidateBundles and published ratings.json', () => {
     expect(res.rejected[1]?.reasons.some((r) => /forfeit rate/i.test(r))).toBe(true);
   });
 
+  it('publishes no Chess960 game, by its config or by its PGN tags', async () => {
+    const byConfig = await makeBundle('c960-cfg', 'stockfish-10', 'berserk-14');
+    byConfig.config = { ...byConfig.config, rules: 'chess960' };
+    const byTags = await makeBundle('c960-pgn', 'stockfish-10', 'berserk-14');
+    byTags.scanned = byTags.scanned.map((g) => ({ ...g, rules: 'chess960' as const }));
+    const res = consolidateBundles(
+      [
+        { label: 'cfg.zip', bundle: byConfig },
+        { label: 'pgn.zip', bundle: byTags },
+      ],
+      { id: 'wcrl', name: 'WCRL', pool: 'wasi', protocol: 'WASI' },
+    );
+    expect(res.accepted).toEqual([]);
+    expect(res.rejected.map((r) => r.reasons.includes('Chess960 games are not published'))).toEqual(
+      [true, true],
+    );
+  });
+
   it('recomputes readiness rather than trusting forged manifest.readiness.checks', async () => {
     const forgedFinished = await makeBundle('forged-end', 'stockfish-10', 'berserk-14');
     forgedFinished.ended = 'stopped';

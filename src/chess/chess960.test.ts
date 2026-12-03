@@ -1,6 +1,13 @@
 import { parseFen } from 'chessops/fen';
 import { describe, expect, it } from 'vitest';
-import { CHESS960_STARTS, chess960Fen, chess960Number, shredderFen } from './chess960.ts';
+import {
+  CHESS960_STARTS,
+  chess960Fen,
+  chess960Number,
+  rulesOfTags,
+  rulesOfVariant,
+  shredderFen,
+} from './chess960.ts';
 
 describe('chess960Fen', () => {
   it("numbers the starts as Scharnagl's table does, start 518 being standard chess", () => {
@@ -42,5 +49,32 @@ describe('chess960Number', () => {
     expect(chess960Number('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b HAha - 0 1')).toBeNull();
     expect(chess960Number('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HA - 0 1')).toBeNull();
     expect(chess960Number('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b HAha - 0 1')).toBeNull();
+  });
+});
+
+describe('the rules of a PGN game', () => {
+  it('reads the Variant tag as other programs write it', () => {
+    expect(['Chess960', 'chess 960', 'Fischerandom', 'Fischer Random'].map(rulesOfVariant)).toEqual(
+      ['chess960', 'chess960', 'chess960', 'chess960'],
+    );
+    expect([undefined, 'Standard', 'chess'].map(rulesOfVariant)).toEqual([
+      'standard',
+      'standard',
+      'standard',
+    ]);
+    expect(rulesOfVariant('Atomic')).toBeUndefined();
+  });
+
+  it('takes a game with no Variant tag as Chess960 when its castling rights are', () => {
+    expect(rulesOfTags(undefined, undefined)).toBe('standard');
+    expect(rulesOfTags(undefined, chess960Fen(518))).toBe('standard');
+    expect(rulesOfTags(undefined, chess960Fen(0))).toBe('chess960');
+    // X-FEN's KQkq with the king off e1 is Chess960 too
+    expect(rulesOfTags(undefined, '1r2k1r1/pppppppp/8/8/8/8/PPPPPPPP/1R2K1R1 w KQkq - 0 1')).toBe(
+      'chess960',
+    );
+    expect(rulesOfTags(undefined, 'not a fen')).toBe('standard');
+    expect(rulesOfTags('Standard', chess960Fen(0))).toBe('standard');
+    expect(rulesOfTags('Atomic', undefined)).toBeUndefined();
   });
 });

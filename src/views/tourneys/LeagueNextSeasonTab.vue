@@ -78,10 +78,9 @@ const nextRatingsMap = computed(() => {
   for (const r of props.leagueRatings.rows) {
     if (props.leagueRatings.anchored && r.pool === 0) map.set(r.name, Math.round(r.elo));
   }
-  // a Chess960 league rates by its own games alone: the Ratings list is standard chess's
-  if (c960.value) return map;
-  for (const r of ratings.defaultList.rows) {
-    if (!map.has(r.name) && ratings.defaultList.anchored && r.pool === 0) {
+  const list = ratings.defaultList(props.league.config.rules);
+  for (const r of list.rows) {
+    if (!map.has(r.name) && list.anchored && r.pool === 0) {
       map.set(r.name, Math.round(r.elo));
     }
   }

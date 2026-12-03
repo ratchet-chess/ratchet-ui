@@ -1,4 +1,5 @@
 import { TIME_CONTROLS, resolveControl, type TimeControl } from '../chess/clock.ts';
+import type { Rules } from '../chess/game.ts';
 import { likelihoodOfSuperiority } from '../match/stats.ts';
 import { fitRatings, type FitAnchor, type FitGame } from './fit.ts';
 import type { ScannedGame } from './scan.ts';
@@ -29,9 +30,15 @@ export const UNKNOWN_BOOK = '\0unknown';
 /** key for a collection's opening book: `''` for start position, book id, or `UNKNOWN_BOOK` */
 export const bookKeyOf = (book: string | null | undefined): string => book ?? UNKNOWN_BOOK;
 
-/** human-readable label for a book filter key */
-export const bookLabel = (key: string): string =>
-  key === '' ? 'Standard' : key === UNKNOWN_BOOK ? 'Unknown book' : key;
+/** human-readable label for a book filter key; no book under Chess960 is its built-in starts */
+export const bookLabel = (key: string, rules: Rules = 'standard'): string =>
+  key === ''
+    ? rules === 'chess960'
+      ? 'Chess960 starts'
+      : 'Standard'
+    : key === UNKNOWN_BOOK
+      ? 'Unknown book'
+      : key;
 
 /** what the list counts */
 export interface Filter {
@@ -51,9 +58,34 @@ export const ANCHOR_NAME = 'stockfish-10';
 /** the anchor's rating until the user sets one: Stockfish 10 64-bit on CCRL Blitz, list of 2026-10-31 */
 export const ANCHOR_RATING = 3509;
 
+/** the anchor's rating in the Chess960 pool: Stockfish 10 on CCRL 40/2 FRC, list of 2026-11-30 */
+export const ANCHOR_960_RATING = 3741;
+
 export interface Anchor {
   name: string;
   rating: number;
+}
+
+/** each rules' anchor until the user sets one: stockfish-10 at its CCRL rating for those rules */
+export const DEFAULT_ANCHOR: Record<Rules, Anchor> = {
+  standard: { name: ANCHOR_NAME, rating: ANCHOR_RATING },
+  chess960: { name: ANCHOR_NAME, rating: ANCHOR_960_RATING },
+};
+
+/**
+ * The sources with only their games under `rules`. A source with none is left out, except that a
+ * source with no rated games at all is standard chess's.
+ */
+export function ofRules<S extends Source>(sources: readonly S[], rules: Rules): S[] {
+  const out: S[] = [];
+  for (const src of sources) {
+    const games = src.games.filter((g) => g.rules === rules);
+    if (src.games.length === 0) {
+      if (rules === 'standard') out.push(src);
+    } else if (games.length === src.games.length) out.push(src);
+    else if (games.length > 0) out.push({ ...src, games });
+  }
+  return out;
 }
 
 export interface Row {

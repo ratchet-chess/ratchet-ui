@@ -2,6 +2,7 @@ import { parsePgn, type Game as PgnGame, type PgnNodeData } from 'chessops/pgn';
 import { parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 import { Game, type Rules } from '../chess/game.ts';
+import { rulesOfTags } from '../chess/chess960.ts';
 
 /** One game of a collection, as its list shows it. */
 interface GameSummary {
@@ -53,46 +54,24 @@ export interface Replay {
   error: string;
 }
 
-/** the rules a PGN Variant tag names, as other programs write it; undefined for any other */
-export function rulesOfVariant(variant: string | undefined): Rules | undefined {
-  if (variant === undefined || /^(standard|chess)$/i.test(variant)) return 'standard';
-  if (/^(chess ?960|fischerandom|fischer ?random)$/i.test(variant)) return 'chess960';
-  return undefined;
-}
-
-/** a Chess960 game from `fen`, or null when it is no legal position */
-function startOrNull(fen: string | undefined): Game | null {
-  try {
-    return new Game(fen, 'chess960');
-  } catch {
-    return null;
-  }
-}
-
 export function replay(game: PgnGame<PgnNodeData>): Replay {
   const variant = game.headers.get('Variant');
-  const named = rulesOfVariant(variant);
-  if (named === undefined) {
+  const fen = game.headers.get('FEN');
+  const rules = rulesOfTags(variant, fen);
+  if (rules === undefined) {
     return { rules: 'standard', steps: [], error: `the variant ${variant} is not supported` };
   }
-  const fen = game.headers.get('FEN');
   let g: Game;
   try {
-    g = new Game(fen, named);
+    g = new Game(fen, rules);
   } catch (e) {
-    // a game with no Variant tag that starts with Chess960's castling rights is Chess960
-    const chess960 = variant === undefined ? startOrNull(fen) : null;
-    if (!chess960) {
-      const why = e instanceof Error && e.message.startsWith('its ') ? e.message : '';
-      return {
-        rules: named,
-        steps: [],
-        error: `the FEN tag is not a legal position${why ? `: ${why}` : ''}`,
-      };
-    }
-    g = chess960;
+    const why = e instanceof Error && e.message.startsWith('its ') ? e.message : '';
+    return {
+      rules,
+      steps: [],
+      error: `the FEN tag is not a legal position${why ? `: ${why}` : ''}`,
+    };
   }
-  const rules = g.rules;
   const steps: Step[] = [
     {
       fen: g.fen,

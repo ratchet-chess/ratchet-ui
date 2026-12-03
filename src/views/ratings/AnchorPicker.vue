@@ -6,7 +6,8 @@
  */
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import type { ServedEngine } from '../../engine/manifest.ts';
-import { ANCHOR_NAME, ANCHOR_RATING, type Anchor, type RatingList } from '../../ratings/list.ts';
+import type { Rules } from '../../chess/game.ts';
+import { DEFAULT_ANCHOR, type Anchor, type RatingList } from '../../ratings/list.ts';
 import { count } from '../../ui/format.ts';
 import { scrollChildIntoView } from '../../ui/scroll.ts';
 import {
@@ -24,7 +25,10 @@ const props = defineProps<{
   anchorRating: number | null;
   anchorSet: readonly Anchor[];
   present: boolean;
+  /** the rules whose pool the anchor fixes: they set the default rating */
+  rules: Rules;
 }>();
+const def = computed(() => DEFAULT_ANCHOR[props.rules]);
 
 const emit = defineEmits<{
   'update:anchorName': [name: string | null];
@@ -60,8 +64,8 @@ const displayLabel = computed(() => {
 const showReset = computed(
   () =>
     props.anchorSet.length > 0 ||
-    props.anchorName !== ANCHOR_NAME ||
-    props.anchorRating !== ANCHOR_RATING,
+    props.anchorName !== def.value.name ||
+    props.anchorRating !== def.value.rating,
 );
 
 const options = computed(() =>
@@ -110,7 +114,7 @@ function setMode(next: 'single' | 'set'): void {
 }
 
 function chooseSingle(nextName: string | null): void {
-  const picked = pickAnchor(props.list, nextName);
+  const picked = pickAnchor(props.list, nextName, props.rules);
   if (props.anchorSet.length > 0) emit('update:anchorSet', []);
   emit('update:anchorName', picked.name);
   emit('update:anchorRating', picked.rating);
@@ -131,7 +135,7 @@ function toggleInSet(name: string): void {
     );
     return;
   }
-  const rating = suggestedAnchorRating(props.list, props.engines, name);
+  const rating = suggestedAnchorRating(props.list, props.engines, name, props.rules);
   const next = [...props.anchorSet, { name, rating }].toSorted((a, b) =>
     b.rating !== a.rating ? b.rating - a.rating : a.name.localeCompare(b.name),
   );
@@ -165,7 +169,7 @@ function removeFromSet(name: string): void {
 }
 
 function autoFillSet(): void {
-  const picked = autoAnchorSet(props.list, props.engines);
+  const picked = autoAnchorSet(props.list, props.engines, undefined, props.rules);
   if (picked.length > 0) emit('update:anchorSet', picked);
 }
 
@@ -175,8 +179,8 @@ function clearSet(): void {
 
 function resetDefault(): void {
   if (props.anchorSet.length > 0) emit('update:anchorSet', []);
-  emit('update:anchorName', ANCHOR_NAME);
-  emit('update:anchorRating', ANCHOR_RATING);
+  emit('update:anchorName', def.value.name);
+  emit('update:anchorRating', def.value.rating);
   mode.value = 'single';
   close();
 }

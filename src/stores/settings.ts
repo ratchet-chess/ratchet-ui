@@ -4,7 +4,8 @@ import { parseControl } from '../chess/clock.ts';
 import type { EngineOptionPreset, OptionValue } from '../engine/options.ts';
 import type { TournamentConfig } from '../match/format.ts';
 import { configOf } from '../match/records.ts';
-import { ANCHOR_NAME, ANCHOR_RATING, type Anchor } from '../ratings/list.ts';
+import type { Rules } from '../chess/game.ts';
+import { ANCHOR_NAME, ANCHOR_RATING, DEFAULT_ANCHOR, type Anchor } from '../ratings/list.ts';
 
 const MANAGER_KEY = 'ratchet-ui.manager';
 const CONTROLS_KEY = 'ratchet-ui.controls';
@@ -14,9 +15,19 @@ const START_KEY = 'ratchet-ui.template-start';
 const THEME_KEY = 'ratchet-ui.theme';
 const BACKUP_BOOKS_KEY = 'ratchet-ui.backup-books';
 const BACKUP_ENGINES_KEY = 'ratchet-ui.backup-engines';
-const ANCHOR_NAME_KEY = 'ratchet-ui.anchor-name';
-const ANCHOR_KEY = 'ratchet-ui.anchor-rating';
-const ANCHOR_SET_KEY = 'ratchet-ui.anchor-set';
+/** each rules' anchor keys; the standard ones predate Chess960 */
+const ANCHOR_KEYS: Record<Rules, { name: string; rating: string; set: string }> = {
+  standard: {
+    name: 'ratchet-ui.anchor-name',
+    rating: 'ratchet-ui.anchor-rating',
+    set: 'ratchet-ui.anchor-set',
+  },
+  chess960: {
+    name: 'ratchet-ui.anchor-960-name',
+    rating: 'ratchet-ui.anchor-960-rating',
+    set: 'ratchet-ui.anchor-960-set',
+  },
+};
 const ENGINE_OPTIONS_KEY = 'ratchet-ui.engine-options';
 
 /** light, dark, or as the system asks */
@@ -113,6 +124,26 @@ function anchorSetOf(x: unknown): Anchor[] {
   return [...byName.values()];
 }
 
+/** how Ratings fixes one rules' scale */
+export interface AnchorSetting {
+  /** the engine held fixed; null leaves the ratings averaging 0 */
+  name: string | null;
+  /** the rating it is held at; null, a rating cleared, leaves the ratings averaging 0 */
+  rating: number | null;
+  /** optional rigid-shift anchor set; when non-empty, overrides the single anchor */
+  set: Anchor[];
+}
+
+/** a backup's anchor setting for Chess960; what does not read takes its default */
+function anchorSettingOf(x: unknown, def: Anchor): AnchorSetting {
+  const r = isRecord(x) ? x : {};
+  return {
+    name: 'name' in r ? anchorNameOf(r.name) : def.name,
+    rating: 'rating' in r ? ratingOf(r.rating) : def.rating,
+    set: anchorSetOf(r.set),
+  };
+}
+
 function isOptionValue(x: unknown): x is OptionValue {
   return (
     typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x))
@@ -159,6 +190,8 @@ export interface SettingsFile {
   anchorRating: number | null;
   /** optional rigid-shift anchor set; when non-empty, overrides single-anchor mode */
   anchorSet: Anchor[];
+  /** the Chess960 pool's anchor, as the three fields above are standard chess's */
+  chess960Anchor: AnchorSetting;
   /** saved UCI option defaults and optional per-side limit, keyed by engine id */
   engineOptions: Record<string, EngineOptionPreset>;
 }
@@ -178,6 +211,7 @@ export function settingsFileOf(x: unknown): SettingsFile {
     anchorName: 'anchorName' in r ? anchorNameOf(r.anchorName) : ANCHOR_NAME,
     anchorRating: 'anchorRating' in r ? ratingOf(r.anchorRating) : ANCHOR_RATING,
     anchorSet: anchorSetOf(r.anchorSet),
+    chess960Anchor: anchorSettingOf(r.chess960Anchor, DEFAULT_ANCHOR.chess960),
     engineOptions: engineOptionsOf(r.engineOptions),
   };
 }
@@ -209,6 +243,37 @@ export function unionOf(here: SettingsFile, there: SettingsFile): SettingsFile {
  * the tournament templates, the theme and what a backup holds. They are small, so localStorage holds them; games and books are in
  * OPFS.
  */
+/**
+ * One rules' anchor setting, each part in browser storage. The default engine and rating are not
+ * kept, so a newer list's value reaches a user who never set one; None or a cleared rating is kept.
+ */
+function anchorRefs(keys: { name: string; rating: string; set: string }, def: Anchor) {
+  const name = ref<string | null>(
+    readStorage(keys.name) === null ? def.name : anchorNameOf(readJson(keys.name)),
+  );
+  watch(name, (n) => {
+    if (n === def.name) removeStorage(keys.name);
+    else writeStorage(keys.name, JSON.stringify(n));
+  });
+  const rating = ref<number | null>(
+    readStorage(keys.rating) === null ? def.rating : ratingOf(readJson(keys.rating)),
+  );
+  watch(rating, (r) => {
+    if (r === def.rating) removeStorage(keys.rating);
+    else writeStorage(keys.rating, JSON.stringify(r));
+  });
+  const set = ref<Anchor[]>(anchorSetOf(readJson(keys.set)));
+  watch(
+    set,
+    (s) => {
+      if (s.length === 0) removeStorage(keys.set);
+      else writeStorage(keys.set, JSON.stringify(s));
+    },
+    { deep: true },
+  );
+  return { name, rating, set };
+}
+
 export const useSettings = defineStore('settings', () => {
   /** the manager's address, such as http://host:port; empty when none is set */
   const managerUrl = ref(readStorage(MANAGER_KEY) ?? '');
@@ -266,37 +331,11 @@ export const useSettings = defineStore('settings', () => {
     else writeStorage(BACKUP_ENGINES_KEY, 'false');
   });
 
-  /** the engine Ratings holds fixed; null leaves the ratings averaging 0 */
-  const anchorName = ref<string | null>(
-    readStorage(ANCHOR_NAME_KEY) === null ? ANCHOR_NAME : anchorNameOf(readJson(ANCHOR_NAME_KEY)),
-  );
-  // the default is not kept in browser storage; null (None) or another engine is kept
-  watch(anchorName, (n) => {
-    if (n === ANCHOR_NAME) removeStorage(ANCHOR_NAME_KEY);
-    else writeStorage(ANCHOR_NAME_KEY, JSON.stringify(n));
-  });
-
-  /** the rating Ratings holds its anchor at */
-  const anchorRating = ref<number | null>(
-    readStorage(ANCHOR_KEY) === null ? ANCHOR_RATING : ratingOf(readJson(ANCHOR_KEY)),
-  );
-  // the default is not kept in browser storage, so a newer default reaches a user who never set one;
-  // a cleared rating is kept as null
-  watch(anchorRating, (r) => {
-    if (r === ANCHOR_RATING) removeStorage(ANCHOR_KEY);
-    else writeStorage(ANCHOR_KEY, JSON.stringify(r));
-  });
-
-  /** optional rigid-shift anchor set; empty keeps single-anchor mode */
-  const anchorSet = ref<Anchor[]>(anchorSetOf(readJson(ANCHOR_SET_KEY)));
-  watch(
-    anchorSet,
-    (s) => {
-      if (s.length === 0) removeStorage(ANCHOR_SET_KEY);
-      else writeStorage(ANCHOR_SET_KEY, JSON.stringify(s));
-    },
-    { deep: true },
-  );
+  /** how Ratings fixes each rules' scale */
+  const anchors = {
+    standard: anchorRefs(ANCHOR_KEYS.standard, DEFAULT_ANCHOR.standard),
+    chess960: anchorRefs(ANCHOR_KEYS.chess960, DEFAULT_ANCHOR.chess960),
+  };
 
   /** saved UCI option defaults and optional per-side limit, keyed by engine id */
   const engineOptions = ref<Record<string, EngineOptionPreset>>(
@@ -324,9 +363,14 @@ export const useSettings = defineStore('settings', () => {
           theme: theme.value,
           backupBooks: backupBooks.value,
           backupEngines: backupEngines.value,
-          anchorName: anchorName.value,
-          anchorRating: anchorRating.value,
-          anchorSet: anchorSet.value,
+          anchorName: anchors.standard.name.value,
+          anchorRating: anchors.standard.rating.value,
+          anchorSet: anchors.standard.set.value,
+          chess960Anchor: {
+            name: anchors.chess960.name.value,
+            rating: anchors.chess960.rating.value,
+            set: anchors.chess960.set.value,
+          },
           engineOptions: engineOptions.value,
         }),
       ),
@@ -343,9 +387,12 @@ export const useSettings = defineStore('settings', () => {
     theme.value = f.theme;
     backupBooks.value = f.backupBooks;
     backupEngines.value = f.backupEngines;
-    anchorName.value = f.anchorName;
-    anchorRating.value = f.anchorRating;
-    anchorSet.value = f.anchorSet;
+    anchors.standard.name.value = f.anchorName;
+    anchors.standard.rating.value = f.anchorRating;
+    anchors.standard.set.value = f.anchorSet;
+    anchors.chess960.name.value = f.chess960Anchor.name;
+    anchors.chess960.rating.value = f.chess960Anchor.rating;
+    anchors.chess960.set.value = f.chess960Anchor.set;
     engineOptions.value = f.engineOptions;
   }
 
@@ -388,9 +435,7 @@ export const useSettings = defineStore('settings', () => {
     theme,
     backupBooks,
     backupEngines,
-    anchorName,
-    anchorRating,
-    anchorSet,
+    anchors,
     engineOptions,
     file,
     restore,

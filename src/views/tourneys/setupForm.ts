@@ -15,12 +15,6 @@ import type { LadderRung } from './picker.ts';
 
 export type AdjudicationChoice = 'standard' | 'draw' | 'none';
 
-/** the Rules choice of tournament and league setup */
-export const RULES_OPTIONS: readonly { value: Rules; label: string }[] = [
-  { value: 'standard', label: 'Chess' },
-  { value: 'chess960', label: 'Chess960' },
-];
-
 export const ADJUDICATION_OPTIONS: readonly { value: AdjudicationChoice; label: string }[] = [
   { value: 'standard', label: 'Draw and resign' },
   { value: 'draw', label: 'Draw only' },
@@ -309,7 +303,8 @@ export function buildFormat(
         kind: 'placement',
         candidates: form.field.length,
         rungElos: sortedLadder.map((r) => r.elo),
-        hints: form.field.map((id) => hintOf(id, engineMap)),
+        // metadata rates standard chess, so a Chess960 placement starts with no hints
+        hints: form.field.map((id) => (form.rules === 'chess960' ? null : hintOf(id, engineMap))),
         probePairs: posInt(form.probePairs) ? form.probePairs : 0,
         settlePairs: posInt(form.settlePairs) ? form.settlePairs : 0,
         settleOpponents: posInt(form.settleOpponents) ? form.settleOpponents : 0,

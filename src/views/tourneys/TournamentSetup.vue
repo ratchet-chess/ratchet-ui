@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import OpeningSelect from '../../components/OpeningSelect.vue';
 import Segmented from '../../components/Segmented.vue';
-import type { Rules } from '../../chess/game.ts';
+import { RULES_OPTIONS, type Rules } from '../../chess/game.ts';
 import { lacking960 } from '../../engine/cache.ts';
 import { ratingsByEngine } from '../../engine/filter.ts';
 import {
@@ -36,7 +36,6 @@ import { groupOf } from './overview.ts';
 import { isFormatKind, type RunTypeId } from './runTypes.ts';
 import {
   ADJUDICATION_OPTIONS,
-  RULES_OPTIONS,
   SPRT_OPTIONS,
   SPRT_PRESETS,
   buildFormat,
@@ -89,7 +88,9 @@ const form = reactive(defaultSetupForm(defaultFormOptions()));
 const engineIds = computed(() => engines.list.map((e) => e.id));
 const engineIdSet = computed(() => new Set(engineIds.value));
 const engineMap = computed(() => new Map(engines.list.map((e) => [e.id, e])));
-const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList));
+/** the ratings of the setup's rules, for the picker's Elo and the placement ladder */
+const rulesRatings = computed(() => ratings.defaultList(form.rules));
+const ratingsMap = computed(() => ratingsByEngine(rulesRatings.value));
 const sortedLadder = computed(() => sortLadder(form.ladder));
 
 const sprtPreset = computed(() => sprtPresetLabel(form.elo0, form.elo1));
@@ -157,10 +158,16 @@ const seedCount = computed(() =>
       ? 1
       : 0,
 );
-/** sets the Rules; Chess960 starts from its own 960 starts until a book is chosen */
+/**
+ * Sets the Rules. Chess960 starts from its own 960 starts until a book is chosen, and the ladder
+ * fills again from the new rules' ratings.
+ */
 function setRules(rules: Rules): void {
+  if (rules === form.rules) return;
   form.rules = rules;
   if (rules === 'chess960') form.book = '';
+  form.ladder = [];
+  form.ladderTouched = false;
 }
 
 /** the engines a Chess960 run cannot start with; none under standard rules */
@@ -400,7 +407,8 @@ const terse = 'text-dense text-dim';
               >{{ form.kind === 'placement' ? 'Candidates' : 'Field' }}
               <HelpTip v-if="form.kind === 'placement'">
                 Unrated engines to place against the rated ladder below. Any calibrated rating in an
-                engine's metadata hints its first probe rung.
+                engine's metadata hints its first probe rung; under Chess960 none does, because
+                metadata rates standard chess.
               </HelpTip>
               <HelpTip v-else-if="seedCount > 0">
                 Order sets <b>seeding</b> (drag or use ↑ ↓).
@@ -413,7 +421,7 @@ const terse = 'text-dense text-dim';
             <EnginePicker
               v-model="form.field"
               :engines="engines.list"
-              :ratings="ratings.defaultList"
+              :ratings="rulesRatings"
               :seeds="seedCount"
             />
           </div>
@@ -432,6 +440,7 @@ const terse = 'text-dense text-dim';
                 v-model:touched="form.ladderTouched"
                 :engines="engines.list"
                 :ratings="ratingsMap"
+                :rules="form.rules"
                 :exclude="form.field"
               />
             </div>

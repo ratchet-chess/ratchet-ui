@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, type ComputedRef } from 'vue';
+import type { Rules } from '../chess/game.ts';
 import { gamesPerPair } from '../match/format.ts';
 import { configOf } from '../match/records.ts';
-import { rate, type Anchor, type RatingList, type Source } from '../ratings/list.ts';
+import { ofRules, rate, type Anchor, type RatingList, type Source } from '../ratings/list.ts';
 import { scanHeaders, type ScannedGame } from '../ratings/scan.ts';
 import { readText } from '../storage/opfs.ts';
 import { useGames, type Collection } from './games.ts';
@@ -27,26 +28,51 @@ export const useRatings = defineStore('ratings', () => {
   const scans = new Map<string, { updated: string; bytes: number; games: ScannedGame[] }>();
   let loadToken = 0;
 
-  /** active anchor list: the rigid-shift anchor set when non-empty, else the single anchor */
-  const activeAnchors = computed<Anchor[]>(() =>
-    settings.anchorSet.length > 0
-      ? settings.anchorSet
-      : settings.anchorName !== null && settings.anchorRating !== null
-        ? [{ name: settings.anchorName, rating: settings.anchorRating }]
-        : [],
-  );
+  /** a rules' anchors: the rigid-shift anchor set when non-empty, else the single anchor */
+  function anchorsOf(rules: Rules): Anchor[] {
+    const a = settings.anchors[rules];
+    return a.set.length > 0
+      ? a.set
+      : a.name !== null && a.rating !== null
+        ? [{ name: a.name, rating: a.rating }]
+        : [];
+  }
 
-  /** ratings under the default scope: non-play collections, every control, forfeits counted */
-  const defaultList = computed<RatingList>(() => {
-    const nonPlay = collections.value.filter((c) => c.collection.source !== 'play');
-    return rate(
-      nonPlay,
-      { collections: new Set(nonPlay.map((c) => c.id)), control: null, forfeits: true },
-      activeAnchors.value,
-    );
+  /** each rules' collections, with only their games under those rules */
+  const byRules = computed<Record<Rules, RatedCollection[]>>(() => ({
+    standard: ofRules(collections.value, 'standard'),
+    chess960: ofRules(collections.value, 'chess960'),
+  }));
+  /** whether any collection holds a Chess960 game */
+  const hasChess960 = computed(() => byRules.value.chess960.length > 0);
+
+  /** a rules' ratings under the default scope: non-play collections, every control, forfeits counted */
+  const defaultOf = (rules: Rules) =>
+    computed<RatingList>(() => {
+      const nonPlay = byRules.value[rules].filter((c) => c.collection.source !== 'play');
+      return rate(
+        nonPlay,
+        { collections: new Set(nonPlay.map((c) => c.id)), control: null, forfeits: true },
+        anchorsOf(rules),
+      );
+    });
+  const defaults: Record<Rules, ComputedRef<RatingList>> = {
+    standard: defaultOf('standard'),
+    chess960: defaultOf('chess960'),
+  };
+  /** the ratings a setup under `rules` reads: Tourneys' picker and ladder, and league seeding */
+  const defaultList = (rules: Rules): RatingList => defaults[rules].value;
+
+  /** the filters, kept while the app is open. The rules chosen, whose games the page rates */
+  const chosenRules = ref<Rules>('standard');
+  /** the rules the page rates: standard chess while the library holds no Chess960 game */
+  const rules = computed<Rules>({
+    get: () => (hasChess960.value ? chosenRules.value : 'standard'),
+    set: (r) => {
+      chosenRules.value = r;
+    },
   });
-
-  /** the filters, kept while the app is open: a collection's choice where it differs from its default */
+  /** a collection's choice where it differs from its default */
   const chosen = ref(new Map<string, boolean>());
   /** a control's key; null for every control */
   const control = ref<string | null>(null);
@@ -127,8 +153,11 @@ export const useRatings = defineStore('ratings', () => {
 
   return {
     collections,
-    activeAnchors,
+    byRules,
+    hasChess960,
+    anchorsOf,
     defaultList,
+    rules,
     loading,
     error,
     load,

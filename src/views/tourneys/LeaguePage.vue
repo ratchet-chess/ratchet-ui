@@ -86,17 +86,17 @@ const progress = computed(() =>
   seasonProgress(props.league.config, currentSeason.value, tournamentMap.value),
 );
 
-const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList));
+const leagueRules = computed(() => props.league.config.rules);
+const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList(leagueRules.value)));
 
 /**
- * Every engine with the Elo a league places it by. A Chess960 league places by the Chess960
- * Ratings pool alone, so standard ratings and metadata leave an engine unrated there.
+ * Every engine with the Elo a league places it by, from the Ratings of the league's rules. Metadata
+ * rates standard chess, so a Chess960 league reads only the Chess960 pool.
  */
 const allEntriesMap = computed(() => {
   const map = new Map<string, LeagueEntry>();
-  const c960 = props.league.config.rules === 'chess960';
   for (const e of engines.list) {
-    const refElo = c960 ? null : referenceEloOf(e, ratingsMap.value);
+    const refElo = referenceEloOf(e, ratingsMap.value, leagueRules.value);
     map.set(e.id, {
       id: e.id,
       family: familyOf(e),
@@ -112,7 +112,7 @@ const allEntriesMap = computed(() => {
           map.set(id, {
             id,
             family: fallbackFamily(id),
-            elo: !c960 && r?.anchored && r.row.pool === 0 ? Math.round(r.row.elo) : null,
+            elo: r?.anchored && r.row.pool === 0 ? Math.round(r.row.elo) : null,
           });
         }
       }
@@ -166,9 +166,9 @@ const leagueCollectionIds = computed(() => {
 
 const leagueRatings = computed(() =>
   rate(
-    ratings.collections,
+    ratings.byRules[leagueRules.value],
     { collections: leagueCollectionIds.value, control: null, forfeits: true },
-    ratings.activeAnchors,
+    ratings.anchorsOf(leagueRules.value),
   ),
 );
 
@@ -206,6 +206,7 @@ function openInRatings(): void {
   const restIds = allIds.filter((id) => !leagueCollectionIds.value.has(id));
   ratings.choose(restIds, false);
   ratings.choose(pickedIds, true);
+  ratings.rules = leagueRules.value;
   void router.push('/ratings');
 }
 

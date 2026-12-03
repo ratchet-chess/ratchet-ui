@@ -57,6 +57,8 @@ const router = useRouter();
 const seedSource = ref<{
   id: string;
   name: string;
+  /** the seed tournament's rules: it seeds only a league under the same rules */
+  rules: Rules;
   list: RatingList;
   order: readonly string[];
 } | null>(null);
@@ -88,6 +90,7 @@ function applySeedTournament(seedId: string): void {
       forfeit: score !== 0.5 && isForfeitReason(g.reason),
       round: `${g.pair + 1}.${g.game + 1}`,
       control: item.config.control,
+      rules: item.config.rules,
     });
   }
   const list = rate(
@@ -101,11 +104,18 @@ function applySeedTournament(seedId: string): void {
       },
     ],
     { collections: new Set([seedId]), control: null, forfeits: true },
-    ratings.activeAnchors,
+    ratings.anchorsOf(item.config.rules),
   );
   const standings = standingsNamesOf(item);
   const uniqueOrder = [...new Set([...standings, ...item.config.entrants])];
-  seedSource.value = { id: seedId, name: item.config.name, list, order: uniqueOrder };
+  seedSource.value = {
+    id: seedId,
+    name: item.config.name,
+    rules: item.config.rules,
+    list,
+    order: uniqueOrder,
+  };
+  rules.value = item.config.rules;
   if (field.value.length === 0) field.value = uniqueOrder;
 }
 
@@ -153,35 +163,34 @@ watch(control, (next) => {
 
 // ── ratings & Season 1 slicing ──────────────────────────────────────────────
 
-const activeRatings = computed(() => seedSource.value?.list ?? ratings.defaultList);
+/** the seed tournament, while the league's rules are its rules */
+const seed = computed(() => (seedSource.value?.rules === rules.value ? seedSource.value : null));
+/** the browser's Ratings under the league's rules */
+const rulesRatings = computed(() => ratings.defaultList(rules.value));
+const activeRatings = computed(() => seed.value?.list ?? rulesRatings.value);
 const engineMap = computed(() => new Map(engines.list.map((e) => [e.id, e])));
-const defaultRatingsMap = computed(() => ratingsByEngine(ratings.defaultList));
-const seedRatingsMap = computed(() =>
-  seedSource.value ? ratingsByEngine(seedSource.value.list) : null,
-);
+const defaultRatingsMap = computed(() => ratingsByEngine(rulesRatings.value));
+const seedRatingsMap = computed(() => (seed.value ? ratingsByEngine(seed.value.list) : null));
 
 /**
  * Each engine of the field with the Elo it is seeded by. A Chess960 league seeds from the Chess960
- * Ratings pool alone, so an engine rated only at standard chess is unrated there.
+ * Ratings pool alone: metadata rates standard chess, so an engine with no Chess960 rating is unrated.
  */
 const rawEntries = computed<LeagueEntry[]>(() => {
   const seen = new Set<string>();
   const out: LeagueEntry[] = [];
-  const seed = seedSource.value;
+  const anchoredSeed = seed.value?.list.anchored === true;
   for (const id of field.value) {
     if (seen.has(id)) continue;
     seen.add(id);
     const e = engineMap.value.get(id);
-    let elo: number | null = null;
-    if (c960.value) {
-      // the Chess960 pool's ratings are not in the browser's Ratings yet: every engine is unrated
-    } else if (seed?.list.anchored) {
-      const row = seedRatingsMap.value?.get(id)?.row;
-      if (row && row.pool === 0) elo = Math.round(row.elo);
-      else if (e) elo = referenceEloOf(e, defaultRatingsMap.value)?.elo ?? null;
-    } else if (e) {
-      elo = referenceEloOf(e, defaultRatingsMap.value)?.elo ?? null;
-    }
+    const row = anchoredSeed ? seedRatingsMap.value?.get(id)?.row : undefined;
+    const elo =
+      row && row.pool === 0
+        ? Math.round(row.elo)
+        : e
+          ? (referenceEloOf(e, defaultRatingsMap.value, rules.value)?.elo ?? null)
+          : null;
     out.push({
       id,
       family: e ? familyOf(e) : fallbackFamily(id),
@@ -203,7 +212,7 @@ const posInt = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v) && v >= 1;
 
 const basePlans = computed<DivisionPlan[]>(() => {
-  const seed = seedSource.value;
+  const from = seed.value;
   const sliceCfg = {
     targetSize: posInt(targetSize.value) ? Math.max(2, targetSize.value) : 16,
     seam: {
@@ -214,9 +223,9 @@ const basePlans = computed<DivisionPlan[]>(() => {
     bookRules: bookRules.value,
     rules: rules.value,
   };
-  if (seed && !seed.list.anchored && !c960.value) {
+  if (from && !from.list.anchored) {
     // Slice by seed standings order without feeding relative ratings into absolute Elo book bands.
-    const orderIdx = new Map(seed.order.map((id, idx) => [id, idx]));
+    const orderIdx = new Map(from.order.map((id, idx) => [id, idx]));
     const sliceEntries: LeagueEntry[] = effectiveEntries.value.map((e) => {
       const idx = orderIdx.get(e.id);
       return idx !== undefined ? { ...e, elo: 1_000_000 - idx } : e;
@@ -233,7 +242,8 @@ const basePlans = computed<DivisionPlan[]>(() => {
         ...p,
         eloMin,
         eloMax,
-        book: bookForBand(eloMax, bookRules.value),
+        // a Chess960 league plays its built-in starts in every division
+        book: c960.value ? '' : bookForBand(eloMax, bookRules.value),
         warnings: divisionWarnings(p.entrants, effectiveById.value),
       };
     });
@@ -267,8 +277,7 @@ const lacks960 = computed(() =>
 );
 
 function relativeSpread(entrants: readonly string[]): string | null {
-  const seed = seedSource.value;
-  if (!seed || seed.list.anchored || c960.value) return null;
+  if (!seed.value || seed.value.list.anchored) return null;
   const rels: number[] = [];
   for (const id of entrants) {
     const row = seedRatingsMap.value?.get(id)?.row;
@@ -415,16 +424,14 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
               @update:model-value="onPickRunType"
             />
             <div
-              v-if="seedSource && !c960"
+              v-if="seed"
               class="mb-3 flex flex-wrap items-center gap-2 rounded border border-accent-line bg-selected px-2.5 py-1.5 text-small"
             >
               <span>
-                Seeded from <strong class="text-text">{{ seedSource.name }}</strong>
+                Seeded from <strong class="text-text">{{ seed.name }}</strong>
                 <span class="num text-dim">
-                  ({{ count(seedSource.order.length) }} engines ·
-                  {{ count(seedSource.list.games) }} games<template
-                    v-if="!seedSource.list.anchored"
-                  >
+                  ({{ count(seed.order.length) }} engines ·
+                  {{ count(seed.list.games) }} games<template v-if="!seed.list.anchored">
                     · unanchored, sliced by standings</template
                   >)
                 </span>
