@@ -196,7 +196,7 @@ export function usePlay() {
   /** half-moves played from the opening book at start, which Takeback does not undo past */
   const bookPlies = ref(0);
   /** deepest ECO opening recognized along the game's positions */
-  const opening = computed(() => findOpening(game.value.fens));
+  const opening = computed(() => findOpening(game.value.fens, game.value.rules));
   const canTakeback = computed(
     () =>
       phase.value === 'playing' &&

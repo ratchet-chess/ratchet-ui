@@ -1,6 +1,6 @@
 import { parseFen } from 'chessops/fen';
 import { describe, expect, it } from 'vitest';
-import { CHESS960_STARTS, chess960Fen, shredderFen } from './chess960.ts';
+import { CHESS960_STARTS, chess960Fen, chess960Number, shredderFen } from './chess960.ts';
 
 describe('chess960Fen', () => {
   it("numbers the starts as Scharnagl's table does, start 518 being standard chess", () => {
@@ -33,5 +33,14 @@ describe('shredderFen', () => {
 
   it('writes no rights as a dash', () => {
     expect(shredder('4k3/8/8/8/8/8/8/4K3 b - - 3 40')).toBe('4k3/8/8/8/8/8/8/4K3 b - - 3 40');
+  });
+});
+
+describe('chess960Number', () => {
+  it('reads back the number of every start, and of no other position', () => {
+    for (let n = 0; n < CHESS960_STARTS; n++) expect(chess960Number(chess960Fen(n))).toBe(n);
+    expect(chess960Number('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b HAha - 0 1')).toBeNull();
+    expect(chess960Number('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HA - 0 1')).toBeNull();
+    expect(chess960Number('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b HAha - 0 1')).toBeNull();
   });
 });

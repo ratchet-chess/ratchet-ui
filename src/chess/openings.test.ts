@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { chess960Fen } from './chess960.ts';
 import { Game } from './game.ts';
 import { findOpening, lookupOpening, openingMatches, searchOpenings } from './openings.ts';
 
@@ -13,9 +14,22 @@ function fensOf(uciMoves: string[]): string[] {
 }
 
 describe('openings', () => {
+  it('names a Chess960 game by its start’s number, and never by an ECO opening', () => {
+    const g = new Game(chess960Fen(518), 'chess960');
+    g.play('e2e4');
+    g.play('c7c5');
+    expect(findOpening(g.fens, 'chess960')).toEqual({ eco: '', name: 'Chess960 #518', ply: 0 });
+    const edited = new Game('4k3/8/8/8/8/8/8/R3K2R w HA - 0 1', 'chess960');
+    expect(findOpening(edited.fens, 'chess960')).toEqual({ eco: '', name: 'Chess960', ply: 0 });
+  });
+
   it('recognizes common openings including pseudo-en-passant positions', () => {
     const sicilian = fensOf(['e2e4', 'c7c5']);
-    expect(findOpening(sicilian)).toEqual({ eco: 'B20', name: 'Sicilian Defense', ply: 2 });
+    expect(findOpening(sicilian, 'standard')).toEqual({
+      eco: 'B20',
+      name: 'Sicilian Defense',
+      ply: 2,
+    });
 
     const najdorf = fensOf([
       'e2e4',
@@ -29,7 +43,7 @@ describe('openings', () => {
       'b1c3',
       'a7a6',
     ]);
-    const hit = findOpening(najdorf);
+    const hit = findOpening(najdorf, 'standard');
     expect(hit?.eco).toBe('B90');
     expect(hit?.name).toContain('Sicilian Defense: Najdorf Variation');
     expect(hit?.ply).toBe(10);
@@ -37,7 +51,7 @@ describe('openings', () => {
 
   it('returns the deepest matching opening even after leaving book', () => {
     const fens = fensOf(['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5a4', 'a6a5']);
-    const hit = findOpening(fens);
+    const hit = findOpening(fens, 'standard');
     expect(hit?.eco).toBe('C70');
     expect(hit?.name).toContain('Ruy Lopez');
     expect(hit?.ply).toBe(6);

@@ -1,7 +1,7 @@
 import type { Color, SquareName } from 'chessops/types';
 import { pgnTimeControl, type Clock, type TimeControl } from '../chess/clock.ts';
 import { UCI_CHESS960_ON } from '../chess/chess960.ts';
-import { Game, type Outcome } from '../chess/game.ts';
+import { Game, type Outcome, type Rules } from '../chess/game.ts';
 import type { Opening } from '../books/opening.ts';
 import type { Info } from '../engine/info.ts';
 import type { GoForms } from '../engine/meta.ts';
@@ -85,6 +85,7 @@ export interface LiveSnapshot {
   moveSeq: number;
   /** full move history and SAN PVs, populated only for the focused game */
   full?: {
+    rules: Rules;
     startFen: string;
     fens: string[];
     san: string[];
@@ -336,6 +337,7 @@ export class Run {
     };
     if (includeFull) {
       snap.full = {
+        rules: game.rules,
         startFen: game.startFen,
         fens: [...game.fens],
         san: [...game.san],

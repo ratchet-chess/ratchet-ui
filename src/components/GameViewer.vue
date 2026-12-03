@@ -117,10 +117,17 @@ const evalChipTone = computed(() => {
 });
 const activeEvalText = computed(() => (activeEval.value ? formatEval(activeEval.value) : ''));
 
-/** deepest ECO opening matched from positions, falling back to PGN ECO/Opening tags */
+/**
+ * deepest ECO opening matched from positions, falling back to PGN ECO/Opening tags; a Chess960
+ * game's start instead
+ */
 const opening = computed<{ eco: string; name: string } | null>(() => {
-  const hit = findOpening(rp.value.steps.map((s) => s.fen));
+  const hit = findOpening(
+    rp.value.steps.map((s) => s.fen),
+    rp.value.rules,
+  );
   if (hit) return { eco: hit.eco, name: hit.name };
+  if (rp.value.rules === 'chess960') return null;
   const eco = props.game.headers.get('ECO') ?? '';
   const name = props.game.headers.get('Opening') ?? '';
   const cleanEco = eco && eco !== '?' ? eco : '';

@@ -3,12 +3,15 @@ import { ROLES, type Color, type Role } from 'chessops/types';
 import { parseSquare } from 'chessops/util';
 import { computed, ref } from 'vue';
 import type { BookHit, Opening } from '../books/opening.ts';
-import { Game } from '../chess/game.ts';
+import { CHESS960_STARTS } from '../chess/chess960.ts';
+import { Game, type Rules } from '../chess/game.ts';
 import type { NamedOpening } from '../chess/openings.ts';
 import {
   ODDS,
   STANDARD,
+  chess960Setup,
   fenOf,
+  isShredderCastling,
   material,
   oddsSetup,
   sameSetup,
@@ -28,11 +31,14 @@ export type EditTool = 'drag' | 'erase' | `${Color} ${Role}`;
 /**
  * Where Play's next game starts. Standard, odds and an edited position are fixed setups that the
  * editor holds; a book draws a new opening at each New game, unless one of its openings is picked;
- * a named opening is its position.
+ * a named opening is its position; Chess960 draws a new start at each New game, unless one is
+ * picked by its number.
  */
 export type StartSource =
   | { kind: 'standard' }
   | { kind: 'odds'; odds: OddsId; giver: Color }
+  /** `n` is the one start every game takes, 0 to 959; without it, each draws its own */
+  | { kind: 'chess960'; n?: number }
   /** a position edited or pasted; `from` names what it was edited from */
   | { kind: 'position'; from: string }
   /** `pick` is the one opening every game starts from; without it, each draws its own */
@@ -62,6 +68,9 @@ export function balanceText(setup: StartSetup): string {
 /** the label of an odds preset, as `Knight odds` */
 const oddsLabel = (id: OddsId) => `${ODDS.find((o) => o.id === id)?.label ?? id} odds`;
 
+/** a Chess960 start as a reader names it: `Chess960 #518`, by Scharnagl's number */
+const c960Name = (n: number) => `Chess960 #${n}`;
+
 /** a book's opening as a reader names it: `8moves_v3.pgn #1042`, numbered from 1 */
 const pickName = (id: string, pick: BookHit) => `${id} #${pick.index + 1}`;
 
@@ -75,13 +84,30 @@ export function useStart() {
   const setup = ref<StartSetup>(STANDARD);
 
   /** whether the start is a setup the editor holds, rather than a book or a named opening */
-  const fixed = computed(() => ['standard', 'odds', 'position'].includes(source.value.kind));
+  const fixed = computed(() => {
+    const s = source.value;
+    return (
+      ['standard', 'odds', 'position'].includes(s.kind) ||
+      (s.kind === 'chess960' && s.n !== undefined)
+    );
+  });
 
   /** the book each New game draws a random opening from; empty when the start is fixed */
   const drawsFrom = computed(() => {
     const s = source.value;
     return s.kind === 'book' && !s.pick ? s.id : '';
   });
+
+  /** whether each New game draws its own start: from a book, or a random Chess960 start */
+  const drawsEachGame = computed(() => {
+    const s = source.value;
+    return Boolean(drawsFrom.value) || (s.kind === 'chess960' && s.n === undefined);
+  });
+
+  /** the rules a game from the start is played under; a book is read as standard chess */
+  const rules = computed<Rules>(() =>
+    source.value.kind === 'book' ? 'standard' : setup.value.rules,
+  );
 
   /** why no game can start from the start, as a reader sees it; empty when one can */
   const error = computed(() => (fixed.value ? startError(setup.value) : ''));
@@ -107,8 +133,12 @@ export function useStart() {
           text: `${oddsLabel(s.odds)}${oddsEdited.value ? ', edited' : ''}`,
           note: noteOr(`${sideName(s.giver)} gives${balance ? ` · ${balance}` : ''}`),
         };
+      case 'chess960':
+        return s.n === undefined
+          ? { ...base, text: 'Chess960', note: 'Random start each game' }
+          : { ...base, text: c960Name(s.n), note: noteOr('') };
       case 'position': {
-        const mover = `${sideName(setup.value.turn)} to move`;
+        const mover = `${setup.value.rules === 'chess960' ? 'Chess960 · ' : ''}${sideName(setup.value.turn)} to move`;
         return {
           ...base,
           text: s.from ? `Position from ${s.from}` : 'Position',
@@ -131,6 +161,7 @@ export function useStart() {
     if (s.kind === 'opening') return s.opening.name;
     if (s.kind === 'standard') return 'Standard';
     if (s.kind === 'book') return s.pick ? pickName(s.id, s.pick) : s.id;
+    if (s.kind === 'chess960') return s.n === undefined ? 'Chess960' : c960Name(s.n);
     return s.from;
   }
 
@@ -144,6 +175,12 @@ export function useStart() {
     setup.value = oddsSetup(odds, giver);
   }
 
+  /** starts every game from Chess960 start `n`, or each from a random one without it */
+  function loadChess960(n?: number): void {
+    source.value = n === undefined ? { kind: 'chess960' } : { kind: 'chess960', n };
+    setup.value = chess960Setup(n ?? 518);
+  }
+
   function loadBook(id: string): void {
     source.value = { kind: 'book', id };
   }
@@ -153,21 +190,22 @@ export function useStart() {
     const g = new Game(pick.opening.fen);
     for (const uci of pick.opening.moves) g.play(uci);
     source.value = { kind: 'book', id, pick };
-    setup.value = setupOf(g.fen);
+    setup.value = setupOf(g.fen, 'standard');
   }
 
   function loadOpening(opening: NamedOpening): void {
     source.value = { kind: 'opening', opening };
-    setup.value = setupOf(opening.epd);
+    setup.value = setupOf(opening.epd, 'standard');
   }
 
   /**
-   * Sets the editor's setup. An edit of the standard start, a named opening or a book's picked
-   * opening becomes a position; an edit of odds stays odds, marked edited.
+   * Sets the editor's setup. An edit of the standard start, a named opening, a book's picked
+   * opening or a Chess960 start becomes a position, under the same rules; an edit of odds stays
+   * odds, marked edited.
    */
   function edit(next: StartSetup): void {
     const s = source.value;
-    if (s.kind === 'standard' || s.kind === 'opening' || s.kind === 'book')
+    if (s.kind !== 'odds' && s.kind !== 'position')
       source.value = { kind: 'position', from: describe() };
     setup.value = next;
   }
@@ -175,7 +213,7 @@ export function useStart() {
   /** empties the board; what is built on it is a position of its own */
   function clear(): void {
     source.value = { kind: 'position', from: '' };
-    setup.value = { board: '8/8/8/8/8/8/8/8', turn: 'white', castling: '' };
+    setup.value = { board: '8/8/8/8/8/8/8/8', turn: 'white', castling: '', rules: rules.value };
   }
 
   /** a press on the board's square `key` with `tool`; `remove` for a right click */
@@ -200,10 +238,13 @@ export function useStart() {
     if (board !== setup.value.board) edit(withBoard(setup.value, board));
   }
 
-  /** reads a pasted FEN into the editor; returns why it is invalid, or empty */
+  /**
+   * Reads a pasted FEN into the editor; returns why it is invalid, or empty. A FEN that names
+   * castling rooks by their files is Chess960; any other keeps the rules the editor had.
+   */
   function paste(fen: string): string {
     try {
-      setup.value = setupOf(fen);
+      setup.value = setupOf(fen, isShredderCastling(fen) ? 'chess960' : rules.value);
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }
@@ -220,6 +261,7 @@ export function useStart() {
     if (s.kind === 'standard') return undefined;
     if (s.kind === 'book')
       return s.pick ? { ...s.pick.opening, label: pickName(s.id, s.pick) } : null;
+    if (s.kind === 'chess960' && s.n === undefined) return null;
     if (error.value) return null;
     // the line under the moves reads `from <label>`
     let label = summary.value.text;
@@ -229,8 +271,12 @@ export function useStart() {
     return { fen: fenOf(setup.value), moves: [], label };
   });
 
-  /** the start as Play's memory keeps it: its source, and the setup's FEN */
-  const record = computed(() => ({ source: source.value, fen: fenOf(setup.value) }));
+  /** the start as Play's memory keeps it: its source, the setup's FEN and its rules */
+  const record = computed(() => ({
+    source: source.value,
+    fen: fenOf(setup.value),
+    rules: setup.value.rules,
+  }));
 
   /**
    * Starts from a kept record, through the loader of its source, so it is checked as a fresh choice
@@ -240,11 +286,22 @@ export function useStart() {
     try {
       if (!isRecord(x) || !isRecord(x.source) || !isText(x.fen)) throw new Error('no record');
       const src = x.source;
-      const kept = setupOf(x.fen);
+      // a start kept before Chess960 has no rules, and played standard chess
+      const keptRules = x.rules ?? 'standard';
+      if (keptRules !== 'standard' && keptRules !== 'chess960') throw new Error('no rules');
+      const kept = setupOf(x.fen, keptRules);
       switch (src.kind) {
         case 'standard':
           loadStandard();
           return true;
+        case 'chess960': {
+          const n = src.n;
+          if (n === undefined) loadChess960();
+          else if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < CHESS960_STARTS)
+            loadChess960(n);
+          else break;
+          return true;
+        }
         case 'odds': {
           const odds = ODDS.find((o) => o.id === src.odds)?.id;
           if (!odds || (src.giver !== 'white' && src.giver !== 'black')) break;
@@ -296,8 +353,11 @@ export function useStart() {
     error,
     summary,
     opening,
+    drawsEachGame,
+    rules,
     loadStandard,
     loadOdds,
+    loadChess960,
     loadBook,
     pickBook,
     loadOpening,

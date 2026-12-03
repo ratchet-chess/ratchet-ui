@@ -71,3 +71,17 @@ export function shredderFen(setup: Setup): string {
   fields[2] = rights || '-';
   return fields.join(' ');
 }
+
+/** each start's first four FEN fields, to its number; built on first use */
+let numbers: Map<string, number> | null = null;
+
+/** the number of the Chess960 start a FEN is, by its first four fields; null for any other */
+export function chess960Number(fen: string): number | null {
+  if (!numbers) {
+    numbers = new Map();
+    for (let n = 0; n < CHESS960_STARTS; n++) numbers.set(fields4(chess960Fen(n)), n);
+  }
+  return numbers.get(fields4(fen)) ?? null;
+}
+
+const fields4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');

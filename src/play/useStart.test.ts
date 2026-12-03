@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { chess960Fen } from '../chess/chess960.ts';
 import { STANDARD, fenOf } from '../chess/start.ts';
 import { useStart } from './useStart.ts';
 
@@ -122,10 +123,72 @@ describe('useStart', () => {
         },
         fen: STANDARD_FEN,
       },
-      { source: { kind: 'chess960' }, fen: STANDARD_FEN },
+      { source: { kind: 'chess960', n: 960 }, fen: STANDARD_FEN, rules: 'chess960' },
+      { source: { kind: 'standard' }, fen: STANDARD_FEN, rules: 'crazyhouse' },
     ]) {
       expect(s.restore(bad)).toBe(false);
       expect(s.source.value).toEqual({ kind: 'standard' });
     }
+  });
+
+  describe('under Chess960', () => {
+    it('starts every game from a numbered start, or draws one at each New game', () => {
+      const s = useStart();
+      s.loadChess960(0);
+      expect(s.rules.value).toBe('chess960');
+      expect(s.summary.value).toMatchObject({ text: 'Chess960 #0', bad: false });
+      expect(s.opening.value).toEqual({ fen: chess960Fen(0), moves: [], label: 'Chess960 #0' });
+      s.loadChess960();
+      expect(s.drawsEachGame.value).toBe(true);
+      expect(s.opening.value).toBeNull();
+      expect(s.summary.value).toMatchObject({ text: 'Chess960', note: 'Random start each game' });
+      s.loadStandard();
+      expect(s.rules.value).toBe('standard');
+    });
+
+    it('keeps the rules through an edit, which makes a position', () => {
+      const s = useStart();
+      s.loadChess960(0);
+      s.press('b1', 'erase', false);
+      expect(s.source.value).toEqual({ kind: 'position', from: 'Chess960 #0' });
+      expect(s.summary.value.note).toBe('Chess960 · White to move · Black +3');
+      expect(s.opening.value?.fen).toBe('bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/B1QNNRKR w HFhf - 0 1');
+      s.clear();
+      expect(s.rules.value).toBe('chess960');
+    });
+
+    it('reads a pasted Shredder-FEN as Chess960, and another FEN under the rules it had', () => {
+      const s = useStart();
+      expect(s.paste('4k3/8/8/8/8/8/8/1R2K3 w B - 0 1')).toBe('');
+      expect(s.rules.value).toBe('chess960');
+      expect(s.paste('4k3/8/8/8/8/8/8/1R2K3 w Q - 0 1')).toBe('');
+      expect(s.setup.value).toMatchObject({ castling: 'B', rules: 'chess960' });
+      s.loadStandard();
+      expect(s.paste('4k3/8/8/8/8/8/8/1R2K3 w Q - 0 1')).toBe('');
+      expect(s.setup.value).toMatchObject({ castling: '', rules: 'standard' });
+    });
+
+    it('restores a Chess960 start or position with its rules, and an older record as standard', () => {
+      const s = useStart();
+      s.loadChess960(312);
+      const numbered = s.record.value;
+      s.loadChess960(0);
+      s.press('b1', 'erase', false);
+      const edited = s.record.value;
+      s.loadChess960();
+      const drawn = s.record.value;
+
+      const t = useStart();
+      expect(t.restore(numbered)).toBe(true);
+      expect(t.source.value).toEqual({ kind: 'chess960', n: 312 });
+      expect(t.restore(edited)).toBe(true);
+      expect(t.setup.value).toMatchObject({ castling: 'HFhf', rules: 'chess960' });
+      expect(t.restore(drawn)).toBe(true);
+      expect(t.drawsEachGame.value).toBe(true);
+      expect(t.restore({ source: { kind: 'position', from: 'FEN' }, fen: STANDARD_FEN })).toBe(
+        true,
+      );
+      expect(t.rules.value).toBe('standard');
+    });
   });
 });

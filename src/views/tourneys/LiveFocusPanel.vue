@@ -92,7 +92,7 @@ watch(
       const c = i > 0 ? full.comments[i - 1] : undefined;
       return { fen, comments: c ? [c] : [] };
     });
-    const hit = findOpening(full.fens);
+    const hit = findOpening(full.fens, full.rules);
     derived.value = {
       key,
       seq,
@@ -287,7 +287,9 @@ function sideMetrics(color: Color): string {
             v-if="derived.opening"
             class="flex items-baseline gap-1.5 border-t border-row px-2.5 py-1.5 text-small"
           >
-            <span class="tag tone-accent">{{ derived.opening.eco }}</span>
+            <span v-if="derived.opening.eco" class="tag tone-accent">{{
+              derived.opening.eco
+            }}</span>
             <span class="truncate text-dim" :title="derived.opening.name">
               {{ derived.opening.name }}
             </span>
@@ -338,7 +340,9 @@ function sideMetrics(color: Color): string {
         <div class="flex items-center justify-between gap-2 border-b border-row px-2.5 py-1.5">
           <div class="flex min-w-0 items-baseline gap-1.5 text-small">
             <template v-if="derived.opening">
-              <span class="tag tone-accent">{{ derived.opening.eco }}</span>
+              <span v-if="derived.opening.eco" class="tag tone-accent">{{
+                derived.opening.eco
+              }}</span>
               <span class="truncate text-dim">{{ derived.opening.name }}</span>
             </template>
             <span v-else class="text-dim">{{ totalPlies }} plies</span>
@@ -512,7 +516,7 @@ function sideMetrics(color: Color): string {
         v-if="derived.opening"
         class="flex items-baseline gap-2 border-b border-row bg-panel2 px-3 py-1.5 text-small"
       >
-        <span class="tag tone-accent">{{ derived.opening.eco }}</span>
+        <span v-if="derived.opening.eco" class="tag tone-accent">{{ derived.opening.eco }}</span>
         <span class="truncate text-text" :title="derived.opening.name">{{
           derived.opening.name
         }}</span>

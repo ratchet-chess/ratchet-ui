@@ -11,11 +11,13 @@ import type { Color } from 'chessops/types';
 import { opposite } from 'chessops/util';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import type { Opening } from '../books/opening.ts';
+import { chess960Opening, type Opening } from '../books/opening.ts';
 import Board from '../components/Board.vue';
+import { CHESS960_STARTS } from '../chess/chess960.ts';
 import EvalGraph from '../components/EvalGraph.vue';
 import Panel from '../components/Panel.vue';
 import { TIME_CONTROLS, describeControl, parseControl } from '../chess/clock.ts';
+import { engineCapabilities } from '../engine/cache.ts';
 import { summarizeOverrides, type OptionValue } from '../engine/options.ts';
 import { extractGameEval, formatEval } from '../games/eval.ts';
 import { usePlay, type Player } from '../play/usePlay.ts';
@@ -232,12 +234,55 @@ const engineSide = computed<Color>(() =>
 
 /** whether the main board edits the start: the Start panel is open on a setup it holds */
 const editingStart = computed(
-  () => panel.value === 'start' && !locked.value && !start.drawsFrom.value,
+  () => panel.value === 'start' && !locked.value && !start.drawsEachGame.value,
 );
+
+/** a random Chess960 start */
+const randomChess960 = () => chess960Opening(Math.floor(Math.random() * CHESS960_STARTS));
+
+/**
+ * The engines a Chess960 game cannot start with: each whose Chess960 probe has not passed, why,
+ * and whether its inspection runs now.
+ */
+const lacks960 = computed(() => {
+  const out: { id: string; why: 'fail' | 'unchecked' | 'checking' }[] = [];
+  if (start.rules.value !== 'chess960') return out;
+  for (const c of ['white', 'black'] as const) {
+    const p = play.players[c];
+    if (p.kind !== 'engine' || out.some((x) => x.id === p.id)) continue;
+    const insp = engines.inspections.get(p.id);
+    const verdict = engineCapabilities(insp).chess960;
+    if (verdict === 'pass') continue;
+    const why = verdict === 'fail' ? 'fail' : insp?.state === 'loading' ? 'checking' : 'unchecked';
+    out.push({ id: p.id, why });
+  }
+  return out;
+});
+
+/** inspects each engine whose Chess960 support has not been checked */
+function inspect960(): void {
+  for (const x of lacks960.value) {
+    const e = x.why === 'unchecked' ? engines.list.find((l) => l.id === x.id) : undefined;
+    if (e) void engines.inspect(e);
+  }
+}
+
+/** the line under the Start row, and whether it says why no game can start */
+const startNote = computed(() => {
+  const ids = lacks960.value.map((x) => x.id);
+  if (ids.length > 0) return { text: `${ids.join(', ')}: no verified Chess960 support`, bad: true };
+  return { text: start.summary.value.note, bad: start.summary.value.bad };
+});
 
 /** the book a New game draws a random opening from, if the start is one */
 const startBook = computed(() => start.drawsFrom.value);
-/** one opening drawn from the start's book for setup to show; New game draws its own */
+/** what setup shows while each New game draws its own start */
+const sampleNote = computed(() =>
+  startBook.value
+    ? `New game draws its own opening from ${startBook.value}`
+    : 'New game draws its own Chess960 start',
+);
+/** one start drawn for setup to show, while each New game draws its own */
 const bookSample = shallowRef<Opening | undefined>();
 // a remembered start may name a book that is no longer in browser; it falls back to standard
 watch(
@@ -250,9 +295,10 @@ watch(
   { immediate: true },
 );
 watch(
-  [startBook, () => books.loaded],
-  async ([id, loaded]) => {
+  [startBook, start.drawsEachGame, () => books.loaded],
+  async ([id, each, loaded]) => {
     bookSample.value = undefined;
+    if (each && !id) bookSample.value = randomChess960();
     if (!id || !loaded) return;
     try {
       const o = await books.randomOpening(id);
@@ -266,9 +312,9 @@ watch(
 
 // setup shows the start on the board, and a first drag plays from it
 watch(
-  [start.opening, bookSample],
-  ([o, sample]) => {
-    play.setStart(o ?? sample ?? undefined, 'standard');
+  [start.opening, bookSample, start.rules],
+  ([o, sample, rules]) => {
+    play.setStart(o ?? sample ?? undefined, rules);
   },
   { immediate: true },
 );
@@ -336,9 +382,11 @@ watch(
 const board = computed(() => {
   const g = game.value;
   const snap = g.positionAt(currentPly.value);
-  // a book's opening is drawn at New game, so setup starts no game by a drag then; nor while the
+  // a drawn start is drawn at New game, so setup starts no game by a drag then; nor while the
   // start cannot be played
-  const fromBook = startingBook.value || (phase.value === 'setup' && start.opening.value === null);
+  const fromBook =
+    startingBook.value ||
+    (phase.value === 'setup' && (start.opening.value === null || startNote.value.bad));
   const mover = fromBook ? undefined : play.personToMove();
   return {
     fen: snap.fen,
@@ -521,9 +569,13 @@ const sides = computed(() => {
 
 /** starts a game, from a random opening of the chosen book */
 async function newGame(): Promise<void> {
-  if (startingBook.value || phase.value === 'starting') return;
+  if (startingBook.value || phase.value === 'starting' || startNote.value.bad) return;
   promoting.value = null;
   const book = start.drawsFrom.value;
+  if (!book && start.drawsEachGame.value) {
+    await play.start(randomChess960());
+    return;
+  }
   if (!book) {
     const o = start.opening.value;
     if (o === null) return;
@@ -596,11 +648,11 @@ function savePgn(): void {
           <button type="button" class="btn-sm h-6" @click="panel = null">Done</button>
         </div>
         <div
-          v-else-if="startBook && phase === 'setup'"
+          v-else-if="start.drawsEachGame.value && phase === 'setup'"
           class="mb-1.5 flex items-center gap-2 rounded-md border border-line bg-panel2 px-2.5 py-1 text-small text-dim"
         >
           <span class="tag tone-dim shrink-0">Sample</span>
-          <span class="truncate">New game draws its own opening from {{ startBook }}</span>
+          <span class="truncate">{{ sampleNote }}</span>
         </div>
         <template v-for="where in ['top', 'bottom'] as const" :key="where">
           <div v-if="where === 'bottom'" class="relative">
@@ -692,6 +744,8 @@ function savePgn(): void {
           :start="start"
           :engine-side="engineSide"
           :locked="locked"
+          :lacks960="lacks960"
+          @inspect960="inspect960"
           @close="panel = null"
         />
       </div>
@@ -773,7 +827,7 @@ function savePgn(): void {
                         : ''
                   "
                   :disabled="locked"
-                  title="Edit the start: odds, a book, an opening or any position"
+                  title="Edit the start: odds, Chess960, a book, an opening or any position"
                   @click="panel = panel === 'start' ? null : 'start'"
                 >
                   <SlidersHorizontal :size="12" />
@@ -781,12 +835,12 @@ function savePgn(): void {
                 </button>
               </div>
               <div
-                v-if="start.summary.value.note"
+                v-if="startNote.text"
                 class="num mt-0.5 truncate text-small"
-                :class="start.summary.value.bad ? 'text-bad' : 'text-dim'"
-                :title="start.summary.value.note"
+                :class="startNote.bad ? 'text-bad' : 'text-dim'"
+                :title="startNote.text"
               >
-                {{ start.summary.value.note }}
+                {{ startNote.text }}
               </div>
             </div>
 
@@ -848,8 +902,8 @@ function savePgn(): void {
           <div class="flex flex-wrap gap-1.5 border-t border-row px-3 py-2">
             <button
               :class="phase === 'setup' ? 'btn-primary' : 'btn'"
-              :disabled="phase === 'starting' || startingBook || start.summary.value.bad"
-              :title="start.summary.value.bad ? start.summary.value.note : ''"
+              :disabled="phase === 'starting' || startingBook || startNote.bad"
+              :title="startNote.bad ? startNote.text : ''"
               @click="newGame"
             >
               New game
@@ -1026,6 +1080,8 @@ function savePgn(): void {
           :start="start"
           :engine-side="engineSide"
           :locked="locked"
+          :lacks960="lacks960"
+          @inspect960="inspect960"
           @close="panel = null"
         />
       </div>

@@ -1,7 +1,7 @@
 import { parsePgn, type Game as PgnGame, type PgnNodeData } from 'chessops/pgn';
 import { parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
-import { Game } from '../chess/game.ts';
+import { Game, type Rules } from '../chess/game.ts';
 
 /** One game of a collection, as its list shows it. */
 interface GameSummary {
@@ -46,21 +46,31 @@ interface Step {
 
 /** A game's main line as positions, up to its first move that cannot be played. */
 export interface Replay {
+  /** the rules its Variant tag names; standard chess without one */
+  rules: Rules;
   steps: Step[];
   /** why the replay stopped early, if it did */
   error: string;
 }
 
+/** the rules a PGN Variant tag names, as other programs write it; undefined for any other */
+export function rulesOfVariant(variant: string | undefined): Rules | undefined {
+  if (variant === undefined || /^(standard|chess)$/i.test(variant)) return 'standard';
+  if (/^(chess ?960|fischerandom|fischer ?random)$/i.test(variant)) return 'chess960';
+  return undefined;
+}
+
 export function replay(game: PgnGame<PgnNodeData>): Replay {
   const variant = game.headers.get('Variant');
-  if (variant !== undefined && !/^(standard|chess)$/i.test(variant)) {
-    return { steps: [], error: `the variant ${variant} is not supported` };
+  const rules = rulesOfVariant(variant);
+  if (rules === undefined) {
+    return { rules: 'standard', steps: [], error: `the variant ${variant} is not supported` };
   }
   let g: Game;
   try {
-    g = new Game(game.headers.get('FEN'));
+    g = new Game(game.headers.get('FEN'), rules);
   } catch {
-    return { steps: [], error: 'the FEN tag is not a legal position' };
+    return { rules, steps: [], error: 'the FEN tag is not a legal position' };
   }
   const steps: Step[] = [
     {
@@ -75,6 +85,7 @@ export function replay(game: PgnGame<PgnNodeData>): Replay {
     const move = parseSan(g.pos, node.san);
     if (!move || !g.play(makeUci(move))) {
       return {
+        rules,
         steps,
         error: `move ${g.pos.fullmoves}, ${node.san}, is not legal here`,
       };
@@ -87,5 +98,5 @@ export function replay(game: PgnGame<PgnNodeData>): Replay {
       comments: node.comments ?? [],
     });
   }
-  return { steps, error: '' };
+  return { rules, steps, error: '' };
 }

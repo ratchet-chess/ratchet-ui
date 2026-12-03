@@ -1,21 +1,24 @@
 <script setup lang="ts">
 /**
- * Play's Start panel: loads a start (standard, odds, a book or a named opening) into one editor,
- * whose board is Play's main board. Here are the palette, the side to move, the castling rights
- * and the FEN.
+ * Play's Start panel: loads a start (standard, odds, Chess960, a book or a named opening) into one
+ * editor, whose board is Play's main board. Here are the palette, the side to move, the castling
+ * rights and the FEN.
  */
-import { X } from '@lucide/vue';
+import { Search, X } from '@lucide/vue';
 import type { Color, Role } from 'chessops/types';
 import { computed, ref, watch } from 'vue';
 import Segmented from '../../components/Segmented.vue';
 import type { BookSearch } from '../../books/opening.ts';
 import { searchOpenings } from '../../chess/openings.ts';
+import { CHESS960_STARTS } from '../../chess/chess960.ts';
 import {
   ODDS,
-  allowedCastling,
+  canCastle,
   fenOf,
+  hasCastle,
   material,
-  withCastling,
+  withCastle,
+  type CastleSide,
   type OddsId,
 } from '../../chess/start.ts';
 import { balanceText, type EditTool, type useStart } from '../../play/useStart.ts';
@@ -26,17 +29,20 @@ const props = defineProps<{
   /** the side an engine plays, which odds default to giving */
   engineSide: Color;
   locked: boolean;
+  /** the engines a Chess960 game cannot start with, and why */
+  lacks960: readonly { id: string; why: 'fail' | 'unchecked' | 'checking' }[];
 }>();
 const tool = defineModel<EditTool>('tool', { required: true });
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; inspect960: [] }>();
 
 const books = useBooks();
 const s = props.start;
 
-type View = 'standard' | 'odds' | 'book' | 'opening';
+type View = 'standard' | 'odds' | 'chess960' | 'book' | 'opening';
 const LOADERS: { view: View; label: string }[] = [
   { view: 'standard', label: 'Standard' },
   { view: 'odds', label: 'Odds' },
+  { view: 'chess960', label: 'Chess960' },
   { view: 'book', label: 'Book' },
   { view: 'opening', label: 'Opening' },
 ];
@@ -68,6 +74,7 @@ function pickLoader(v: View): void {
   view.value = v;
   if (v === 'standard') s.loadStandard();
   else if (v === 'odds') s.loadOdds(lastOdds.value, lastGiver.value);
+  else if (v === 'chess960') s.loadChess960(c960Each.value ? undefined : c960N.value);
   else if (v === 'book') {
     const first = books.usable[0];
     if (s.source.value.kind !== 'book' && first) s.loadBook(first.id);
@@ -85,6 +92,26 @@ const oddsOn = computed(() => {
   const src = s.source.value;
   return src.kind === 'odds' ? src : null;
 });
+
+const c960On = computed(() => {
+  const src = s.source.value;
+  return src.kind === 'chess960' ? src : null;
+});
+/** whether each New game draws its own Chess960 start, and the start's number when not */
+const c960Each = ref(c960On.value ? c960On.value.n === undefined : true);
+const c960N = ref(c960On.value?.n ?? 518);
+function setC960Each(each: boolean): void {
+  c960Each.value = each;
+  s.loadChess960(each ? undefined : c960N.value);
+}
+function setC960N(n: number): void {
+  if (!Number.isInteger(n) || n < 0 || n >= CHESS960_STARTS) return;
+  c960N.value = n;
+  s.loadChess960(n);
+}
+const randomC960 = () => setC960N(Math.floor(Math.random() * CHESS960_STARTS));
+const failed960 = computed(() => props.lacks960.filter((x) => x.why === 'fail').map((x) => x.id));
+const unchecked960 = computed(() => props.lacks960.filter((x) => x.why !== 'fail'));
 
 const bookFilter = ref('');
 const bookList = computed(() => {
@@ -167,24 +194,28 @@ const ROLE_NAMES: Record<Role, string> = {
   knight: 'knight',
   pawn: 'pawn',
 };
-const editable = computed(() => !s.drawsFrom.value);
+const editable = computed(() => !s.drawsEachGame.value);
 
-const CASTLES = [
-  { right: 'K', label: 'White O-O' },
-  { right: 'Q', label: 'White O-O-O' },
-  { right: 'k', label: 'Black O-O' },
-  { right: 'q', label: 'Black O-O-O' },
-] as const;
-const allowed = computed(() => allowedCastling(s.setup.value.board));
-function setCastle(right: string, on: boolean): void {
-  const now = s.setup.value.castling;
-  const next = on ? now + right : now.replace(right, '');
-  s.edit(
-    withCastling(
-      s.setup.value,
-      'KQkq'.replaceAll(/./g, (r) => (next.includes(r) ? r : '')),
-    ),
-  );
+const CASTLES: { color: Color; side: CastleSide; label: string }[] = [
+  { color: 'white', side: 'h', label: 'White O-O' },
+  { color: 'white', side: 'a', label: 'White O-O-O' },
+  { color: 'black', side: 'h', label: 'Black O-O' },
+  { color: 'black', side: 'a', label: 'Black O-O-O' },
+];
+const castles = computed(() =>
+  CASTLES.map((c) => ({
+    ...c,
+    allowed: canCastle(s.setup.value, c.color, c.side),
+    on: hasCastle(s.setup.value, c.color, c.side),
+  })),
+);
+const castleNeeds = computed(() =>
+  s.setup.value.rules === 'chess960'
+    ? 'Needs the king on its back rank and a rook on that side'
+    : 'Needs the king and that rook on their starting squares',
+);
+function setCastle(color: Color, side: CastleSide, on: boolean): void {
+  s.edit(withCastle(s.setup.value, color, side, on));
 }
 function setTurn(c: Color): void {
   s.edit({ ...s.setup.value, turn: c });
@@ -282,6 +313,34 @@ const balance = computed(() => balanceText(s.setup.value));
                 :model-value="oddsOn?.giver ?? lastGiver"
                 @update:model-value="pickGiver"
               />
+            </div>
+          </template>
+
+          <template v-else-if="view === 'chess960'">
+            <label class="mt-2 flex items-center gap-1.5 text-dense">
+              <input
+                type="checkbox"
+                class="accent-accent"
+                :checked="c960Each"
+                @change="setC960Each(($event.target as HTMLInputElement).checked)"
+              />
+              New start each game
+            </label>
+            <div class="mt-1.5 flex items-center gap-1.5 text-small text-dim">
+              Number
+              <input
+                type="number"
+                class="field-sm num w-20 text-right"
+                min="0"
+                :max="CHESS960_STARTS - 1"
+                aria-label="Chess960 start number"
+                :value="c960On?.n ?? c960N"
+                :disabled="c960Each"
+                @change="setC960N(Number(($event.target as HTMLInputElement).value))"
+              />
+              <button type="button" class="btn-sm h-7" :disabled="c960Each" @click="randomC960">
+                Random
+              </button>
             </div>
           </template>
 
@@ -401,9 +460,39 @@ const balance = computed(() => balanceText(s.setup.value));
           </template>
         </div>
 
+        <div
+          v-if="lacks960.length > 0"
+          class="flex flex-col gap-1.5 border-b border-row bg-warn-bg px-3 py-2 text-small text-warn"
+        >
+          <div v-if="failed960.length > 0">
+            <span class="num text-text">{{ failed960.join(', ') }}</span>
+            {{ failed960.length === 1 ? 'has' : 'have' }} no verified Chess960 support. New game is
+            blocked.
+          </div>
+          <div v-if="unchecked960.length > 0" class="flex flex-wrap items-center gap-2">
+            <span>
+              <span class="num text-text">{{ unchecked960.map((x) => x.id).join(', ') }}</span>
+              not checked for Chess960. New game is blocked.
+            </span>
+            <button
+              v-if="unchecked960.some((x) => x.why === 'unchecked')"
+              type="button"
+              class="btn-sm ml-auto"
+              @click="emit('inspect960')"
+            >
+              <Search :size="12" /> Inspect
+            </button>
+            <span v-else class="ml-auto text-dim">Inspecting…</span>
+          </div>
+        </div>
+
         <!-- ── the editor ───────────────────────────────────────────────── -->
         <div v-if="!editable" class="px-3 py-2.5 text-dense text-dim">
-          Each New game draws a random opening from the book.
+          {{
+            s.drawsFrom.value
+              ? 'Each New game draws a random opening from the book.'
+              : 'Each New game draws a random Chess960 start.'
+          }}
         </div>
         <template v-else>
           <div class="border-b border-row px-3 py-2.5">
@@ -473,22 +562,18 @@ const balance = computed(() => balanceText(s.setup.value));
             <span class="pt-0.5 text-dim">Castling</span>
             <div class="grid grid-cols-2 gap-x-3 gap-y-0.5">
               <label
-                v-for="c in CASTLES"
-                :key="c.right"
+                v-for="c in castles"
+                :key="c.label"
                 class="flex items-center gap-1.5"
-                :class="allowed.includes(c.right) ? '' : 'text-faint'"
-                :title="
-                  allowed.includes(c.right)
-                    ? ''
-                    : 'Needs the king and that rook on their starting squares'
-                "
+                :class="c.allowed ? '' : 'text-faint'"
+                :title="c.allowed ? '' : castleNeeds"
               >
                 <input
                   type="checkbox"
                   class="accent-accent"
-                  :checked="s.setup.value.castling.includes(c.right)"
-                  :disabled="!allowed.includes(c.right)"
-                  @change="setCastle(c.right, ($event.target as HTMLInputElement).checked)"
+                  :checked="c.on"
+                  :disabled="!c.allowed"
+                  @change="setCastle(c.color, c.side, ($event.target as HTMLInputElement).checked)"
                 />
                 {{ c.label }}
               </label>

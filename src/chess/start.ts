@@ -1,19 +1,32 @@
+import type { Board } from 'chessops/board';
 import { Chess } from 'chessops/chess';
 import { INITIAL_FEN, makeBoardFen, parseBoardFen, parseFen } from 'chessops/fen';
+import { SquareSet } from 'chessops/squareSet';
 import type { Color, Role } from 'chessops/types';
 import type { Square } from 'chessops/types';
+import { squareFile } from 'chessops/util';
+import { chess960Fen } from './chess960.ts';
+import type { Rules } from './game.ts';
 
 /**
- * A start position as an editor holds it: the pieces, the side to move and the castling rights.
- * It may be illegal while a person edits it; `startError` says why.
+ * A start position as an editor holds it: the pieces, the side to move, the castling rights and
+ * the rules a game from it is played under. It may be illegal while a person edits it;
+ * `startError` says why.
  */
 export interface StartSetup {
   /** the board part of a FEN */
   board: string;
   turn: Color;
-  /** standard castling rights, a subset of `KQkq` in that order; empty for none */
+  /**
+   * the castling field, empty for none, each side's right toward the h-file first: under standard
+   * rules a subset of `KQkq`, under Chess960 the rooks' files in Shredder-FEN, White's in capitals
+   */
   castling: string;
+  rules: Rules;
 }
+
+/** which way a castle goes: toward the h-file, O-O, or toward the a-file, O-O-O */
+export type CastleSide = 'h' | 'a';
 
 /** an odds preset: the material the giving side leaves off a standard start */
 export type OddsId = 'pawn' | 'pawn-and-move' | 'knight' | 'rook' | 'exchange' | 'queen';
@@ -41,56 +54,142 @@ const square = (file: string, rank: number): Square => 'abcdefgh'.indexOf(file) 
 
 const VALUE: Record<Role, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
 
-/** the standard start as a setup */
-export const STANDARD: StartSetup = setupOf(INITIAL_FEN);
+/** the castling letters a FEN may hold under `rules`: Chess960 also reads X-FEN's `KQkq` */
+const CASTLING_FIELD: Record<Rules, RegExp> = {
+  standard: /^(?:-|[KQkq]{1,4})$/,
+  chess960: /^(?:-|[KQkqA-Ha-h]{1,4})$/,
+};
 
-/** a setup read from a FEN's first three fields; throws on a board that does not parse */
-export function setupOf(fen: string): StartSetup {
+/**
+ * A setup read from a FEN's first three fields, under `rules`; throws on a board that does not
+ * parse.
+ */
+export function setupOf(fen: string, rules: Rules): StartSetup {
   const [board = '', turn = 'w', castling = '-'] = fen.trim().split(/\s+/);
   if (parseBoardFen(board).isErr) throw new Error('the board field is malformed');
   if (turn !== 'w' && turn !== 'b') throw new Error(`the side to move is "${turn}"`);
-  if (!/^(?:-|[KQkq]{1,4})$/.test(castling)) throw new Error(`the castling field is "${castling}"`);
+  if (!CASTLING_FIELD[rules].test(castling)) throw new Error(`the castling field is "${castling}"`);
   const setup: StartSetup = {
     board,
     turn: turn === 'w' ? 'white' : 'black',
     castling: castling === '-' ? '' : castling,
+    rules,
   };
   return withCastling(setup, setup.castling);
 }
+
+/** whether a FEN's castling field names rooks by their files, as only Shredder-FEN does */
+export const isShredderCastling = (fen: string): boolean =>
+  /^[A-Ha-h]+$/.test(fen.trim().split(/\s+/)[2] ?? '');
 
 /** a setup's FEN, with no en passant square and the move counters at their start */
 export function fenOf(setup: StartSetup): string {
   return `${setup.board} ${setup.turn === 'white' ? 'w' : 'b'} ${setup.castling || '-'} - 0 1`;
 }
 
+/** one castling right: its side's color, which way it castles, and the rook it castles with */
+interface CastleRight {
+  color: Color;
+  side: CastleSide;
+  rook: Square;
+}
+
+const COLORS: readonly Color[] = ['white', 'black'];
+const SIDES: readonly CastleSide[] = ['h', 'a'];
+
 /**
- * The castling rights a setup's board allows: a king on e1 or e8 with that rook in its corner.
- * chessops also allows a king elsewhere on the back rank, as Chess960 does, and a standard engine
- * cannot read that castle.
+ * The rook a new right on `side` castles with. Under standard rules the king is on e1 or e8 and
+ * the rook in that corner, since a standard engine reads no other castle; under Chess960 the king
+ * is anywhere on its back rank, and the rook is the outermost one on that side.
  */
-export function allowedCastling(board: string): string {
-  const b = parseBoardFen(board).unwrap();
-  const is = (sq: Square, color: Color, role: Role) => {
-    const p = b.get(sq);
-    return p?.color === color && p.role === role;
-  };
-  let out = '';
-  if (is(square('e', 1), 'white', 'king')) {
-    if (is(square('h', 1), 'white', 'rook')) out += 'K';
-    if (is(square('a', 1), 'white', 'rook')) out += 'Q';
+function castleRook(b: Board, color: Color, side: CastleSide, rules: Rules): Square | undefined {
+  const king = b.kingOf(color);
+  const rank = SquareSet.backrank(color);
+  if (king === undefined || !rank.has(king)) return undefined;
+  const rooks = b.rook.intersect(b[color]).intersect(rank);
+  if (rules === 'standard') {
+    const corner = square(side, color === 'white' ? 1 : 8);
+    return squareFile(king) === 4 && rooks.has(corner) ? corner : undefined;
   }
-  if (is(square('e', 8), 'black', 'king')) {
-    if (is(square('h', 8), 'black', 'rook')) out += 'k';
-    if (is(square('a', 8), 'black', 'rook')) out += 'q';
+  const rook = side === 'h' ? rooks.last() : rooks.first();
+  if (rook === undefined) return undefined;
+  return side === 'h' ? (rook > king ? rook : undefined) : rook < king ? rook : undefined;
+}
+
+/** a castling field's rights that the board allows, at most one each way for each side */
+function rightsOf(b: Board, castling: string, rules: Rules): CastleRight[] {
+  const out: CastleRight[] = [];
+  for (const letter of castling) {
+    const color: Color = letter === letter.toUpperCase() ? 'white' : 'black';
+    const lower = letter.toLowerCase();
+    let side: CastleSide | undefined;
+    let rook: Square | undefined;
+    if (lower === 'k' || lower === 'q') {
+      side = lower === 'k' ? 'h' : 'a';
+      rook = castleRook(b, color, side, rules);
+    } else if (rules === 'chess960') {
+      // a Shredder letter may name an inner rook, which keeps its right while the outer one has none
+      const king = b.kingOf(color);
+      const at = square(lower, color === 'white' ? 1 : 8);
+      if (king === undefined || !SquareSet.backrank(color).has(king) || at === king) continue;
+      if (b.get(at)?.role !== 'rook' || b.get(at)?.color !== color) continue;
+      side = at > king ? 'h' : 'a';
+      rook = at;
+    }
+    if (side === undefined || rook === undefined) continue;
+    if (out.some((r) => r.color === color && r.side === side)) continue;
+    out.push({ color, side, rook });
   }
   return out;
 }
 
-/** the setup with `rights` kept where its board allows them */
-export function withCastling(setup: StartSetup, rights: string): StartSetup {
-  const allowed = allowedCastling(setup.board);
-  const kept = allowed.split('').filter((r) => rights.includes(r));
-  return { ...setup, castling: kept.join('') };
+/** the castling field of `rights` under `rules`, each side's right toward the h-file first */
+function castlingField(rights: readonly CastleRight[], rules: Rules): string {
+  let out = '';
+  for (const color of COLORS) {
+    for (const side of SIDES) {
+      const r = rights.find((x) => x.color === color && x.side === side);
+      if (!r) continue;
+      const letter =
+        rules === 'standard' ? (side === 'h' ? 'k' : 'q') : 'abcdefgh'[squareFile(r.rook)];
+      out += color === 'white' ? letter?.toUpperCase() : letter;
+    }
+  }
+  return out;
+}
+
+/** the setup with `rights`, a castling field, kept where its board allows them */
+function withCastling(setup: StartSetup, rights: string): StartSetup {
+  const b = parseBoardFen(setup.board).unwrap();
+  return { ...setup, castling: castlingField(rightsOf(b, rights, setup.rules), setup.rules) };
+}
+
+/** whether the setup holds a right for `color` to castle toward `side` */
+export function hasCastle(setup: StartSetup, color: Color, side: CastleSide): boolean {
+  const b = parseBoardFen(setup.board).unwrap();
+  return rightsOf(b, setup.castling, setup.rules).some((r) => r.color === color && r.side === side);
+}
+
+/** whether the setup's board lets `color` hold a right to castle toward `side` */
+export function canCastle(setup: StartSetup, color: Color, side: CastleSide): boolean {
+  const b = parseBoardFen(setup.board).unwrap();
+  return castleRook(b, color, side, setup.rules) !== undefined || hasCastle(setup, color, side);
+}
+
+/** the setup with `color`'s right to castle toward `side` given or taken */
+export function withCastle(
+  setup: StartSetup,
+  color: Color,
+  side: CastleSide,
+  on: boolean,
+): StartSetup {
+  const b = parseBoardFen(setup.board).unwrap();
+  const rights = rightsOf(b, setup.castling, setup.rules).filter(
+    (r) => r.color !== color || r.side !== side,
+  );
+  const rook = on ? castleRook(b, color, side, setup.rules) : undefined;
+  if (rook !== undefined) rights.push({ color, side, rook });
+  return { ...setup, castling: castlingField(rights, setup.rules) };
 }
 
 /** the setup with a new board, keeping each castling right the board still allows */
@@ -147,10 +246,17 @@ export function oddsSetup(id: OddsId, giver: Color): StartSetup {
     board: makeBoardFen(b),
     turn: id === 'pawn-and-move' ? receiver : 'white',
     castling: STANDARD.castling,
+    rules: 'standard',
   };
   return withCastling(setup, setup.castling);
 }
 
-/** whether two setups are the same position */
+/** whether two setups are the same position under the same rules */
 export const sameSetup = (a: StartSetup, b: StartSetup): boolean =>
-  a.board === b.board && a.turn === b.turn && a.castling === b.castling;
+  a.board === b.board && a.turn === b.turn && a.castling === b.castling && a.rules === b.rules;
+
+/** the standard start as a setup */
+export const STANDARD: StartSetup = setupOf(INITIAL_FEN, 'standard');
+
+/** Chess960 start `n` (0 to 959) as a setup */
+export const chess960Setup = (n: number): StartSetup => setupOf(chess960Fen(n), 'chess960');

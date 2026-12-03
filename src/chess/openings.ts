@@ -1,3 +1,5 @@
+import { chess960Number } from './chess960.ts';
+import type { Rules } from './game.ts';
 import openingsRaw from './openings.tsv?raw';
 
 /** An opening recognized from a game's positions. */
@@ -49,8 +51,14 @@ export function lookupOpening(fen: string): Entry | null {
 /**
  * Deepest recognized opening along a game's sequence of FENs (ply 0 = start position).
  * Scans backward from at most ply 50 (no ECO entry is deeper) so lookup costs microseconds.
+ * A Chess960 game has no ECO opening: it is named `Chess960`, with its start's number when the
+ * start is one of the 960, as `Chess960 #518`.
  */
-export function findOpening(fens: readonly string[]): OpeningInfo | null {
+export function findOpening(fens: readonly string[], rules: Rules): OpeningInfo | null {
+  if (rules === 'chess960') {
+    const n = chess960Number(fens[0] ?? '');
+    return { eco: '', name: n === null ? 'Chess960' : `Chess960 #${n}`, ply: 0 };
+  }
   const limit = Math.min(fens.length - 1, 50);
   for (let ply = limit; ply >= 0; ply--) {
     const fen = fens[ply];
