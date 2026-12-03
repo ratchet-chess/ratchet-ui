@@ -21,6 +21,7 @@ import { clockForSides, engineTurn } from '../match/referee.ts';
 import { useEngines } from '../stores/engines.ts';
 import { useGames } from '../stores/games.ts';
 import { useSettings } from '../stores/settings.ts';
+import { gameOf, type GameMemory, type PlayMemory, type ReadMemory } from './memory.ts';
 import { canSpawnBrowserThreads } from '../../vendor/uci-over-wasi/check-browser.ts';
 
 /** who plays one side: a person at this board, or an engine by its id */
@@ -187,6 +188,8 @@ export function usePlay() {
   const openingLabel = ref('');
   /** where the next game starts, and what setup shows; undefined for chess's start */
   let startFrom: Opening | undefined;
+  /** a kept game while its engines start again, which Play keeps as it was until it plays on */
+  let resuming: GameMemory | null = null;
   /** half-moves played from the opening book at start, which Takeback does not undo past */
   const bookPlies = ref(0);
   /** deepest ECO opening recognized along the game's positions */
@@ -377,8 +380,58 @@ export function usePlay() {
     next();
   }
 
+  /**
+   * Starts each side's engine for a game: its options and a warm-up search, so cold WASM and JIT
+   * startup cost no clock time. Throws when one cannot start; returns early once `isLive` is false.
+   */
+  async function bootEngines(isLive: () => boolean): Promise<void> {
+    const hw = Math.max(1, navigator.hardwareConcurrency);
+    const threadsCap = canSpawnBrowserThreads() ? hw : 1;
+
+    for (const c of COLORS) {
+      const player = players[c];
+      if (player.kind === 'person') {
+        liveNames[c] = 'You';
+        continue;
+      }
+      const entry = entryOf(player);
+      if (!entry) throw new Error(`Engine "${player.id}" is not available`);
+      const url = await engines.ensureWorkerUrl(entry);
+      if (!isLive()) return;
+      const t0 = performance.now();
+      const w = new UciEngine(url, entry.meta?.goForms);
+      workers[c] = w;
+      const id = await w.identify();
+      if (!isLive()) return;
+      const declared = parseOptionsList(id.options);
+      if (engines.inspections.get(entry.id)?.state !== 'done') {
+        engines.recordInspection(entry, {
+          state: 'done',
+          idName: id.name,
+          idAuthor: id.author,
+          startMs: performance.now() - t0,
+          options: declared,
+          error: '',
+        });
+      }
+      for (const cmd of buildSetOptions(declared, sideConfig[c].options, threadsCap)) {
+        w.send(cmd);
+      }
+      await w.ready();
+      if (!isLive()) return;
+      // Warm-up before move 1 removes cold WASM/JIT startup lag from the game clock
+      await w.go('startpos', 'depth 1');
+      if (!isLive()) return;
+      w.send('ucinewgame');
+      await w.ready();
+      if (!isLive()) return;
+      liveNames[c] = id.name || entry.id;
+    }
+  }
+
   /** starts a new game with the chosen players, options, limits, and warm-up before move 1 */
   async function start(bookOpening?: Opening, initialMove?: string): Promise<void> {
+    resuming = null;
     token++;
     const mine = token;
     const isLive = () => mine === token;
@@ -401,49 +454,8 @@ export function usePlay() {
       black: resolveSideControl(players.black, sideConfig.black.limit, controlLabel.value),
     };
 
-    const hw = Math.max(1, navigator.hardwareConcurrency);
-    const threadsCap = canSpawnBrowserThreads() ? hw : 1;
-
     try {
-      for (const c of COLORS) {
-        const player = players[c];
-        if (player.kind === 'person') {
-          liveNames[c] = 'You';
-          continue;
-        }
-        const entry = entryOf(player);
-        if (!entry) throw new Error(`Engine "${player.id}" is not available`);
-        const url = await engines.ensureWorkerUrl(entry);
-        if (!isLive()) return;
-        const t0 = performance.now();
-        const w = new UciEngine(url, entry.meta?.goForms);
-        workers[c] = w;
-        const id = await w.identify();
-        if (!isLive()) return;
-        const declared = parseOptionsList(id.options);
-        if (engines.inspections.get(entry.id)?.state !== 'done') {
-          engines.recordInspection(entry, {
-            state: 'done',
-            idName: id.name,
-            idAuthor: id.author,
-            startMs: performance.now() - t0,
-            options: declared,
-            error: '',
-          });
-        }
-        for (const cmd of buildSetOptions(declared, sideConfig[c].options, threadsCap)) {
-          w.send(cmd);
-        }
-        await w.ready();
-        if (!isLive()) return;
-        // Warm-up before move 1 removes cold WASM/JIT startup lag from the game clock
-        await w.go('startpos', 'depth 1');
-        if (!isLive()) return;
-        w.send('ucinewgame');
-        await w.ready();
-        if (!isLive()) return;
-        liveNames[c] = id.name || entry.id;
-      }
+      await bootEngines(isLive);
     } catch (e) {
       if (!isLive()) return;
       error.value = e instanceof Error ? e.message : String(e);
@@ -464,6 +476,121 @@ export function usePlay() {
     }
     phase.value = 'playing';
     next();
+  }
+
+  /**
+   * Takes up a kept game. An ended one shows as it ended; one in play starts its engines again and
+   * plays on, its clocks as they stood when it was kept. A game whose engines cannot start ends
+   * there, without a result, so it can still be read and saved.
+   */
+  async function resume(kept: GameMemory): Promise<void> {
+    token++;
+    const mine = token;
+    const isLive = () => mine === token;
+    shutDown();
+    clock = null;
+    error.value = '';
+    saved.value = kept.saved;
+    viewPly.value = null;
+    game.value = gameOf(kept);
+    bookPlies.value = kept.bookPlies;
+    openingLabel.value = kept.openingLabel;
+    liveNames.white = kept.names.white;
+    liveNames.black = kept.names.black;
+    thinking.white = thinking.black = null;
+    activeControls = {
+      white: resolveSideControl(players.white, sideConfig.white.limit, controlLabel.value),
+      black: resolveSideControl(players.black, sideConfig.black.limit, controlLabel.value),
+    };
+    // the clocks as they stood, stopped until the engines are ready
+    const held = clockForSides(activeControls);
+    if (held && kept.clock) held.restore(kept.clock);
+    // stopped, it holds each side's time for a keep, should the game end before it plays on
+    clock = held;
+    for (const c of COLORS) times[c] = held?.hasClock(c) ? held.remaining(c) : null;
+    if (kept.phase === 'over' || game.value.outcome) {
+      phase.value = 'over';
+      changed();
+      return;
+    }
+    resuming = kept;
+    phase.value = 'starting';
+    changed();
+    try {
+      await bootEngines(isLive);
+    } catch (e) {
+      if (!isLive()) return;
+      resuming = null;
+      error.value = `The game could not go on: ${e instanceof Error ? e.message : String(e)}`;
+      shutDown();
+      phase.value = 'over';
+      changed();
+      return;
+    }
+    if (!isLive()) return;
+    resuming = null;
+    if (clock) {
+      clock.start(game.value.turn);
+      ticker = setInterval(tick, 100);
+      tick();
+    }
+    phase.value = 'playing';
+    next();
+  }
+
+  /** the game as Play keeps it, or null when there is none to keep */
+  function gameMemory(): GameMemory | null {
+    if (resuming) return resuming;
+    const p = phase.value;
+    const g = game.value;
+    if ((p !== 'playing' && p !== 'over') || g.uci.length === 0) return null;
+    return {
+      startFen: g.startFen,
+      moves: [...g.uci],
+      comments: [...g.comments],
+      bookPlies: bookPlies.value,
+      openingLabel: openingLabel.value,
+      names: { ...names.value },
+      outcome: g.outcome ? { ...g.outcome } : null,
+      phase: p,
+      saved: saved.value,
+      clock: clock ? clock.state() : null,
+    };
+  }
+
+  /** Play's setup and game as it keeps them; the start is the Start panel's to add */
+  function snapshot(): Omit<PlayMemory, 'start'> {
+    const player = (p: Player): Player =>
+      p.kind === 'person' ? { kind: 'person' } : { kind: 'engine', id: p.id };
+    const side = (c: SideConfig): SideConfig => ({ options: { ...c.options }, limit: c.limit });
+    const setup = {
+      players: { white: player(players.white), black: player(players.black) },
+      sides: { white: side(sideConfig.white), black: side(sideConfig.black) },
+    };
+    return { ...setup, control: controlLabel.value, game: gameMemory() };
+  }
+
+  /**
+   * Takes up a kept setup, each engine with its options and limit. Returns the sides whose engine
+   * is no longer listed, which keep the player they have; a kept game in play keeps its players
+   * instead, and ends naming the engine.
+   */
+  function restoreSetup(kept: ReadMemory): Color[] {
+    if (kept.control !== null) controlLabel.value = kept.control;
+    if (!kept.players) return [];
+    const inPlay = kept.game?.phase === 'playing';
+    const gone: Color[] = [];
+    for (const c of COLORS) {
+      const p = kept.players[c];
+      if (!inPlay && p.kind === 'engine' && !engines.list.some((e) => e.id === p.id)) {
+        gone.push(c);
+        continue;
+      }
+      players[c] = p;
+      liveNames[c] = '';
+      sideConfig[c] = p.kind === 'engine' ? kept.sides[c] : { options: {}, limit: '' };
+    }
+    return gone;
   }
 
   /** sets where the next game starts; setup shows it on the board */
@@ -533,6 +660,7 @@ export function usePlay() {
   /** ends the game without a result */
   function abort(): void {
     if (phase.value !== 'playing' && phase.value !== 'starting') return;
+    resuming = null;
     token++;
     clock?.stop();
     shutDown();
@@ -572,6 +700,9 @@ export function usePlay() {
     personToMove,
     start,
     setStart,
+    resume,
+    snapshot,
+    restoreSetup,
     move,
     takeback,
     resign,

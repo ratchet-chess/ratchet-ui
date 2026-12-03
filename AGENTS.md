@@ -56,6 +56,7 @@ The rows for **release**, **Ratchet engine**, **WASI build** and **condition** q
 - **Add a book to `books.json` with `bun run books add`.** It checks the book against its repo's own record where one exists.
 - **The browser downloads each book from its repo at the pinned commit.** The app serves no copy of a book.
 - **Keep games and books in OPFS or IndexedDB.** localStorage holds about 5 MB, so it keeps only settings.
+- **Play's one game in progress is the exception: it is in localStorage.** A closing page must save it synchronously.
 - **Serve the app cross-origin isolated.** Without isolation, no engine runs threads, and the Worker uses a slower input mode.
 - **A host that cannot send the isolation headers gets them from `public/isolation-sw.js`.** The page reloads once on a first visit.
 - **A tournament's pairs come from its saved records alone.** `directorOf` keeps no state, so a resumed tournament pairs as the first run would.

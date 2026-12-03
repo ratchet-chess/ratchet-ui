@@ -123,6 +123,12 @@ export type ClockOptions =
  * A two-sided chess clock, symmetric or per-side. Only a side with a clock ticks on its turn; a
  * press banks its time, adds its increment and period time, then hands the turn to the other side.
  */
+/** what a stopped clock holds between turns: each side's time left and moves made */
+export interface ClockState {
+  left: Record<Color, number>;
+  made: Record<Color, number>;
+}
+
 export class Clock {
   private readonly cfg: Record<Color, { baseMs: number; incMs: number; moves: number } | null>;
   private readonly left: Record<Color, number>;
@@ -198,5 +204,22 @@ export class Clock {
     if (this.turn === null) return;
     if (this.cfg[this.turn]) this.left[this.turn] = this.remaining(this.turn);
     this.turn = null;
+  }
+
+  /** each side's time left as of now, and moves made, for `restore` to take up later */
+  state(): ClockState {
+    return {
+      left: { white: this.remaining('white'), black: this.remaining('black') },
+      made: { ...this.made },
+    };
+  }
+
+  /** takes up a saved state; the clock stays stopped until `start` */
+  restore(state: ClockState): void {
+    this.turn = null;
+    for (const c of ['white', 'black'] as const) {
+      if (this.cfg[c]) this.left[c] = state.left[c];
+      this.made[c] = state.made[c];
+    }
   }
 }

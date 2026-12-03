@@ -19,6 +19,7 @@ import { TIME_CONTROLS, describeControl, parseControl } from '../chess/clock.ts'
 import { summarizeOverrides, type OptionValue } from '../engine/options.ts';
 import { extractGameEval, formatEval } from '../games/eval.ts';
 import { usePlay, type Player } from '../play/usePlay.ts';
+import { MEMORY_LOCK, keepPlayMemory, readPlayMemory } from '../play/memory.ts';
 import { useStart, type EditTool } from '../play/useStart.ts';
 import { useBooks } from '../stores/books.ts';
 import { defaultEngine, useEngines } from '../stores/engines.ts';
@@ -41,6 +42,9 @@ const books = useBooks();
 const settings = useSettings();
 /** where the next game starts */
 const start = useStart();
+/** what Play kept when the page last closed, or Play was last left */
+const memory = readPlayMemory();
+if (memory) start.restore(memory.start);
 /** while a New game draws its opening from a book */
 const startingBook = ref(false);
 /** what a press on the board does while the Start panel edits it */
@@ -105,13 +109,66 @@ function applyRouteQuery(): boolean {
 }
 
 onMounted(async () => {
-  await Promise.all([engines.load(), books.load()]);
-  if (!applyRouteQuery()) {
-    // a first visit offers a game against the newest Ratchet engine, with the person as White
-    const preferred = defaultEngine(engines.list);
-    if (preferred) play.setPlayer('black', { kind: 'engine', id: preferred.id });
-  }
+  const [owner] = await Promise.all([claimMemory(), engines.load(), books.load()]);
+  if (unmounted) return;
+  otherTab.value = !owner;
+  const gone = memory ? play.restoreSetup(memory) : [];
+  // a first visit offers a game against the newest Ratchet engine, with the person as White; a
+  // side whose kept engine is gone gets that engine too
+  const preferred = defaultEngine(engines.list);
+  for (const c of memory?.players ? gone : (['black'] as const))
+    if (preferred) play.setPlayer(c, { kind: 'engine', id: preferred.id });
+  // a game in play locks the setup at once, so a link's players wait for the next game
+  if (owner && memory?.game) void play.resume(memory.game);
+  applyRouteQuery();
+  remembering = owner;
+  keep();
 });
+
+// ── memory ──────────────────────────────────────────────────────────────────
+
+let unmounted = false;
+/** whether Play keeps its state now: from once this tab has taken up the kept state */
+let remembering = false;
+/** whether Play is open in another tab, which holds its memory; this one keeps nothing */
+const otherTab = ref(false);
+let releaseMemory: (() => void) | undefined;
+
+/**
+ * Claims Play's memory for this tab until it leaves Play, so two tabs never play one kept game.
+ * Resolves false while another tab holds it. A browser without Web Locks has one claim per tab.
+ */
+function claimMemory(): Promise<boolean> {
+  const locks = (navigator as Partial<Navigator>).locks;
+  if (!locks) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    void locks.request(MEMORY_LOCK, { ifAvailable: true }, (lock) => {
+      resolve(lock !== null);
+      if (!lock) return undefined;
+      return new Promise<void>((release) => {
+        releaseMemory = release;
+      });
+    });
+  });
+}
+
+/** keeps the setup, the start and the game, so a reload or a return to Play takes them up */
+function keep(): void {
+  if (remembering) keepPlayMemory({ ...play.snapshot(), start: start.record.value });
+}
+
+function keepWhenHidden(): void {
+  if (document.visibilityState === 'hidden') keep();
+}
+
+// the game is a shallow ref that each move triggers; the setup changes inside its objects
+watch([game, phase, saved], keep);
+watch([() => play.players, () => play.sideConfig, play.controlLabel, start.record], keep, {
+  deep: true,
+});
+// a clock's time left changes with no move, so it is kept as the page goes away
+window.addEventListener('pagehide', keep);
+document.addEventListener('visibilitychange', keepWhenHidden);
 
 watch(
   () => [route.query['white'], route.query['black'], route.query['engine']],
@@ -182,11 +239,21 @@ const editingStart = computed(
 const startBook = computed(() => start.drawsFrom.value);
 /** one opening drawn from the start's book for setup to show; New game draws its own */
 const bookSample = shallowRef<Opening | undefined>();
+// a remembered start may name a book that is no longer in browser; it falls back to standard
 watch(
-  startBook,
-  async (id) => {
+  () => books.loaded,
+  (loaded) => {
+    const s = start.source.value;
+    if (loaded && s.kind === 'book' && !books.usable.some((b) => b.id === s.id))
+      start.loadStandard();
+  },
+  { immediate: true },
+);
+watch(
+  [startBook, () => books.loaded],
+  async ([id, loaded]) => {
     bookSample.value = undefined;
-    if (!id) return;
+    if (!id || !loaded) return;
     try {
       const o = await books.randomOpening(id);
       if (startBook.value === id) bookSample.value = o;
@@ -428,6 +495,13 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  // leaving Play keeps its game paused here; usePlay has stopped its engines, not its clock
+  keep();
+  remembering = false;
+  unmounted = true;
+  releaseMemory?.();
+  window.removeEventListener('pagehide', keep);
+  document.removeEventListener('visibilitychange', keepWhenHidden);
   window.removeEventListener('keydown', onKey);
   containerObserver?.disconnect();
   clearTimeout(copyTimer);
@@ -805,8 +879,11 @@ function savePgn(): void {
           >
             from {{ openingLabel }}
           </div>
+          <div v-if="otherTab" class="border-t border-row px-3 py-2 text-small text-dim">
+            Play is open in another tab, which keeps its game; this tab keeps nothing
+          </div>
           <div v-if="error" class="border-t border-row px-3 py-2 text-bad">{{ error }}</div>
-          <div v-else-if="phase === 'starting'" class="border-t border-row px-3 py-2 text-dim">
+          <div v-if="phase === 'starting'" class="border-t border-row px-3 py-2 text-dim">
             Starting and warming up engines…
           </div>
           <div v-else-if="phase === 'over'" class="border-t border-row px-3 py-2">

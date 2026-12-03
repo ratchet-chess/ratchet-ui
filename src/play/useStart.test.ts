@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { STANDARD } from '../chess/start.ts';
+import { STANDARD, fenOf } from '../chess/start.ts';
 import { useStart } from './useStart.ts';
+
+const STANDARD_FEN = fenOf(STANDARD);
 
 const najdorf = {
   epd: 'rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq -',
@@ -76,5 +78,54 @@ describe('useStart', () => {
     expect(s.setup.value).toEqual(STANDARD);
     expect(s.paste('4k3/8/8/8/8/8/8/R3K3 b Q - 0 1')).toBe('');
     expect(s.opening.value?.label).toBe('a FEN');
+  });
+
+  it('keeps each kind of start through a record, as browser storage holds it', () => {
+    const roundTrip = (s: ReturnType<typeof useStart>) => {
+      const back = useStart();
+      expect(back.restore(JSON.parse(JSON.stringify(s.record.value)))).toBe(true);
+      expect(back.source.value).toEqual(s.source.value);
+      expect(back.setup.value).toEqual(s.setup.value);
+      expect(back.summary.value).toEqual(s.summary.value);
+    };
+    const s = useStart();
+    roundTrip(s);
+    s.loadOdds('rook', 'white');
+    s.press('h7', 'erase', false);
+    roundTrip(s);
+    s.paste('4k3/8/8/8/8/8/8/R3K3 b Q - 0 1');
+    roundTrip(s);
+    s.loadOpening(najdorf);
+    roundTrip(s);
+    s.loadBook('8moves_v3.pgn');
+    roundTrip(s);
+    s.pickBook('8moves_v3.pgn', {
+      index: 4,
+      opening: { fen: undefined, moves: ['e2e4', 'c7c5'], label: 'e4 c5' },
+    });
+    roundTrip(s);
+  });
+
+  it('starts from the standard start when a record holds no start', () => {
+    const s = useStart();
+    s.loadOdds('queen', 'black');
+    for (const bad of [
+      null,
+      'odds',
+      { source: { kind: 'odds', odds: 'king', giver: 'white' }, fen: STANDARD_FEN },
+      { source: { kind: 'position', from: '' }, fen: 'not a fen' },
+      {
+        source: {
+          kind: 'book',
+          id: 'b.pgn',
+          pick: { index: 0, opening: { moves: ['e2e5'], label: 'x' } },
+        },
+        fen: STANDARD_FEN,
+      },
+      { source: { kind: 'chess960' }, fen: STANDARD_FEN },
+    ]) {
+      expect(s.restore(bad)).toBe(false);
+      expect(s.source.value).toEqual({ kind: 'standard' });
+    }
   });
 });

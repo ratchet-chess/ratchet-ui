@@ -65,6 +65,9 @@ const oddsLabel = (id: OddsId) => `${ODDS.find((o) => o.id === id)?.label ?? id}
 /** a book's opening as a reader names it: `8moves_v3.pgn #1042`, numbered from 1 */
 const pickName = (id: string, pick: BookHit) => `${id} #${pick.index + 1}`;
 
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
+const isText = (x: unknown): x is string => typeof x === 'string';
+
 /** the start of Play's next game, and the setup its editor holds */
 export function useStart() {
   const source = ref<StartSource>({ kind: 'standard' });
@@ -226,6 +229,65 @@ export function useStart() {
     return { fen: fenOf(setup.value), moves: [], label };
   });
 
+  /** the start as Play's memory keeps it: its source, and the setup's FEN */
+  const record = computed(() => ({ source: source.value, fen: fenOf(setup.value) }));
+
+  /**
+   * Starts from a kept record, through the loader of its source, so it is checked as a fresh choice
+   * would be. Returns false, and leaves the standard start, when the record does not hold one.
+   */
+  function restore(x: unknown): boolean {
+    try {
+      if (!isRecord(x) || !isRecord(x.source) || !isText(x.fen)) throw new Error('no record');
+      const src = x.source;
+      const kept = setupOf(x.fen);
+      switch (src.kind) {
+        case 'standard':
+          loadStandard();
+          return true;
+        case 'odds': {
+          const odds = ODDS.find((o) => o.id === src.odds)?.id;
+          if (!odds || (src.giver !== 'white' && src.giver !== 'black')) break;
+          loadOdds(odds, src.giver);
+          setup.value = kept;
+          return true;
+        }
+        case 'position':
+          if (!isText(src.from)) break;
+          source.value = { kind: 'position', from: src.from };
+          setup.value = kept;
+          return true;
+        case 'book': {
+          if (!isText(src.id)) break;
+          const pick = src.pick;
+          if (pick === undefined) {
+            loadBook(src.id);
+            setup.value = kept;
+            return true;
+          }
+          if (!isRecord(pick) || typeof pick.index !== 'number' || !isRecord(pick.opening)) break;
+          const { fen, moves, label } = pick.opening;
+          if (fen !== undefined && !isText(fen)) break;
+          if (!Array.isArray(moves) || !moves.every(isText) || !isText(label)) break;
+          const g = new Game(fen);
+          if (!moves.every((m) => g.play(m))) break;
+          pickBook(src.id, { index: pick.index, opening: { fen, moves, label } });
+          return true;
+        }
+        case 'opening': {
+          const o = src.opening;
+          if (!isRecord(o) || !isText(o.epd) || !isText(o.eco) || !isText(o.name)) break;
+          loadOpening({ epd: o.epd, eco: o.eco, name: o.name });
+          return true;
+        }
+      }
+    } catch {
+      // a record that does not parse is no start
+    }
+    loadStandard();
+    return false;
+  }
+
   return {
     source,
     setup,
@@ -244,5 +306,7 @@ export function useStart() {
     press,
     dragged,
     paste,
+    record,
+    restore,
   };
 }

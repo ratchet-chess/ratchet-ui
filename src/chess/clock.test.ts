@@ -27,6 +27,26 @@ describe('Clock', () => {
     expect(c.movesToGo('white')).toBeUndefined();
   });
 
+  it('takes up a saved state stopped, charging nothing for the time between', () => {
+    let t = 0;
+    const c = new Clock({ baseMs: 60_000, incMs: 1_000, moves: 40, now: () => t });
+    c.start('white');
+    t = 5_000;
+    c.press();
+    t = 7_000;
+    const saved = c.state();
+    expect(saved).toEqual({ left: { white: 56_000, black: 58_000 }, made: { white: 1, black: 0 } });
+    t = 1_000_000;
+    const back = new Clock({ baseMs: 60_000, incMs: 1_000, moves: 40, now: () => t });
+    back.restore(saved);
+    expect(back.side).toBeNull();
+    expect(back.remaining('black')).toBe(58_000);
+    expect(back.movesToGo('white')).toBe(39);
+    back.start('black');
+    t += 3_000;
+    expect(back.remaining('black')).toBe(55_000);
+  });
+
   it("adds the period's time after the period's last move", () => {
     let t = 0;
     const c = new Clock({ baseMs: 1_000, moves: 2, now: () => t });
