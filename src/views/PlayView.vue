@@ -17,7 +17,7 @@ import { CHESS960_STARTS } from '../chess/chess960.ts';
 import EvalGraph from '../components/EvalGraph.vue';
 import Panel from '../components/Panel.vue';
 import { TIME_CONTROLS, describeControl, parseControl } from '../chess/clock.ts';
-import { engineCapabilities } from '../engine/cache.ts';
+import { lacking960 } from '../engine/cache.ts';
 import { summarizeOverrides, type OptionValue } from '../engine/options.ts';
 import { extractGameEval, formatEval } from '../games/eval.ts';
 import { usePlay, type Player } from '../play/usePlay.ts';
@@ -240,23 +240,14 @@ const editingStart = computed(
 /** a random Chess960 start */
 const randomChess960 = () => chess960Opening(Math.floor(Math.random() * CHESS960_STARTS));
 
-/**
- * The engines a Chess960 game cannot start with: each whose Chess960 probe has not passed, why,
- * and whether its inspection runs now.
- */
+/** the engines a Chess960 game cannot start with, and why */
 const lacks960 = computed(() => {
-  const out: { id: string; why: 'fail' | 'unchecked' | 'checking' }[] = [];
-  if (start.rules.value !== 'chess960') return out;
-  for (const c of ['white', 'black'] as const) {
+  if (start.rules.value !== 'chess960') return [];
+  const ids = (['white', 'black'] as const).flatMap((c) => {
     const p = play.players[c];
-    if (p.kind !== 'engine' || out.some((x) => x.id === p.id)) continue;
-    const insp = engines.inspections.get(p.id);
-    const verdict = engineCapabilities(insp).chess960;
-    if (verdict === 'pass') continue;
-    const why = verdict === 'fail' ? 'fail' : insp?.state === 'loading' ? 'checking' : 'unchecked';
-    out.push({ id: p.id, why });
-  }
-  return out;
+    return p.kind === 'engine' ? [p.id] : [];
+  });
+  return lacking960(ids, engines.inspections);
 });
 
 /** inspects each engine whose Chess960 support has not been checked */
@@ -271,6 +262,9 @@ function inspect960(): void {
 const startNote = computed(() => {
   const ids = lacks960.value.map((x) => x.id);
   if (ids.length > 0) return { text: `${ids.join(', ')}: no verified Chess960 support`, bad: true };
+  const src = start.source.value;
+  const bookError = src.kind === 'book' ? books.rulesError(src.id, src.rules) : '';
+  if (bookError) return { text: bookError, bad: true };
   return { text: start.summary.value.note, bad: start.summary.value.bad };
 });
 
@@ -295,14 +289,14 @@ watch(
   { immediate: true },
 );
 watch(
-  [startBook, start.drawsEachGame, () => books.loaded],
-  async ([id, each, loaded]) => {
+  [startBook, start.drawsEachGame, start.rules, () => books.loaded],
+  async ([id, each, rules, loaded]) => {
     bookSample.value = undefined;
     if (each && !id) bookSample.value = randomChess960();
     if (!id || !loaded) return;
     try {
-      const o = await books.randomOpening(id);
-      if (startBook.value === id) bookSample.value = o;
+      const o = await books.randomOpening(id, rules);
+      if (startBook.value === id && start.rules.value === rules) bookSample.value = o;
     } catch {
       // New game draws again and names the error then
     }
@@ -585,7 +579,7 @@ async function newGame(): Promise<void> {
   startingBook.value = true;
   let picked;
   try {
-    picked = await books.randomOpening(book);
+    picked = await books.randomOpening(book, start.rules.value);
   } catch (e) {
     error.value = `No opening from ${book}: ${e instanceof Error ? e.message : String(e)}`;
     return;

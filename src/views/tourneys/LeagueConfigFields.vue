@@ -6,12 +6,15 @@
 import { computed } from 'vue';
 import HelpTip from '../../components/HelpTip.vue';
 import Segmented from '../../components/Segmented.vue';
+import type { Rules } from '../../chess/game.ts';
+import type { Lacks960 } from '../../engine/cache.ts';
 import type { BookRule, SeamKind, TransitionKind } from '../../match/league.ts';
 import { useBooks } from '../../stores/books.ts';
 import { count } from '../../ui/format.ts';
+import Chess960Notice from './Chess960Notice.vue';
 import ControlPicker from './ControlPicker.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
-import { ADJUDICATION_OPTIONS } from './setupForm.ts';
+import { ADJUDICATION_OPTIONS, RULES_OPTIONS } from './setupForm.ts';
 
 const props = withDefaults(
   defineProps<{
@@ -23,11 +26,17 @@ const props = withDefaults(
     showLatestPerFamily?: boolean;
     /** Heading for the first section (before Target size and Cycles). */
     firstSectionTitle?: string;
+    /** the engines a Chess960 league cannot be created with, which `Chess960Notice` shows */
+    lacks960?: readonly { id: string; why: Lacks960 }[];
+    /** shows the Rules as text: a created league keeps its rules */
+    rulesLocked?: boolean;
   }>(),
   {
     divisionCount: 0,
     showLatestPerFamily: false,
     firstSectionTitle: 'Field and slicing',
+    lacks960: () => [],
+    rulesLocked: false,
   },
 );
 
@@ -44,6 +53,7 @@ const seamPairs = defineModel<number>('seamPairs', { required: true });
 const transition = defineModel<TransitionKind>('transition', { required: true });
 const movers = defineModel<number>('movers', { required: true });
 const bookRules = defineModel<BookRule[]>('bookRules', { required: true });
+const rules = defineModel<Rules>('rules', { required: true });
 const control = defineModel<string>('control', { required: true });
 const paired = defineModel<boolean>('paired', { required: true });
 const latestPerFamily = defineModel<boolean>('latestPerFamily', { required: true });
@@ -222,68 +232,92 @@ const terse = 'text-dense text-dim';
 
   <!-- ── opening books by Elo band ───────────────────────────────────────── -->
   <div :class="section">
-    <div class="mb-2.5 flex items-center gap-2">
-      <span class="subhead">Opening books by Elo band</span>
-      <HelpTip>
-        Stronger divisions can use sharper unbalanced books while lower bands use equal books.
-        Boundary playoffs automatically pick the milder of the two adjacent books.
-      </HelpTip>
-      <span class="flex-1" />
-      <button type="button" class="btn-sm" @click="addBookRule">+ Add band</button>
-    </div>
-    <div class="flex flex-col gap-2">
-      <div
-        v-for="(rule, idx) in bookRules"
-        :key="idx"
-        class="flex flex-wrap items-center gap-2 text-dense text-dim"
-      >
-        <template v-if="rule.minElo !== null">
-          <span class="w-16 whitespace-nowrap">Top Elo ≥</span>
-          <input
-            :value="Number.isFinite(rule.minElo) ? rule.minElo : ''"
-            type="number"
-            class="field-sm num no-spin w-20 text-right"
-            :aria-label="`Minimum Elo for band ${idx + 1}`"
-            @input="setRuleMinElo(idx, ($event.target as HTMLInputElement).value)"
-          />
-        </template>
-        <span v-else class="w-[9.5rem] whitespace-nowrap">Fallback (lower bands)</span>
-        <span>→</span>
-        <select
-          :value="rule.book"
-          class="field-sm min-w-44"
-          :aria-label="`Opening book for band ${idx + 1}`"
-          @change="setRuleBook(idx, ($event.target as HTMLSelectElement).value)"
+    <template v-if="rules === 'chess960'">
+      <div class="subhead mb-2.5">Opening books by Elo band</div>
+      <div class="text-dense text-dim">
+        Every division plays the Chess960 starts (0–959); book bands apply to Chess only.
+      </div>
+    </template>
+    <template v-else>
+      <div class="mb-2.5 flex items-center gap-2">
+        <span class="subhead">Opening books by Elo band</span>
+        <HelpTip>
+          Stronger divisions can use sharper unbalanced books while lower bands use equal books.
+          Boundary playoffs automatically pick the milder of the two adjacent books.
+        </HelpTip>
+        <span class="flex-1" />
+        <button type="button" class="btn-sm" @click="addBookRule">+ Add band</button>
+      </div>
+      <div class="flex flex-col gap-2">
+        <div
+          v-for="(rule, idx) in bookRules"
+          :key="idx"
+          class="flex flex-wrap items-center gap-2 text-dense text-dim"
         >
-          <option value="">Standard</option>
-          <option
-            v-if="rule.book && !books.usable.some((b) => b.id === rule.book)"
+          <template v-if="rule.minElo !== null">
+            <span class="w-16 whitespace-nowrap">Top Elo ≥</span>
+            <input
+              :value="Number.isFinite(rule.minElo) ? rule.minElo : ''"
+              type="number"
+              class="field-sm num no-spin w-20 text-right"
+              :aria-label="`Minimum Elo for band ${idx + 1}`"
+              @input="setRuleMinElo(idx, ($event.target as HTMLInputElement).value)"
+            />
+          </template>
+          <span v-else class="w-[9.5rem] whitespace-nowrap">Fallback (lower bands)</span>
+          <span>→</span>
+          <select
             :value="rule.book"
+            class="field-sm min-w-44"
+            :aria-label="`Opening book for band ${idx + 1}`"
+            @change="setRuleBook(idx, ($event.target as HTMLSelectElement).value)"
           >
-            {{ rule.book }}
-          </option>
-          <option v-for="b in books.usable" :key="b.id" :value="b.id">{{ b.id }}</option>
-        </select>
-        <button
-          v-if="rule.minElo !== null"
-          type="button"
-          class="btn-sm"
-          title="Remove band rule"
-          @click="removeBookRule(idx)"
-        >
-          ✕
-        </button>
+            <option value="">Standard</option>
+            <option
+              v-if="rule.book && !books.usable.some((b) => b.id === rule.book)"
+              :value="rule.book"
+            >
+              {{ rule.book }}
+            </option>
+            <option v-for="b in books.usable" :key="b.id" :value="b.id">{{ b.id }}</option>
+          </select>
+          <button
+            v-if="rule.minElo !== null"
+            type="button"
+            class="btn-sm"
+            title="Remove band rule"
+            @click="removeBookRule(idx)"
+          >
+            ✕
+          </button>
+        </div>
+        <div v-if="books.usable.length === 0" class="text-small text-dim">
+          No books in browser — add in
+          <RouterLink to="/books" class="text-accent">Books</RouterLink>
+        </div>
       </div>
-      <div v-if="books.usable.length === 0" class="text-small text-dim">
-        No books in browser — add in
-        <RouterLink to="/books" class="text-accent">Books</RouterLink>
-      </div>
-    </div>
+    </template>
   </div>
 
   <!-- ── game settings ───────────────────────────────────────────────────── -->
   <div :class="section">
     <div :class="sectionTitle">How each game is played</div>
+    <div :class="row">
+      <span :class="label"
+        >Rules
+        <HelpTip>
+          A <b>Chess960</b> league seeds from the Chess960 Ratings pool and plays the 960 starts.
+          Every engine must pass the Chess960 check.
+        </HelpTip></span
+      >
+      <div class="min-w-0">
+        <div v-if="rulesLocked" class="pt-1.5 text-dense">
+          {{ rules === 'chess960' ? 'Chess960' : 'Chess' }}
+        </div>
+        <Segmented v-else v-model="rules" :options="RULES_OPTIONS" />
+        <Chess960Notice :lacks="props.lacks960" action="Create" />
+      </div>
+    </div>
     <div :class="row">
       <span :class="label">Time</span>
       <div class="min-w-0">

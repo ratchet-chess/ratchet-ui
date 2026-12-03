@@ -1,4 +1,5 @@
 /** How Tourneys writes a tournament for a reader: shared by the list, the setup and a tournament's page. */
+import type { Lacks960 } from '../../engine/cache.ts';
 import { knockoutGamesLeft, multiElimGamesLeft, placementGamesLeft } from '../../match/director.ts';
 import { gamesPerPair, plannedGames, type Format } from '../../match/format.ts';
 import type { Item } from '../../stores/tournaments.ts';
@@ -162,4 +163,20 @@ export function cloneName(source: string, taken: readonly string[]): string {
     if (m) n = Math.max(n, Number(m[1]));
   }
   return `${base} (${n + 1})`;
+}
+
+/** up to four names, then how many more */
+export function someOf(ids: readonly string[]): string {
+  const extra = ids.length - 4;
+  return `${ids.slice(0, 4).join(', ')}${extra > 0 ? ` (+${count(extra)} more)` : ''}`;
+}
+
+/**
+ * Why a Chess960 run cannot start, in one line: the engines whose Chess960 probe failed, or else
+ * those not checked yet; empty when every engine passed.
+ */
+export function chess960Block(lacks: readonly { id: string; why: Lacks960 }[]): string {
+  const failed = lacks.filter((x) => x.why === 'fail').map((x) => x.id);
+  if (failed.length > 0) return `${someOf(failed)}: no verified Chess960 support`;
+  return lacks.length > 0 ? `${someOf(lacks.map((x) => x.id))}: not checked for Chess960` : '';
 }

@@ -8,6 +8,8 @@ import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import OpeningSelect from '../../components/OpeningSelect.vue';
 import Segmented from '../../components/Segmented.vue';
+import type { Rules } from '../../chess/game.ts';
+import { lacking960 } from '../../engine/cache.ts';
 import { ratingsByEngine } from '../../engine/filter.ts';
 import {
   defaultMultiElimRounds,
@@ -26,6 +28,7 @@ import { count } from '../../ui/format.ts';
 import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
 import EnginePicker from './EnginePicker.vue';
+import Chess960Notice from './Chess960Notice.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
 import PlacementLadderEditor from './PlacementLadderEditor.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
@@ -33,6 +36,7 @@ import { groupOf } from './overview.ts';
 import { isFormatKind, type RunTypeId } from './runTypes.ts';
 import {
   ADJUDICATION_OPTIONS,
+  RULES_OPTIONS,
   SPRT_OPTIONS,
   SPRT_PRESETS,
   buildFormat,
@@ -50,7 +54,7 @@ import {
   validateSetupForm,
   type DefaultFormOptions,
 } from './setupForm.ts';
-import { cloneName, formatShort, gamesBoundText } from './show.ts';
+import { chess960Block, cloneName, formatShort, gamesBoundText } from './show.ts';
 
 const tournaments = useTournaments();
 const engines = useEngines();
@@ -153,7 +157,22 @@ const seedCount = computed(() =>
       ? 1
       : 0,
 );
-const blocked = computed(() => validateSetupForm(form, sortedLadder.value, engineIdSet.value));
+/** sets the Rules; Chess960 starts from its own 960 starts until a book is chosen */
+function setRules(rules: Rules): void {
+  form.rules = rules;
+  if (rules === 'chess960') form.book = '';
+}
+
+/** the engines a Chess960 run cannot start with; none under standard rules */
+const lacks960 = computed(() =>
+  form.rules === 'chess960' ? lacking960(entrants.value, engines.inspections) : [],
+);
+const blocked = computed(
+  () =>
+    validateSetupForm(form, sortedLadder.value, engineIdSet.value) ||
+    books.rulesError(form.book, form.rules) ||
+    chess960Block(lacks960.value),
+);
 const canStart = computed(
   () => !blocked.value && entrants.value.every((e) => e) && totalGames.value > 0,
 );
@@ -644,6 +663,23 @@ const terse = 'text-dense text-dim';
           <div :class="sectionTitle">How each game is played</div>
           <div :class="row">
             <span :class="label"
+              >Rules
+              <HelpTip>
+                <b>Chess960</b> plays each opening from one of its 960 starts, or from the book read
+                as Chess960 starts. Every engine must pass the Chess960 check.
+              </HelpTip></span
+            >
+            <div class="min-w-0">
+              <Segmented
+                :model-value="form.rules"
+                :options="RULES_OPTIONS"
+                @update:model-value="setRules"
+              />
+              <Chess960Notice :lacks="lacks960" action="Start" />
+            </div>
+          </div>
+          <div :class="row">
+            <span :class="label"
               >Time
               <HelpTip>
                 <b>10+0.1</b>: 10 s + 0.1 s/move; <b>2m+1</b> in minutes. <b>40/15</b>: 40 moves in
@@ -659,7 +695,7 @@ const terse = 'text-dense text-dim';
           </div>
           <div :class="row">
             <span :class="label">Opening</span>
-            <OpeningSelect v-model="form.book" />
+            <OpeningSelect v-model="form.book" :rules="form.rules" />
           </div>
           <div v-if="unpairable" :class="row">
             <span :class="label"
@@ -735,10 +771,14 @@ const terse = 'text-dense text-dim';
                   : `${form.field.length} selected`
             }}
           </dd>
+          <dt class="text-dim">Rules</dt>
+          <dd>{{ form.rules === 'chess960' ? 'Chess960' : 'Chess' }}</dd>
           <dt class="text-dim">Time</dt>
           <dd class="num">{{ form.control }}</dd>
           <dt class="text-dim">Opening</dt>
-          <dd class="num break-words">{{ form.book || 'Standard' }}</dd>
+          <dd class="num break-words">
+            {{ form.book || (form.rules === 'chess960' ? 'Chess960 starts' : 'Standard') }}
+          </dd>
           <template v-if="unpairable">
             <dt class="text-dim">Colors</dt>
             <dd>{{ form.paired ? 'Paired (swapped)' : 'Single game each' }}</dd>

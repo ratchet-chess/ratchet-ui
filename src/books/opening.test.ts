@@ -33,9 +33,11 @@ describe('indexBook', () => {
     const book = new Blob([new Uint8Array([0xef, 0xbb, 0xbf]), PGN]);
     const starts = await indexBook(book, 'pgn');
     expect(starts).toHaveLength(2);
-    expect((await openingAt(book, 'pgn', starts, 0)).label).toBe('e4 e5 Nf3');
+    expect((await openingAt(book, 'pgn', starts, 0, 'standard')).label).toBe('e4 e5 Nf3');
     const epd = new Blob([new Uint8Array([0xef, 0xbb, 0xbf]), EPD]);
-    await expect(checkBook(epd, 'epd', await indexBook(epd, 'epd'))).resolves.toBeUndefined();
+    await expect(checkBook(epd, 'epd', await indexBook(epd, 'epd'))).resolves.toEqual({
+      chess960: false,
+    });
   });
 
   it('skips whitespace-only EPD lines and leading spaces on EPD lines', async () => {
@@ -49,8 +51,8 @@ describe('indexBook', () => {
     const book = new Blob([epd]);
     const starts = await indexBook(book, 'epd');
     expect(starts).toHaveLength(2);
-    await expect(checkBook(book, 'epd', starts)).resolves.toBeUndefined();
-    expect((await openingAt(book, 'epd', starts, 0)).fen).toBe(
+    await expect(checkBook(book, 'epd', starts)).resolves.toEqual({ chess960: false });
+    expect((await openingAt(book, 'epd', starts, 0, 'standard')).fen).toBe(
       'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
     );
   });
@@ -80,7 +82,7 @@ describe('checkBook', () => {
 
   it('names the first EPD line that is not a legal position', async () => {
     const bad = `${EPD}\nrnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBN w KQkq -\n`;
-    await expect(check(bad, 'epd')).rejects.toThrow(/^opening 4 is not a legal position/);
+    await expect(check(bad, 'epd')).rejects.toThrow(/^opening 4: it is not a legal position/);
     await expect(check('hello world\n', 'epd')).rejects.toThrow('opening 1');
   });
 
@@ -110,15 +112,43 @@ describe('checkBook', () => {
 describe('openingAt', () => {
   it('reads an EPD line as a start position', async () => {
     const book = new Blob([EPD]);
-    const o = await openingAt(book, 'epd', await indexBook(book, 'epd'), 1);
+    const o = await openingAt(book, 'epd', await indexBook(book, 'epd'), 1, 'standard');
     expect(o.fen).toBe('rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1');
     expect(o.moves).toEqual([]);
   });
 
   it('reads a PGN game as moves from the start', async () => {
     const book = new Blob([PGN]);
-    const o = await openingAt(book, 'pgn', await indexBook(book, 'pgn'), 0);
+    const o = await openingAt(book, 'pgn', await indexBook(book, 'pgn'), 0, 'standard');
     expect(o).toEqual({ fen: undefined, moves: ['e2e4', 'e7e5', 'g1f3'], label: 'e4 e5 Nf3' });
+  });
+});
+
+describe('a Chess960 book', () => {
+  const FRC = [
+    'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq -',
+    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -',
+  ].join('\n');
+
+  it('reads under Chess960 in Shredder-FEN, and is refused under standard rules', async () => {
+    const book = new Blob([FRC]);
+    const starts = await indexBook(book, 'epd');
+    expect((await openingAt(book, 'epd', starts, 0, 'chess960')).fen).toBe(
+      'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1',
+    );
+    await expect(openingAt(book, 'epd', starts, 0, 'standard')).rejects.toThrow(
+      'opening 1: its castling rights are Chess960’s',
+    );
+    expect((await openingAt(book, 'epd', starts, 1, 'standard')).fen).toBe(
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    );
+  });
+
+  it('passes the check, which reads a book as Chess960, and says only Chess960 plays it', async () => {
+    const book = new Blob([FRC]);
+    await expect(checkBook(book, 'epd', await indexBook(book, 'epd'))).resolves.toEqual({
+      chess960: true,
+    });
   });
 });
 
@@ -139,7 +169,14 @@ Qd2 Qxd2+ 1/2-1/2
 `;
   const search = async (query: string, limit = 10) => {
     const book = new Blob([BOOK]);
-    const found = await searchBook(book, 'pgn', await indexBook(book, 'pgn'), query, limit);
+    const found = await searchBook(
+      book,
+      'pgn',
+      await indexBook(book, 'pgn'),
+      query,
+      limit,
+      'standard',
+    );
     return found && { indexes: found.hits.map((h) => h.index), more: found.more };
   };
 
@@ -174,14 +211,20 @@ Qd2 Qxd2+ 1/2-1/2
 
   it('gives each hit its opening, as a game would start from it', async () => {
     const book = new Blob([BOOK]);
-    const found = await searchBook(book, 'pgn', await indexBook(book, 'pgn'), 'd4 d5', 5);
+    const found = await searchBook(
+      book,
+      'pgn',
+      await indexBook(book, 'pgn'),
+      'd4 d5',
+      5,
+      'standard',
+    );
     expect(found?.hits[0]?.opening).toMatchObject({ moves: ['d2d4', 'd7d5'], label: 'd4 d5' });
   });
 
   it('gives up once a newer search has begun', async () => {
     const book = new Blob([BOOK]);
-    expect(await searchBook(book, 'pgn', await indexBook(book, 'pgn'), 'd4', 5, () => true)).toBe(
-      null,
-    );
+    const starts = await indexBook(book, 'pgn');
+    expect(await searchBook(book, 'pgn', starts, 'd4', 5, 'standard', () => true)).toBe(null);
   });
 });

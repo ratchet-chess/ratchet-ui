@@ -248,7 +248,7 @@ export const useTournaments = defineStore('tournaments', () => {
       run = new Run(config, players, control, item.state, {
         opening: async (pair) => {
           const u = pick(config.seed, pair);
-          if (config.book) return books.openingAt(config.book, u);
+          if (config.book) return books.openingAt(config.book, u, config.rules);
           return config.rules === 'chess960'
             ? chess960Opening(Math.floor(u * CHESS960_STARTS))
             : undefined;

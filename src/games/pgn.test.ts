@@ -94,6 +94,14 @@ describe('replay under Chess960', () => {
     expect(r.steps[2]?.lastMove).toEqual(['e8', 'b8']);
   });
 
+  it('reads a game with no Variant tag as Chess960 when its castling rights are Chess960’s', () => {
+    const fen = '1r2k1r1/pppppppp/8/8/8/8/PPPPPPPP/1R2K1R1 w KQkq - 0 1';
+    const r = replay(nth(`[SetUp "1"]\n[FEN "${fen}"]\n\n1. O-O *\n`, 0));
+    expect(r.rules).toBe('chess960');
+    expect(r.error).toBe('');
+    expect(r.steps).toHaveLength(2);
+  });
+
   it('plays a Fischerandom game from a numbered start with no FEN tag as start 518', () => {
     const r = replay(nth('[Variant "Fischerandom"]\n\n1. e4 e5 *\n', 0));
     expect(r.steps[0]?.fen).toBe(chess960Fen(518));

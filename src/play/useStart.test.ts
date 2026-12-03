@@ -51,17 +51,17 @@ describe('useStart', () => {
 
   it('draws a book opening at New game, so it holds no opening of its own', () => {
     const s = useStart();
-    s.loadBook('8moves_v3.pgn');
+    s.loadBook('8moves_v3.pgn', 'standard');
     expect(s.opening.value).toBeNull();
     expect(s.summary.value).toMatchObject({ text: '8moves_v3.pgn', bad: false });
   });
 
   it('starts every game from a picked book opening, until an edit makes it a position', () => {
     const s = useStart();
-    s.loadBook('8moves_v3.pgn');
+    s.loadBook('8moves_v3.pgn', 'standard');
     expect(s.drawsFrom.value).toBe('8moves_v3.pgn');
     const opening = { fen: undefined, moves: ['e2e4', 'c7c5'], label: 'e4 c5' };
-    s.pickBook('8moves_v3.pgn', { index: 1041, opening });
+    s.pickBook('8moves_v3.pgn', { index: 1041, opening }, 'standard');
     expect(s.drawsFrom.value).toBe('');
     expect(s.summary.value).toMatchObject({ text: '8moves_v3.pgn #1042', note: 'e4 c5' });
     expect(s.opening.value).toEqual({ ...opening, label: '8moves_v3.pgn #1042' });
@@ -69,7 +69,7 @@ describe('useStart', () => {
     s.press('a7', 'erase', false);
     expect(s.source.value).toEqual({ kind: 'position', from: '8moves_v3.pgn #1042' });
     expect(s.opening.value?.moves).toEqual([]);
-    s.loadBook('8moves_v3.pgn');
+    s.loadBook('8moves_v3.pgn', 'standard');
     expect(s.opening.value).toBeNull();
   });
 
@@ -98,12 +98,15 @@ describe('useStart', () => {
     roundTrip(s);
     s.loadOpening(najdorf);
     roundTrip(s);
-    s.loadBook('8moves_v3.pgn');
+    s.loadBook('8moves_v3.pgn', 'standard');
     roundTrip(s);
-    s.pickBook('8moves_v3.pgn', {
-      index: 4,
-      opening: { fen: undefined, moves: ['e2e4', 'c7c5'], label: 'e4 c5' },
-    });
+    s.pickBook(
+      '8moves_v3.pgn',
+      { index: 4, opening: { fen: undefined, moves: ['e2e4', 'c7c5'], label: 'e4 c5' } },
+      'standard',
+    );
+    roundTrip(s);
+    s.loadBook('frc.epd', 'chess960');
     roundTrip(s);
   });
 
@@ -189,6 +192,25 @@ describe('useStart', () => {
         true,
       );
       expect(t.rules.value).toBe('standard');
+      expect(t.restore({ source: { kind: 'book', id: 'b.pgn' }, fen: STANDARD_FEN })).toBe(true);
+      expect(t.rules.value).toBe('standard');
+    });
+
+    it('plays a book under the rules it is read with', () => {
+      const s = useStart();
+      s.loadBook('frc.epd', 'chess960');
+      expect(s.rules.value).toBe('chess960');
+      expect(s.summary.value.note).toBe('Chess960 · Random opening each game');
+      const frc = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1';
+      s.pickBook(
+        'frc.epd',
+        { index: 0, opening: { fen: frc, moves: [], label: '#1' } },
+        'chess960',
+      );
+      expect(s.setup.value).toMatchObject({ castling: 'HFhf', rules: 'chess960' });
+      expect(s.opening.value?.fen).toBe(frc);
+      s.loadBook('frc.epd', 'standard');
+      expect(s.rules.value).toBe('standard');
     });
   });
 });

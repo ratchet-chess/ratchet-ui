@@ -150,6 +150,8 @@ const formLabel = 'pt-1.5 text-dense text-dim';
       v-model:transition="editTransition"
       v-model:movers="editMovers"
       v-model:book-rules="editBookRules"
+      :rules="league.config.rules"
+      rules-locked
       v-model:control="editControl"
       v-model:paired="editPaired"
       v-model:latest-per-family="editLatest"

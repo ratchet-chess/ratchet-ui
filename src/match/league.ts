@@ -204,6 +204,13 @@ function orderedRules(rules: readonly BookRule[]): BookRule[] {
   });
 }
 
+/**
+ * The book bands a league's divisions play by: none under Chess960, whose divisions all play the
+ * built-in starts.
+ */
+export const playedBookRules = (config: Pick<LeagueConfig, 'bookRules' | 'rules'>) =>
+  config.rules === 'chess960' ? [] : config.bookRules;
+
 /** Picks the opening book for a division given its top rated Elo and ordered Elo-band rules. */
 export function bookForBand(eloMax: number | null, rules: readonly BookRule[]): string {
   const sorted = orderedRules(rules);
@@ -336,7 +343,7 @@ function applyOverlap(chunks: readonly string[][], seam: LeagueConfig['seam']): 
  */
 export function sliceDivisions(
   entries: readonly LeagueEntry[],
-  config: Pick<LeagueConfig, 'targetSize' | 'seam' | 'bookRules'>,
+  config: Pick<LeagueConfig, 'targetSize' | 'seam' | 'bookRules' | 'rules'>,
   tags: Readonly<Record<string, EntrantTag>> = {},
 ): DivisionPlan[] {
   const seen = new Set<string>();
@@ -372,7 +379,7 @@ export function sliceDivisions(
   }
 
   return applyOverlap(chunks, config.seam).map((entrants, index) =>
-    makeDivisionPlan(index, entrants, tags, byId, config.bookRules),
+    makeDivisionPlan(index, entrants, tags, byId, playedBookRules(config)),
   );
 }
 
@@ -385,7 +392,7 @@ export function sliceDivisions(
 export function planPlayoffs(
   season: Pick<SeasonRecord, 'divisions'>,
   standingsByDivision: ReadonlyMap<number, readonly string[]>,
-  config: Pick<LeagueConfig, 'seam' | 'bookRules'>,
+  config: Pick<LeagueConfig, 'seam' | 'bookRules' | 'rules'>,
 ): PlayoffPlan[] {
   if (config.seam.kind !== 'playoff' || season.divisions.length < 2) return [];
   const seamCount = Math.max(1, Math.floor(config.seam.count));
@@ -408,7 +415,7 @@ export function planPlayoffs(
       lowerDivision: lower.index,
       upperEntrants,
       lowerEntrants,
-      book: milderBook(upper.book, lower.book, config.bookRules),
+      book: milderBook(upper.book, lower.book, playedBookRules(config)),
     });
   }
   return out;
@@ -430,7 +437,10 @@ export interface NextSeasonInput {
   retired: ReadonlySet<string>;
   /** metadata map for family/fallback Elo lookup */
   allById: ReadonlyMap<string, LeagueEntry>;
-  config: Pick<LeagueConfig, 'targetSize' | 'seam' | 'transition' | 'movers' | 'bookRules'>;
+  config: Pick<
+    LeagueConfig,
+    'targetSize' | 'seam' | 'transition' | 'movers' | 'bookRules' | 'rules'
+  >;
 }
 
 function entryWithUpdatedElo(
@@ -654,7 +664,7 @@ export function planNextSeason(input: NextSeasonInput): DivisionPlan[] {
   }
 
   return applyOverlap(nonEmpty, config.seam).map((entrants, index) =>
-    makeDivisionPlan(index, entrants, tags, entryMap, config.bookRules),
+    makeDivisionPlan(index, entrants, tags, entryMap, playedBookRules(config)),
   );
 }
 
@@ -676,7 +686,7 @@ export function divisionTournamentConfig(
     format: { kind: 'roundrobin', cycles: Math.max(1, league.cycles) },
     entrants: [...plan.entrants],
     control: league.control,
-    book: plan.book,
+    book: league.rules === 'chess960' ? '' : plan.book,
     rules: league.rules,
     adjudication: league.adjudication,
     concurrency: league.concurrency,
@@ -711,7 +721,7 @@ export function playoffTournamentConfig(
     },
     entrants: [...plan.upperEntrants, ...plan.lowerEntrants],
     control: league.control,
-    book: plan.book,
+    book: league.rules === 'chess960' ? '' : plan.book,
     rules: league.rules,
     adjudication: league.adjudication,
     concurrency: league.concurrency,

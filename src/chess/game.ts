@@ -20,6 +20,20 @@ export interface Outcome {
 
 const win = (color: Color): Outcome['result'] => (color === 'white' ? '1-0' : '0-1');
 
+/** whether each castling right of `pos` has its king on e1 or e8 and its rook in that corner */
+function standardCastling(pos: Chess): boolean {
+  for (const color of ['white', 'black'] as const) {
+    const back = color === 'white' ? 0 : 56;
+    for (const side of ['a', 'h'] as const) {
+      const rook = pos.castles.rook[color][side];
+      if (rook === undefined) continue;
+      if (pos.board.kingOf(color) !== back + 4 || rook !== back + (side === 'a' ? 0 : 7))
+        return false;
+    }
+  }
+  return true;
+}
+
 /**
  * One game from a start position, under standard or Chess960 rules: its moves, as UCI and as SAN,
  * and its outcome. chessops judges legality; this adds the draws a position alone cannot see, and
@@ -29,6 +43,8 @@ export class Game {
   /** the start position; Shredder-FEN under Chess960 */
   readonly startFen: string;
   readonly rules: Rules;
+  /** whether the start has castling rights only Chess960 has: a king or rook off its square */
+  readonly chess960Castling: boolean;
   pos: Chess;
   /**
    * the moves in UCI as engines write them: castling is the king's move to its target square, or
@@ -44,9 +60,18 @@ export class Game {
   /** how often each position has occurred, keyed as the repetition rule compares positions */
   private readonly seen = new Map<string, number>();
 
+  /**
+   * Starts from `fen` under `rules`. Throws on a FEN that is not a legal position, and under
+   * standard rules on castling rights only Chess960 has, which a standard engine cannot read.
+   */
   constructor(fen: string = INITIAL_FEN, rules: Rules = 'standard') {
     this.rules = rules;
     this.pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+    this.chess960Castling = !standardCastling(this.pos);
+    if (rules === 'standard' && this.chess960Castling)
+      throw new Error(
+        'its castling rights are Chess960’s: standard chess castles only with the king on e1 or e8 and a rook in its corner',
+      );
     this.startFen = rules === 'chess960' ? this.fen : fen;
     this.fens.push(this.fen);
     this.count();

@@ -126,6 +126,14 @@ describe('sliceDivisions', () => {
   });
 });
 
+describe('a Chess960 league', () => {
+  it('plays the built-in starts in every division, whatever its book bands', () => {
+    const entries = Array.from({ length: 8 }, (_, i) => entry(`e${i}`, 3600 - i * 100));
+    const divs = sliceDivisions(entries, baseConfig({ targetSize: 4, rules: 'chess960' }));
+    expect(divs.map((d) => d.book)).toEqual(['', '']);
+  });
+});
+
 describe('planPlayoffs', () => {
   it('pairs bottom m of upper division vs top m of lower division with the milder book', () => {
     const season: SeasonRecord = {

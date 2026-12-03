@@ -95,6 +95,33 @@ export const hasFullInspection = (insp: EngineInspection | undefined): boolean =
   insp.clockProbe !== undefined &&
   (insp.chess960Probe !== undefined || !declaresChess960(insp.options));
 
+/** why an engine cannot play Chess960 yet: its probe failed, has not run, or runs now */
+export type Lacks960 = 'fail' | 'unchecked' | 'checking';
+
+/**
+ * The engines of `ids` that a Chess960 game cannot start with, once each, in order: each whose
+ * Chess960 probe has not passed, and why.
+ */
+export function lacking960(
+  ids: readonly string[],
+  inspections: ReadonlyMap<string, EngineInspection>,
+): { id: string; why: Lacks960 }[] {
+  const out: { id: string; why: Lacks960 }[] = [];
+  for (const id of new Set(ids)) {
+    if (!id) continue;
+    const insp = inspections.get(id);
+    const verdict = engineCapabilities(insp).chess960;
+    if (verdict === 'pass') continue;
+    // an engine whose handshake failed cannot play, as the go nodes notice counts it
+    const failed = verdict === 'fail' || insp?.state === 'failed';
+    out.push({
+      id,
+      why: failed ? 'fail' : insp?.state === 'loading' ? 'checking' : 'unchecked',
+    });
+  }
+  return out;
+}
+
 /** Derives capability flags from a cached or live `EngineInspection`. */
 export function engineCapabilities(insp: EngineInspection | undefined): EngineCapabilities {
   if (insp?.state !== 'done') {

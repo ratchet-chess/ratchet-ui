@@ -1,3 +1,4 @@
+import { chess960Fen } from './chess960.ts';
 import { describe, expect, it } from 'vitest';
 import { Game } from './game.ts';
 
@@ -136,6 +137,15 @@ describe('Game', () => {
 });
 
 describe('Game under Chess960', () => {
+  it('is refused under standard rules from castling rights only Chess960 has', () => {
+    expect(() => new Game(chess960Fen(0))).toThrow('castling rights are Chess960’s');
+    expect(() => new Game('bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq - 0 1')).toThrow();
+    expect(new Game('bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w - - 0 1').rules).toBe(
+      'standard',
+    );
+    expect(new Game(chess960Fen(0), 'chess960').startFen).toBe(chess960Fen(0));
+  });
+
   // start 0 with White's queen side cleared: king g1, rooks f1 and h1
   const cleared = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/5RKR w HFhf - 0 1';
 

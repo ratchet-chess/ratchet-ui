@@ -88,10 +88,15 @@ const progress = computed(() =>
 
 const ratingsMap = computed(() => ratingsByEngine(ratings.defaultList));
 
+/**
+ * Every engine with the Elo a league places it by. A Chess960 league places by the Chess960
+ * Ratings pool alone, so standard ratings and metadata leave an engine unrated there.
+ */
 const allEntriesMap = computed(() => {
   const map = new Map<string, LeagueEntry>();
+  const c960 = props.league.config.rules === 'chess960';
   for (const e of engines.list) {
-    const refElo = referenceEloOf(e, ratingsMap.value);
+    const refElo = c960 ? null : referenceEloOf(e, ratingsMap.value);
     map.set(e.id, {
       id: e.id,
       family: familyOf(e),
@@ -107,7 +112,7 @@ const allEntriesMap = computed(() => {
           map.set(id, {
             id,
             family: fallbackFamily(id),
-            elo: r?.anchored && r.row.pool === 0 ? Math.round(r.row.elo) : null,
+            elo: !c960 && r?.anchored && r.row.pool === 0 ? Math.round(r.row.elo) : null,
           });
         }
       }
@@ -324,6 +329,7 @@ const tabs = computed(() => [
       </select>
       <span class="flex-1" />
       <button
+        v-if="league.config.rules !== 'chess960'"
         type="button"
         class="btn"
         :disabled="seasonBundleItems.length === 0"

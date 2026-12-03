@@ -8,6 +8,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import { resolveControl } from '../../chess/clock.ts';
+import type { Rules } from '../../chess/game.ts';
+import { lacking960 } from '../../engine/cache.ts';
 import { familyOf, ratingsByEngine } from '../../engine/filter.ts';
 import { gamesPerPair, plannedGames } from '../../match/format.ts';
 import {
@@ -38,6 +40,7 @@ import EnginePicker from './EnginePicker.vue';
 import LeagueConfigFields from './LeagueConfigFields.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
 import { referenceEloOf } from './picker.ts';
+import { chess960Block } from './show.ts';
 import type { RunTypeId } from './runTypes.ts';
 import { choiceToAdjudication, defaultConcurrency, type AdjudicationChoice } from './setupForm.ts';
 
@@ -137,6 +140,8 @@ const paired = ref(true);
 const concurrency = ref(defaultConcurrency(control.value, hardwareThreads));
 const concurrencyEdited = ref(false);
 const bookRules = ref<BookRule[]>(defaultBookRules(new Set()));
+const rules = ref<Rules>('standard');
+const c960 = computed(() => rules.value === 'chess960');
 /** optional per-division book overrides edited in the preview */
 const bookOverrides = ref(new Map<number, string>());
 const saving = ref(false);
@@ -155,6 +160,10 @@ const seedRatingsMap = computed(() =>
   seedSource.value ? ratingsByEngine(seedSource.value.list) : null,
 );
 
+/**
+ * Each engine of the field with the Elo it is seeded by. A Chess960 league seeds from the Chess960
+ * Ratings pool alone, so an engine rated only at standard chess is unrated there.
+ */
 const rawEntries = computed<LeagueEntry[]>(() => {
   const seen = new Set<string>();
   const out: LeagueEntry[] = [];
@@ -164,7 +173,9 @@ const rawEntries = computed<LeagueEntry[]>(() => {
     seen.add(id);
     const e = engineMap.value.get(id);
     let elo: number | null = null;
-    if (seed?.list.anchored) {
+    if (c960.value) {
+      // the Chess960 pool's ratings are not in the browser's Ratings yet: every engine is unrated
+    } else if (seed?.list.anchored) {
       const row = seedRatingsMap.value?.get(id)?.row;
       if (row && row.pool === 0) elo = Math.round(row.elo);
       else if (e) elo = referenceEloOf(e, defaultRatingsMap.value)?.elo ?? null;
@@ -201,8 +212,9 @@ const basePlans = computed<DivisionPlan[]>(() => {
       pairs: posInt(seamPairs.value) ? seamPairs.value : 4,
     },
     bookRules: bookRules.value,
+    rules: rules.value,
   };
-  if (seed && !seed.list.anchored) {
+  if (seed && !seed.list.anchored && !c960.value) {
     // Slice by seed standings order without feeding relative ratings into absolute Elo book bands.
     const orderIdx = new Map(seed.order.map((id, idx) => [id, idx]));
     const sliceEntries: LeagueEntry[] = effectiveEntries.value.map((e) => {
@@ -239,14 +251,24 @@ watch(
 
 const previewPlans = computed(() =>
   basePlans.value.map((p) => {
-    const override = bookOverrides.value.get(p.index);
+    const override = c960.value ? undefined : bookOverrides.value.get(p.index);
     return override !== undefined ? { ...p, book: override } : p;
   }),
 );
 
+/** the engines a Chess960 league cannot be created with; none under standard rules */
+const lacks960 = computed(() =>
+  c960.value
+    ? lacking960(
+        effectiveEntries.value.map((e) => e.id),
+        engines.inspections,
+      )
+    : [],
+);
+
 function relativeSpread(entrants: readonly string[]): string | null {
   const seed = seedSource.value;
-  if (!seed || seed.list.anchored) return null;
+  if (!seed || seed.list.anchored || c960.value) return null;
   const rels: number[] = [];
   for (const id of entrants) {
     const row = seedRatingsMap.value?.get(id)?.row;
@@ -288,10 +310,16 @@ const validationError = computed(() => {
     return 'Direct movers must be a whole number ≥ 1.';
   }
   if (!posInt(concurrency.value)) return 'Concurrent games must be a whole number ≥ 1.';
-  if (bookRules.value.some((r) => r.minElo !== null && !Number.isFinite(r.minElo))) {
+  if (!c960.value && bookRules.value.some((r) => r.minElo !== null && !Number.isFinite(r.minElo))) {
     return 'Every Elo band threshold must be a finite number.';
   }
-  return '';
+  if (!c960.value) {
+    for (const r of bookRules.value) {
+      const err = books.rulesError(r.book, rules.value);
+      if (err) return err;
+    }
+  }
+  return chess960Block(lacks960.value);
 });
 const canCreate = computed(
   () => !saving.value && previewPlans.value.length > 0 && !validationError.value,
@@ -327,7 +355,7 @@ async function submit(queueNow: boolean): Promise<void> {
         minElo: r.minElo !== null ? Math.round(r.minElo) : null,
         book: r.book,
       })),
-      rules: 'standard',
+      rules: rules.value,
       adjudication: choiceToAdjudication(adjudicationChoice.value),
       concurrency: concurrency.value,
       paired: paired.value,
@@ -368,6 +396,8 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
           v-model:transition="transition"
           v-model:movers="movers"
           v-model:book-rules="bookRules"
+          v-model:rules="rules"
+          :lacks960="lacks960"
           v-model:control="control"
           v-model:paired="paired"
           v-model:latest-per-family="latestPerFamily"
@@ -385,7 +415,7 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
               @update:model-value="onPickRunType"
             />
             <div
-              v-if="seedSource"
+              v-if="seedSource && !c960"
               class="mb-3 flex flex-wrap items-center gap-2 rounded border border-accent-line bg-selected px-2.5 py-1.5 text-small"
             >
               <span>
@@ -411,8 +441,14 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
               <span :class="label"
                 >Engines
                 <HelpTip>
-                  Engines sorted by rating (local pool-0 Elo first, then engine metadata) and sliced
-                  into balanced divisions.
+                  <template v-if="c960">
+                    Engines sorted by their Chess960 Ratings Elo and sliced into balanced divisions;
+                    an engine with no Chess960 rating is unrated.
+                  </template>
+                  <template v-else>
+                    Engines sorted by rating (local pool-0 Elo first, then engine metadata) and
+                    sliced into balanced divisions.
+                  </template>
                 </HelpTip></span
               >
               <div class="min-w-0">
@@ -424,7 +460,9 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
                       ({{ count(droppedByFamily) }} older versions filtered)
                     </template>
                     <template v-if="unratedCount > 0">
-                      · {{ count(unratedCount) }} unrated</template
+                      · {{ count(unratedCount) }} unrated<template v-if="c960">
+                        in the Chess960 pool</template
+                      ></template
                     >
                   </span>
                   <span class="flex-1" />
@@ -477,7 +515,9 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
                 </span>
               </div>
               <div class="mt-1.5 flex items-center gap-1.5">
+                <span v-if="c960" class="min-w-0 flex-1 text-dim">Chess960 starts</span>
                 <select
+                  v-else
                   :value="div.book"
                   class="field-sm min-w-0 flex-1"
                   :aria-label="`Opening book for ${div.name}`"

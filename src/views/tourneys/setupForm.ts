@@ -15,6 +15,12 @@ import type { LadderRung } from './picker.ts';
 
 export type AdjudicationChoice = 'standard' | 'draw' | 'none';
 
+/** the Rules choice of tournament and league setup */
+export const RULES_OPTIONS: readonly { value: Rules; label: string }[] = [
+  { value: 'standard', label: 'Chess' },
+  { value: 'chess960', label: 'Chess960' },
+];
+
 export const ADJUDICATION_OPTIONS: readonly { value: AdjudicationChoice; label: string }[] = [
   { value: 'standard', label: 'Draw and resign' },
   { value: 'draw', label: 'Draw only' },

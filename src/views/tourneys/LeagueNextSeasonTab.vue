@@ -23,7 +23,9 @@ import { useEngines } from '../../stores/engines.ts';
 import { seasonStandings, type LeagueItem } from '../../stores/leagues.ts';
 import { useRatings } from '../../stores/ratings.ts';
 import type { Item } from '../../stores/tournaments.ts';
+import { lacking960 } from '../../engine/cache.ts';
 import { count } from '../../ui/format.ts';
+import Chess960Notice from './Chess960Notice.vue';
 import DivisionWarnings from './DivisionWarnings.vue';
 import EngineCombo from './EngineCombo.vue';
 
@@ -57,6 +59,7 @@ const TAG_LABELS: Record<EntrantTag, string> = {
 const tagClass = (t: EntrantTag): string =>
   t === 'promoted' ? 'tone-good' : t === 'relegated' ? 'tone-bad' : 'tone-accent';
 
+const c960 = computed(() => props.league.config.rules === 'chess960');
 const nextTransition = ref<TransitionKind>(props.league.config.transition);
 const newcomers = ref<string[]>([]);
 const retired = ref<string[]>([]);
@@ -75,6 +78,8 @@ const nextRatingsMap = computed(() => {
   for (const r of props.leagueRatings.rows) {
     if (props.leagueRatings.anchored && r.pool === 0) map.set(r.name, Math.round(r.elo));
   }
+  // a Chess960 league rates by its own games alone: the Ratings list is standard chess's
+  if (c960.value) return map;
   for (const r of ratings.defaultList.rows) {
     if (!map.has(r.name) && ratings.defaultList.anchored && r.pool === 0) {
       map.set(r.name, Math.round(r.elo));
@@ -248,6 +253,16 @@ function eloLabel(id: string): string {
   return meta !== null && meta !== undefined ? count(meta) : '—';
 }
 
+/** the engines a Chess960 season cannot be queued with; none under standard rules */
+const lacks960 = computed(() =>
+  c960.value
+    ? lacking960(
+        activeNextPlans.value.flatMap((p) => p.entrants),
+        engines.inspections,
+      )
+    : [],
+);
+
 function queueNext(): void {
   const valid = activeNextPlans.value
     .filter((p) => p.entrants.length >= 2)
@@ -259,7 +274,7 @@ function queueNext(): void {
       tags: { ...p.tags },
       warnings: [...p.warnings],
     }));
-  if (valid.length === 0 || props.busy) return;
+  if (valid.length === 0 || props.busy || lacks960.value.length > 0) return;
   emit('queue', valid);
 }
 </script>
@@ -283,11 +298,15 @@ function queueNext(): void {
       <button
         type="button"
         class="btn-primary py-1"
-        :disabled="Boolean(busy) || survivingDivisionCount === 0"
+        :disabled="Boolean(busy) || survivingDivisionCount === 0 || lacks960.length > 0"
         @click="queueNext"
       >
         {{ busy || `Queue Season ${nextSeasonNumber}` }}
       </button>
+    </div>
+
+    <div v-if="lacks960.length > 0" class="border-b border-line px-3 pb-2">
+      <Chess960Notice :lacks="lacks960" :action="`Queue Season ${nextSeasonNumber}`" />
     </div>
 
     <div
@@ -316,7 +335,9 @@ function queueNext(): void {
             </template>
           </span>
           <span class="flex-1" />
+          <span v-if="c960" class="text-small text-dim">Chess960 starts</span>
           <select
+            v-else
             :value="div.book"
             class="field-sm max-w-44"
             :aria-label="`Book for ${div.name}`"

@@ -11,6 +11,8 @@ import Segmented from '../../components/Segmented.vue';
 import type { BookSearch } from '../../books/opening.ts';
 import { searchOpenings } from '../../chess/openings.ts';
 import { CHESS960_STARTS } from '../../chess/chess960.ts';
+import type { Rules } from '../../chess/game.ts';
+import type { Lacks960 } from '../../engine/cache.ts';
 import {
   ODDS,
   canCastle,
@@ -22,7 +24,7 @@ import {
   type OddsId,
 } from '../../chess/start.ts';
 import { balanceText, type EditTool, type useStart } from '../../play/useStart.ts';
-import { useBooks } from '../../stores/books.ts';
+import { useBooks, type UsableBook } from '../../stores/books.ts';
 
 const props = defineProps<{
   start: ReturnType<typeof useStart>;
@@ -30,7 +32,7 @@ const props = defineProps<{
   engineSide: Color;
   locked: boolean;
   /** the engines a Chess960 game cannot start with, and why */
-  lacks960: readonly { id: string; why: 'fail' | 'unchecked' | 'checking' }[];
+  lacks960: readonly { id: string; why: Lacks960 }[];
 }>();
 const tool = defineModel<EditTool>('tool', { required: true });
 const emit = defineEmits<{ close: []; inspect960: [] }>();
@@ -77,7 +79,7 @@ function pickLoader(v: View): void {
   else if (v === 'chess960') s.loadChess960(c960Each.value ? undefined : c960N.value);
   else if (v === 'book') {
     const first = books.usable[0];
-    if (s.source.value.kind !== 'book' && first) s.loadBook(first.id);
+    if (s.source.value.kind !== 'book' && first) chooseBook(first);
   }
 }
 function pickOdds(id: OddsId): void {
@@ -119,6 +121,21 @@ const bookList = computed(() => {
   return books.usable.filter((b) => !q || b.id.toLowerCase().includes(q));
 });
 const bookOn = computed(() => (s.source.value.kind === 'book' ? s.source.value.id : ''));
+const RULES_OPTIONS = [
+  { value: 'standard', label: 'Chess' },
+  { value: 'chess960', label: 'Chess960' },
+] as const;
+/** how the book's openings read; a change draws from the book again, under the new rules */
+const bookRules = ref<Rules>(s.source.value.kind === 'book' ? s.source.value.rules : 'standard');
+function setBookRules(rules: Rules): void {
+  bookRules.value = rules;
+  if (bookOn.value) s.loadBook(bookOn.value, rules);
+}
+/** draws from a book; one that only Chess960 plays turns the Rules to Chess960 */
+function chooseBook(b: UsableBook): void {
+  if (b.chess960) bookRules.value = 'chess960';
+  s.loadBook(b.id, bookRules.value);
+}
 /** the chosen book, when its openings can be searched by their moves */
 const pgnOn = computed(() => books.usable.find((b) => b.id === bookOn.value && b.format === 'pgn'));
 const pickOn = computed(() =>
@@ -132,7 +149,7 @@ const BOOK_MODES = [
 const bookMode = ref<'random' | 'pick'>(pickOn.value >= 0 ? 'pick' : 'random');
 function setBookMode(mode: 'random' | 'pick'): void {
   bookMode.value = mode;
-  if (mode === 'random' && bookOn.value) s.loadBook(bookOn.value);
+  if (mode === 'random' && bookOn.value) s.loadBook(bookOn.value, bookRules.value);
 }
 
 const BOOK_ROWS = 60;
@@ -145,19 +162,19 @@ const searching = ref(false);
 let searchRun = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch(
-  [bookOn, lineQuery, bookMode],
-  ([book], [before]) => {
+  [bookOn, lineQuery, bookMode, bookRules],
+  ([book, , , rules], [before, , , rulesBefore]) => {
     clearTimeout(searchTimer);
     const run = ++searchRun;
-    // one book's hits are never picked under another's name
-    if (book !== before) lines.value = null;
+    // one book's hits are never picked under another's name, nor under other rules
+    if (book !== before || rules !== rulesBefore) lines.value = null;
     searching.value = false;
     const id = pgnOn.value?.id;
     if (!id || bookMode.value !== 'pick') return;
     searching.value = true;
     searchTimer = setTimeout(() => {
       books
-        .search(id, lineQuery.value, BOOK_ROWS, () => run !== searchRun)
+        .search(id, lineQuery.value, BOOK_ROWS, bookRules.value, () => run !== searchRun)
         .then((found) => {
           if (run !== searchRun || !found) return;
           lines.value = found;
@@ -365,13 +382,22 @@ const balance = computed(() => balanceText(s.setup.value));
                   class="row num block w-full truncate px-2 py-1 text-left text-dense"
                   :class="bookOn === b.id ? 'bg-chosen' : ''"
                   :title="b.id"
-                  @click="s.loadBook(b.id)"
+                  @click="chooseBook(b)"
                 >
                   {{ b.id }}
                 </button>
                 <div v-if="bookList.length === 0" class="px-2 py-1 text-dense text-faint">
                   No match
                 </div>
+              </div>
+              <div class="mt-2 flex items-center gap-2 text-small text-dim">
+                Rules
+                <Segmented
+                  size="sm"
+                  :options="RULES_OPTIONS"
+                  :model-value="bookRules"
+                  @update:model-value="setBookRules"
+                />
               </div>
               <template v-if="pgnOn">
                 <Segmented
@@ -397,7 +423,7 @@ const balance = computed(() => balanceText(s.setup.value));
                       class="row flex w-full items-baseline gap-2 px-2 py-1 text-left text-dense"
                       :class="pickOn === h.index ? 'bg-chosen' : ''"
                       :title="`#${h.index + 1} ${h.opening.label}`"
-                      @click="s.pickBook(pgnOn.id, h)"
+                      @click="s.pickBook(pgnOn.id, h, bookRules)"
                     >
                       <span class="num shrink-0 text-small text-faint">#{{ h.index + 1 }}</span>
                       <span class="num truncate">{{ h.opening.label }}</span>
@@ -489,9 +515,11 @@ const balance = computed(() => balanceText(s.setup.value));
         <!-- ── the editor ───────────────────────────────────────────────── -->
         <div v-if="!editable" class="px-3 py-2.5 text-dense text-dim">
           {{
-            s.drawsFrom.value
-              ? 'Each New game draws a random opening from the book.'
-              : 'Each New game draws a random Chess960 start.'
+            !s.drawsFrom.value
+              ? 'Each New game draws a random Chess960 start.'
+              : s.rules.value === 'chess960'
+                ? 'Each New game draws a random opening from the book, read as a Chess960 start.'
+                : 'Each New game draws a random opening from the book.'
           }}
         </div>
         <template v-else>

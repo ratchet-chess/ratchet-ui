@@ -2,7 +2,7 @@ import { emptyHeaders, parsePgn, type Game as PgnGame, type PgnNodeData } from '
 import { parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 import { chess960Fen } from '../chess/chess960.ts';
-import { Game } from '../chess/game.ts';
+import { Game, type Rules } from '../chess/game.ts';
 
 /** An opening drawn from a book: a start position and the moves played from it. */
 export interface Opening {
@@ -86,15 +86,16 @@ export async function indexBook(book: Blob, format: 'epd' | 'pgn'): Promise<Uint
   return starts.slice(0, n);
 }
 
-/** the `i`-th opening of a book that `starts` indexes */
+/** the `i`-th opening of a book that `starts` indexes, read under `rules` */
 export async function openingAt(
   book: Blob,
   format: 'epd' | 'pgn',
   starts: Uint32Array,
   i: number,
+  rules: Rules,
 ): Promise<Opening> {
   const from = starts[i] ?? 0;
-  return readOpening(await book.slice(from, starts[i + 1] ?? book.size).text(), format, i);
+  return readOpening(await book.slice(from, starts[i + 1] ?? book.size).text(), format, i, rules);
 }
 
 /** a short quote of an opening's text, for a message */
@@ -107,19 +108,32 @@ const quote = (text: string) => {
 const gamesIn = (text: string): PgnGame<PgnNodeData>[] =>
   parsePgn(text, emptyHeaders).filter((g) => g.headers.size > 0 || g.moves.children.length > 0);
 
-/** the opening that `text` holds, the `i`-th of its book; throws, naming it, when it does not read */
-function readOpening(text: string, format: 'epd' | 'pgn', i: number): Opening {
+/** why a Game could not start from a book's FEN: the Game's own reason, when it gives one */
+const whyNot = (e: unknown) =>
+  e instanceof Error && e.message.startsWith('its ') ? e.message : 'it is not a legal position';
+
+/**
+ * The opening that `text` holds, the `i`-th of its book, read under `rules`, and the game it
+ * starts; throws, naming it, when it does not read. Under standard rules an opening with castling
+ * rights only Chess960 has does not read.
+ */
+function readStart(
+  text: string,
+  format: 'epd' | 'pgn',
+  i: number,
+  rules: Rules,
+): { opening: Opening; game: Game } {
   if (format === 'epd') {
     // EPD has no move counters; its operations after the fourth field are not needed here
     const fields = text.trim().split(/\s+/).slice(0, 4);
     const fen = `${fields.join(' ')} 0 1`;
     let g: Game;
     try {
-      g = new Game(fen);
-    } catch {
-      throw new Error(`opening ${i + 1} is not a legal position: ${quote(text)}`);
+      g = new Game(fen, rules);
+    } catch (e) {
+      throw new Error(`opening ${i + 1}: ${whyNot(e)}: ${quote(text)}`, { cause: e });
     }
-    return { fen: g.fen, moves: [], label: fields.join(' ') };
+    return { opening: { fen: g.fen, moves: [], label: fields.join(' ') }, game: g };
   }
   const games = gamesIn(text);
   const game = games[0];
@@ -130,17 +144,21 @@ function readOpening(text: string, format: 'epd' | 'pgn', i: number): Opening {
   const fen = game.headers.get('FEN');
   let g: Game;
   try {
-    g = new Game(fen);
-  } catch {
-    throw new Error(`opening ${i + 1}: its FEN tag is not a legal position: ${fen ?? ''}`);
+    g = new Game(fen, rules);
+  } catch (e) {
+    throw new Error(`opening ${i + 1}: its FEN tag: ${whyNot(e)}: ${fen ?? ''}`, { cause: e });
   }
   for (const node of game.moves.mainline()) {
     const move = parseSan(g.pos, node.san);
     if (!move || !g.play(makeUci(move)))
       throw new Error(`opening ${i + 1}: ${node.san} is not legal`);
   }
-  return { fen, moves: g.uci, label: g.san.join(' ') };
+  return { opening: { fen, moves: g.uci, label: g.san.join(' ') }, game: g };
 }
+
+/** the opening that `text` holds, as `readStart` reads it */
+const readOpening = (text: string, format: 'epd' | 'pgn', i: number, rules: Rules): Opening =>
+  readStart(text, format, i, rules).opening;
 
 /** how much of a book `checkBook` reads at once, in bytes */
 const CHECK_READ = 1 << 20;
@@ -148,16 +166,19 @@ const CHECK_READ = 1 << 20;
 const CHECK_SLICE = 40;
 
 /**
- * Reads every opening of a book as `openingAt` does, so a book that passes plays each of its
- * openings. Throws at the first that does not read, naming it. `progress` hears how many openings
- * are checked, each time the page gets to draw.
+ * Reads every opening of a book as `openingAt` does under Chess960, which reads every standard
+ * opening too: a book that passes plays each of its openings under Chess960. Returns whether any
+ * has castling rights only Chess960 has, so standard rules cannot play the book. Throws at the
+ * first that does not read, naming it. `progress` hears how many openings are checked, each time
+ * the page gets to draw.
  */
 export async function checkBook(
   book: Blob,
   format: 'epd' | 'pgn',
   starts: Uint32Array,
   progress?: (checked: number) => void,
-): Promise<void> {
+): Promise<{ chess960: boolean }> {
+  let chess960 = false;
   const decoder = new TextDecoder();
   const end = (k: number) => starts[k + 1] ?? book.size;
   const first = starts[0] ?? book.size;
@@ -173,7 +194,7 @@ export async function checkBook(
     const bytes = new Uint8Array(await book.slice(from, end(j - 1)).arrayBuffer());
     for (let k = i; k < j; k++) {
       const text = decoder.decode(bytes.subarray((starts[k] ?? 0) - from, end(k) - from));
-      readOpening(text, format, k);
+      if (readStart(text, format, k, 'chess960').game.chess960Castling) chess960 = true;
       if (performance.now() - sliceStart > CHECK_SLICE) {
         progress?.(k + 1);
         await new Promise((resolve) => {
@@ -185,6 +206,7 @@ export async function checkBook(
     i = j;
   }
   progress?.(starts.length);
+  return { chess960 };
 }
 
 /** an opening a book search found: its number in the book, from 0, and the opening */
@@ -236,8 +258,9 @@ function startsWith(moves: readonly string[], query: readonly string[]): boolean
 /**
  * The openings of a PGN book whose moves start with `query`'s, as `1. d4 Nf6 2. c4` or `d4 Nf6
  * c4`; its last move may be in part. `#123` finds that opening alone. An empty query
- * lists the first openings. Reads a slice at a time, lets the page draw between slices, and stops
- * at `limit` hits, or with null once `stale` says a newer search has begun.
+ * lists the first openings. Each hit is read under `rules`. Reads a slice at a time, lets the page
+ * draw between slices, and stops at `limit` hits, or with null once `stale` says a newer search
+ * has begun.
  */
 export async function searchBook(
   book: Blob,
@@ -245,6 +268,7 @@ export async function searchBook(
   starts: Uint32Array,
   query: string,
   limit: number,
+  rules: Rules,
   stale: () => boolean = () => false,
 ): Promise<BookSearch | null> {
   const end = (k: number) => starts[k + 1] ?? book.size;
@@ -252,7 +276,10 @@ export async function searchBook(
   if (number) {
     const i = Number(number[1]) - 1;
     if (i < 0 || i >= starts.length) return { hits: [], more: false };
-    return { hits: [{ index: i, opening: await openingAt(book, format, starts, i) }], more: false };
+    return {
+      hits: [{ index: i, opening: await openingAt(book, format, starts, i, rules) }],
+      more: false,
+    };
   }
   const want = format === 'pgn' ? sanTokens(query) : [];
   const hits: BookHit[] = [];
@@ -276,7 +303,7 @@ export async function searchBook(
       const text = decoder.decode(bytes.subarray((starts[k] ?? 0) - from, end(k) - from));
       if (want.length > 0 && !startsWith(sanTokens(text), want)) continue;
       if (hits.length === limit) return { hits, more: true };
-      hits.push({ index: k, opening: readOpening(text, format, k) });
+      hits.push({ index: k, opening: readOpening(text, format, k, rules) });
     }
     i = j;
   }

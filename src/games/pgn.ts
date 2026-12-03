@@ -60,18 +60,39 @@ export function rulesOfVariant(variant: string | undefined): Rules | undefined {
   return undefined;
 }
 
+/** a Chess960 game from `fen`, or null when it is no legal position */
+function startOrNull(fen: string | undefined): Game | null {
+  try {
+    return new Game(fen, 'chess960');
+  } catch {
+    return null;
+  }
+}
+
 export function replay(game: PgnGame<PgnNodeData>): Replay {
   const variant = game.headers.get('Variant');
-  const rules = rulesOfVariant(variant);
-  if (rules === undefined) {
+  const named = rulesOfVariant(variant);
+  if (named === undefined) {
     return { rules: 'standard', steps: [], error: `the variant ${variant} is not supported` };
   }
+  const fen = game.headers.get('FEN');
   let g: Game;
   try {
-    g = new Game(game.headers.get('FEN'), rules);
-  } catch {
-    return { rules, steps: [], error: 'the FEN tag is not a legal position' };
+    g = new Game(fen, named);
+  } catch (e) {
+    // a game with no Variant tag that starts with Chess960's castling rights is Chess960
+    const chess960 = variant === undefined ? startOrNull(fen) : null;
+    if (!chess960) {
+      const why = e instanceof Error && e.message.startsWith('its ') ? e.message : '';
+      return {
+        rules: named,
+        steps: [],
+        error: `the FEN tag is not a legal position${why ? `: ${why}` : ''}`,
+      };
+    }
+    g = chess960;
   }
+  const rules = g.rules;
   const steps: Step[] = [
     {
       fen: g.fen,

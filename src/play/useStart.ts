@@ -30,8 +30,8 @@ export type EditTool = 'drag' | 'erase' | `${Color} ${Role}`;
 
 /**
  * Where Play's next game starts. Standard, odds and an edited position are fixed setups that the
- * editor holds; a book draws a new opening at each New game, unless one of its openings is picked;
- * a named opening is its position; Chess960 draws a new start at each New game, unless one is
+ * editor holds; a book, read under its rules, draws a new opening at each New game, unless one of
+ * its openings is picked; a named opening is its position; Chess960 draws a new start at each New game, unless one is
  * picked by its number.
  */
 export type StartSource =
@@ -41,8 +41,11 @@ export type StartSource =
   | { kind: 'chess960'; n?: number }
   /** a position edited or pasted; `from` names what it was edited from */
   | { kind: 'position'; from: string }
-  /** `pick` is the one opening every game starts from; without it, each draws its own */
-  | { kind: 'book'; id: string; pick?: BookHit }
+  /**
+   * `rules` is how the book's openings read; `pick` is the one opening every game starts from,
+   * and without it each draws its own
+   */
+  | { kind: 'book'; id: string; rules: Rules; pick?: BookHit }
   | { kind: 'opening'; opening: NamedOpening };
 
 /** what the Start row shows: the source, and a line under it */
@@ -104,9 +107,9 @@ export function useStart() {
     return Boolean(drawsFrom.value) || (s.kind === 'chess960' && s.n === undefined);
   });
 
-  /** the rules a game from the start is played under; a book is read as standard chess */
+  /** the rules a game from the start is played under; a book's are its own */
   const rules = computed<Rules>(() =>
-    source.value.kind === 'book' ? 'standard' : setup.value.rules,
+    source.value.kind === 'book' ? source.value.rules : setup.value.rules,
   );
 
   /** why no game can start from the start, as a reader sees it; empty when one can */
@@ -145,10 +148,12 @@ export function useStart() {
           note: noteOr(balance ? `${mover} · ${balance}` : mover),
         };
       }
-      case 'book':
+      case 'book': {
+        const as = s.rules === 'chess960' ? 'Chess960 · ' : '';
         return s.pick
-          ? { ...base, text: pickName(s.id, s.pick), note: s.pick.opening.label }
-          : { ...base, text: s.id, note: 'Random opening each game' };
+          ? { ...base, text: pickName(s.id, s.pick), note: `${as}${s.pick.opening.label}` }
+          : { ...base, text: s.id, note: `${as}Random opening each game` };
+      }
       case 'opening':
         return { ...base, text: s.opening.name, note: s.opening.eco };
     }
@@ -181,16 +186,20 @@ export function useStart() {
     setup.value = chess960Setup(n ?? 518);
   }
 
-  function loadBook(id: string): void {
-    source.value = { kind: 'book', id };
+  /** draws each game's opening from a book, read under `readAs` */
+  function loadBook(id: string, readAs: Rules): void {
+    source.value = { kind: 'book', id, rules: readAs };
   }
 
-  /** starts every game from one opening of a book; the editor holds the position it ends in */
-  function pickBook(id: string, pick: BookHit): void {
-    const g = new Game(pick.opening.fen);
+  /**
+   * Starts every game from one opening of a book, read under `readAs`; the editor holds the
+   * position it ends in.
+   */
+  function pickBook(id: string, pick: BookHit, readAs: Rules): void {
+    const g = new Game(pick.opening.fen, readAs);
     for (const uci of pick.opening.moves) g.play(uci);
-    source.value = { kind: 'book', id, pick };
-    setup.value = setupOf(g.fen, 'standard');
+    source.value = { kind: 'book', id, rules: readAs, pick };
+    setup.value = setupOf(g.fen, readAs);
   }
 
   function loadOpening(opening: NamedOpening): void {
@@ -316,9 +325,12 @@ export function useStart() {
           return true;
         case 'book': {
           if (!isText(src.id)) break;
+          // a book kept before Chess960 has no rules, and was read as standard chess
+          const bookRules = src.rules ?? 'standard';
+          if (bookRules !== 'standard' && bookRules !== 'chess960') break;
           const pick = src.pick;
           if (pick === undefined) {
-            loadBook(src.id);
+            loadBook(src.id, bookRules);
             setup.value = kept;
             return true;
           }
@@ -326,9 +338,9 @@ export function useStart() {
           const { fen, moves, label } = pick.opening;
           if (fen !== undefined && !isText(fen)) break;
           if (!Array.isArray(moves) || !moves.every(isText) || !isText(label)) break;
-          const g = new Game(fen);
+          const g = new Game(fen, bookRules);
           if (!moves.every((m) => g.play(m))) break;
-          pickBook(src.id, { index: pick.index, opening: { fen, moves, label } });
+          pickBook(src.id, { index: pick.index, opening: { fen, moves, label } }, bookRules);
           return true;
         }
         case 'opening': {

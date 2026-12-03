@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, reactive, ref } from 'vue';
 import listed from '../../books.json';
 import { parseBooks, type BookEntry } from '../books/list.ts';
+import type { Rules } from '../chess/game.ts';
 import {
   bookFormat,
   checkBook,
@@ -30,6 +31,8 @@ export interface UserBook {
   bytes: number;
   /** ms since the epoch */
   added: number;
+  /** whether an opening has castling rights only Chess960 has, so only Chess960 plays the book */
+  chess960?: boolean;
 }
 
 /** a book that Play and Tourneys can draw openings from */
@@ -37,6 +40,8 @@ export interface UsableBook {
   id: string;
   format: 'epd' | 'pgn';
   positions: number;
+  /** whether only Chess960 plays the book, as `UserBook` has it */
+  chess960?: boolean;
 }
 
 /** an add in progress: the file, and the openings checked of those found */
@@ -81,7 +86,8 @@ export function isUserBook(b: unknown): b is UserBook {
     (b.format === 'epd' || b.format === 'pgn') &&
     typeof b.positions === 'number' &&
     typeof b.bytes === 'number' &&
-    typeof b.added === 'number'
+    typeof b.added === 'number' &&
+    (!('chess960' in b) || typeof b.chess960 === 'boolean')
   );
 }
 
@@ -286,7 +292,7 @@ export const useBooks = defineStore('books', () => {
         );
       }
       adding.value.total = starts.length;
-      await checkBook(book, format, starts, (n) => {
+      const { chess960 } = await checkBook(book, format, starts, (n) => {
         if (adding.value) adding.value.checked = n;
       });
       const entry: UserBook = {
@@ -295,6 +301,7 @@ export const useBooks = defineStore('books', () => {
         positions: starts.length,
         bytes: book.size,
         added: Date.now(),
+        ...(chess960 ? { chess960 } : {}),
       };
       const next = [...user.value, entry].toSorted((a, b) => a.id.localeCompare(b.id));
       await writeText([USER], USER_LIST, JSON.stringify(next));
@@ -355,10 +362,11 @@ export const useBooks = defineStore('books', () => {
   }
 
   /**
-   * An opening of a downloaded book, chosen by `u` in [0, 1): the same `u` gives the same opening, so
-   * a pair's two games share one. The book's index is built on first use.
+   * An opening of a downloaded book, chosen by `u` in [0, 1) and read under `rules`: the same `u`
+   * gives the same opening, so a pair's two games share one. The book's index is built on first
+   * use.
    */
-  async function openingAt(id: string, u: number): Promise<Opening> {
+  async function openingAt(id: string, u: number, rules: Rules): Promise<Opening> {
     const { file, format, starts } = await opened(id);
     if (starts.length === 0) throw new Error(`${id} holds no openings`);
     return openingAt_(
@@ -366,6 +374,7 @@ export const useBooks = defineStore('books', () => {
       format,
       starts,
       Math.min(starts.length - 1, Math.floor(u * starts.length)),
+      rules,
     );
   }
 
@@ -374,15 +383,25 @@ export const useBooks = defineStore('books', () => {
     id: string,
     query: string,
     limit: number,
+    rules: Rules,
     stale?: () => boolean,
   ): Promise<BookSearch | null> {
     const { file, format, starts } = await opened(id);
-    return searchBook(file, format, starts, query, limit, stale);
+    return searchBook(file, format, starts, query, limit, rules, stale);
   }
 
-  /** a random opening from a downloaded book */
-  function randomOpening(id: string): Promise<Opening> {
-    return openingAt(id, Math.random());
+  /**
+   * Why a book cannot be played under `rules`, for a setup to show; empty when it can. Only
+   * Chess960 plays a book with castling rights only Chess960 has.
+   */
+  function rulesError(id: string, rules: Rules): string {
+    const chess960 = usable.value.find((b) => b.id === id)?.chess960 === true;
+    return chess960 && rules === 'standard' ? `${id}: Chess960 starts only` : '';
+  }
+
+  /** a random opening from a downloaded book, read under `rules` */
+  function randomOpening(id: string, rules: Rules): Promise<Opening> {
+    return openingAt(id, Math.random(), rules);
   }
 
   return {
@@ -405,6 +424,7 @@ export const useBooks = defineStore('books', () => {
     mergeList,
     openingAt,
     randomOpening,
+    rulesError,
     search,
   };
 });

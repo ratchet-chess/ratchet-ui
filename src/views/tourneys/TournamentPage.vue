@@ -180,8 +180,9 @@ const setupRows = computed<[string, string][]>(() => {
   const c = i.config;
   const rows: [string, string][] = [
     ['Format', formatText(c.format, c.paired)],
+    ['Rules', c.rules === 'chess960' ? 'Chess960' : 'Chess'],
     ['Control', c.control],
-    ['Book', c.book || 'Standard'],
+    ['Book', c.book || (c.rules === 'chess960' ? 'Chess960 starts' : 'Standard')],
     [
       'Adjudication',
       c.adjudication ? (c.adjudication.resign ? 'Draw and resign' : 'Draw') : 'None',
@@ -467,7 +468,7 @@ async function copy(): Promise<void> {
         PGN
       </button>
       <button
-        v-if="!queued"
+        v-if="!queued && item.config.rules !== 'chess960'"
         class="btn"
         title="Export submission bundle (.zip)"
         :disabled="item.state.games.length === 0"
