@@ -1,6 +1,6 @@
 # The manager's wire types
 
-A copy of `tools/queue/wire.ts` from ratchet-bench, commit f716eaf00e3f832748e587d900cbfd48a7bacac7 (2026-12-04).
+A copy of `tools/queue/wire.ts` from ratchet-bench, commit 21bc9bd632d2dd103fe66f2c357fe8d97ba1a409 (2026-12-04).
 It declares every value that crosses a socket to a ratchet-bench manager, and so the read API's answers that the
 manager view parses (`src/manager/api.ts`). It holds types only. Like this repo, ratchet-bench is under the GPL,
 version 3 or later.

@@ -147,6 +147,20 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
           <span class="text-title">{{ count(s.games ?? 0) }}</span>
           <template v-if="s.ptnml" #sub><PentaCounts :counts="s.ptnml" /></template>
         </StatCard>
+        <StatCard v-if="s.ownSpeed" label="Own SPEED">
+          <template #help>
+            <HelpTip side="left"
+              >The match's SPEED, read from its own games. By nodes: each side's nodes over its
+              time. By time: the applied SPEED times the base's time over the candidate's, on the
+              node clock only. ± shows the 95% confidence interval.</HelpTip
+            >
+          </template>
+          {{ s.ownSpeed.value.toFixed(3) }}
+          <template #sub
+            >± {{ s.ownSpeed.ci.toFixed(3) }} · by {{ s.ownSpeed.by }} ·
+            {{ count(s.ownSpeed.games) }} games</template
+          >
+        </StatCard>
       </MatchCards>
       <div v-else-if="s.values" class="mb-3 grid grid-cols-2 gap-2 @4xl:grid-cols-5">
         <StatCard label="Games · pairs" class="@4xl:col-span-2">

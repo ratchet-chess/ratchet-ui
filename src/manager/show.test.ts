@@ -21,6 +21,7 @@ import {
   endsText,
   headline,
   jobTitle,
+  hoursText,
   listRows,
   notices,
   runAsJob,
@@ -847,5 +848,31 @@ describe("the manager's runs", () => {
       'run 2: restarted 1×: exit SIGKILL, restarting',
       'run 3: done, not collected',
     ]);
+  });
+});
+
+describe("a run's chips and a host's columns", () => {
+  it("shows a job's short result on its chip over its line", () => {
+    const s = parseSummary({
+      run: 'r',
+      role: 'Speed',
+      verdict: 'done',
+      line: 'node SPEED 1.009 on alpha',
+      result: 'node 1.009',
+    });
+    expect(s?.result).toBe('node 1.009');
+    expect(
+      runChips(run({}), [job({ id: 1, state: 'done', summary: s })]).map((c) => c.text),
+    ).toEqual(['node 1.009']);
+    const queued = (id: number) =>
+      job({ id, state: 'queued', summary: { run: 'r', role: 'Speed', verdict: 'running' } });
+    expect(runChips(run({}), [queued(2), queued(3)]).map((c) => c.text)).toEqual(['queued']);
+  });
+
+  it("writes a host's hours as a window, and nothing for none", () => {
+    expect(hoursText(host({ hours: { from: 22 * 60, to: 10 * 60 + 5, zone: 'UTC' } }))).toBe(
+      '22:00–10:05',
+    );
+    expect(hoursText(host({ hours: null }))).toBe('');
   });
 });

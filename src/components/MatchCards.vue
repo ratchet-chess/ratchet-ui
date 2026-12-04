@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * A match's statistics as cards: the LLR between its bounds, nElo and Elo with their 95% intervals,
- * LOS where the page gives it, and a last card that its page fills with the match's counts, two
- * columns wide on a wide page. A page may put a line under the LLR in the `llr` slot.
+ * LOS where the page gives it, and a last cell, two columns wide, that its page fills with the match's
+ * counts; two cards there sit side by side. A page may put a line under the LLR in the `llr` slot.
  */
 import HelpTip from './HelpTip.vue';
 import StatCard from './StatCard.vue';
@@ -77,6 +77,8 @@ const markAt = (v: number, lo: number, hi: number) =>
       </template>
       {{ percent(los) }}
     </StatCard>
-    <div v-if="$slots.default" class="grid @4xl:col-span-2"><slot /></div>
+    <div v-if="$slots.default" class="col-span-2 grid auto-cols-fr grid-flow-col gap-2">
+      <slot />
+    </div>
   </div>
 </template>

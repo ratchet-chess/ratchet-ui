@@ -174,6 +174,7 @@ export function parseSummary(v: unknown): Summary | null {
     pace: paceGames === null || paceAt === null ? undefined : { games: paceGames, at: paceAt },
     forfeits: some(v.forfeits),
     line: some(v.line),
+    result: some(v.result),
     role: some(v.role),
     next: Array.isArray(v.next) ? texts(v.next) : undefined,
     values: Array.isArray(v.values) ? v.values.flatMap(tunedValue) : undefined,

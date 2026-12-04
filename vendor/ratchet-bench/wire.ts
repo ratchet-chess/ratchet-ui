@@ -118,6 +118,8 @@ export interface Summary {
   forfeits?: string;
   /** the outcome in one line, for a job whose outcome is not one match's counts */
   line?: string;
+  /** the outcome in a few words, for the job's chip in its run's row: `node 1.009`, `200/200 PASS` */
+  result?: string;
   /** a producer's summary only: the roles of the jobs it may still submit, in order, such as a second SPRT stage */
   next?: string[];
   /**

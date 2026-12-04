@@ -4,7 +4,7 @@ import ManagerGate from '../components/ManagerGate.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
 import type { ReadHost } from '../manager/api.ts';
-import { headline, runningText, runningUnits } from '../manager/show.ts';
+import { headline, hoursText, runningText, runningUnits } from '../manager/show.ts';
 import { useManager } from '../stores/manager.ts';
 
 const manager = useManager();
@@ -37,6 +37,13 @@ const TONE: Record<ReadHost['condition'], string> = {
             <th class="th">taints</th>
             <th class="th text-right">units</th>
             <th class="th text-right">threads</th>
+            <th class="th" title="The daily window in which the host starts games">hours</th>
+            <th
+              class="th text-right"
+              title="The factor on a clock that gives the host a ratio-1 host's nodes per game, from the current pin"
+            >
+              ratio
+            </th>
             <th class="th pr-3">jobs</th>
           </tr>
         </thead>
@@ -50,6 +57,10 @@ const TONE: Record<ReadHost['condition'], string> = {
             <td class="num px-2 py-1 whitespace-nowrap text-dim">{{ h.taints.join(' ') }}</td>
             <td class="num px-2 py-1 text-right">{{ runningUnits(h) }}</td>
             <td class="num px-2 py-1 text-right text-dim">{{ h.threads ?? '—' }}</td>
+            <td class="num px-2 py-1 whitespace-nowrap text-dim" :title="h.hours?.zone">
+              {{ hoursText(h) }}
+            </td>
+            <td class="num px-2 py-1 text-right text-dim">{{ h.ratio?.toFixed(3) ?? '—' }}</td>
             <td class="num px-2 py-1 pr-3 text-small whitespace-nowrap">{{ runningText(h) }}</td>
           </tr>
         </tbody>

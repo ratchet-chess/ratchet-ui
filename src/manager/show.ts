@@ -205,6 +205,14 @@ export const runningText = (h: ReadHost): string =>
 /** how many units a host runs now */
 export const runningUnits = (h: ReadHost): number => h.running.reduce((n, r) => n + r.units, 0);
 
+/** a host's daily hours as `22:00–10:00`; empty for a host with none */
+export function hoursText(h: ReadHost): string {
+  if (!h.hours) return '';
+  const at = (m: number) =>
+    `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return `${at(h.hours.from)}–${at(h.hours.to)}`;
+}
+
 export interface Notice {
   severity: 'bad' | 'warn';
   where: string;
@@ -491,6 +499,7 @@ function chipValue(j: Job): string {
     return `LLR ${verdictLlr(s)?.value.toFixed(2) ?? ''}`;
   if (s?.nelo && (s.verdict === 'H1' || s.verdict === 'H0'))
     return `${s.verdict} ${signed(s.nelo.value)}`;
+  if (s?.result) return s.result;
   if (s?.line) return s.line;
   if (j.state === 'running') return unitsText(j);
   return s?.verdict ? sentence(s.verdict) : j.state === 'cancelled' ? 'Stopped' : sentence(j.state);
@@ -532,7 +541,9 @@ export function runChips(r: Run, jobs: readonly Job[]): Chip[] {
           : tones.every((t) => t === 'dim')
             ? 'dim'
             : '';
-    if (js.length < COUNTED) return { role, jobs: js, text: js.map(chipValue).join(' · '), tone };
+    // two jobs with one value, as two queued reads, show it once
+    if (js.length < COUNTED)
+      return { role, jobs: js, text: [...new Set(js.map(chipValue))].join(' · '), tone };
     // counted by verdict, since each job's line is its own (a probe's is its host)
     const counts = new Map<string, number>();
     for (const j of js) {
