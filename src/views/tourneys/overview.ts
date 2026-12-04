@@ -1,7 +1,7 @@
 /**
  * What the Tourneys overview shows of the tournaments in this browser: their groups by state, the
- * archive, the notices that want a look, what the queue waits for, each run's end by its pace, and
- * the threads the running ones ask for.
+ * archive, the notices that want a look, what the queue waits for, each run's end by its pace (by
+ * its control until the pace is known), and the threads the running ones ask for.
  */
 import { bracket, multiElimTable, placementStatus } from '../../match/director.ts';
 import { analyzeDrift, driftLines, type DriftReport } from '../../match/drift.ts';
@@ -11,7 +11,8 @@ import type { GameRecord } from '../../match/summary.ts';
 import { inOrder, lacking } from '../../stores/queue.ts';
 import type { Item } from '../../stores/tournaments.ts';
 import { clockText, count, signed, spanText, whenText } from '../../ui/format.ts';
-import { label, planned, roundName } from './show.ts';
+import { BOUND_MARKS, leftMs, plannedMs, type Estimate } from './estimate.ts';
+import { formatBound, label, planned, roundName } from './show.ts';
 
 export type Group = 'running' | 'queued' | 'stopped' | 'finished';
 
@@ -351,22 +352,74 @@ export function pairsToBound(
   return Math.max(0, (pairs * ((llr > 0 ? b.upper : b.lower) - llr)) / llr);
 }
 
+/** the time an SPRT still needs at its LLR's pace, when that is sooner than its cap; else null */
+function llrLeftMs(i: Item, eta: Eta): number | null {
+  const m = i.state.summary.match;
+  if (eta.bound !== 'at most' || !m?.bounds || m.llr === null) return null;
+  const left = pairsToBound(m.llr, i.state.summary.pairsDone, m.bounds);
+  const per = gamesPerPair(i.config.format, i.config.paired);
+  const byPace = left === null ? null : left * per * eta.perGame;
+  return byPace === null || byPace >= eta.ms ? null : byPace;
+}
+
+/** a run in this tab's time left by its control, until its pace is known */
+const leftByControl = (i: Item): Estimate | null =>
+  i.state.status !== 'running' || i.elsewhere
+    ? null
+    : leftMs(i.config, i.state.games.length, planned(i));
+
+/**
+ * the time a run in this tab still needs, as its Ends row tells it: an SPRT by its LLR's pace,
+ * else by the game pace, else by its control; null without an estimate
+ */
+export function runLeftMs(i: Item, now: number): number | null {
+  const eta = etaOf(i, now);
+  if (eta) return llrLeftMs(i, eta) ?? eta.ms;
+  const e = leftByControl(i);
+  return e ? Math.min(e.ms, e.likelyMs ?? e.ms) : null;
+}
+
 /**
  * when a run in this tab ends, as clock times: for an SPRT by the LLR's pace and at the latest, else
- * by the game pace; '' without an estimate
+ * by the game pace; by its control until the pace is known; '' without an estimate
  */
 export function endsText(i: Item, now: number): string {
   const eta = etaOf(i, now);
-  if (!eta) return '';
+  if (!eta) {
+    const e = leftByControl(i);
+    if (!e) return '';
+    const at = clockText(now + e.ms, now);
+    if (e.likelyMs !== null && e.likelyMs < e.ms)
+      return `≈ ${clockText(now + e.likelyMs, now)} by the SPRT's estimate · ${at} at the latest`;
+    return `${BOUND_MARKS[formatBound(i.config.format)]} ${at} by the time control`;
+  }
   const at = clockText(now + eta.ms, now);
   const m = i.state.summary.match;
   if (eta.bound !== 'at most' || !m?.bounds || m.llr === null)
     return `${BOUND_MARK[eta.bound]} ${at}`;
-  const left = pairsToBound(m.llr, i.state.summary.pairsDone, m.bounds);
-  const per = gamesPerPair(i.config.format, i.config.paired);
-  const byPace = left === null ? null : left * per * eta.perGame;
-  if (byPace === null || byPace >= eta.ms) return `${at} at the latest`;
+  const byPace = llrLeftMs(i, eta);
+  if (byPace === null) return `${at} at the latest`;
   return `≈ ${clockText(now + byPace, now)} by the LLR's pace · ${at} at the latest`;
+}
+
+/**
+ * when a tournament added to the queue now would start: once every run ends, then every queued
+ * tournament plays, each by its time left or its control; null when one of them has no estimate
+ */
+export function queueStartMs(items: readonly Item[], now: number): number | null {
+  let runs = 0;
+  for (const i of items.filter((x) => groupOf(x) === 'running')) {
+    const left = runLeftMs(i, now);
+    if (left === null) return null;
+    runs = Math.max(runs, left);
+  }
+  let queued = 0;
+  for (const i of items.filter((x) => groupOf(x) === 'queued')) {
+    const e = plannedMs(i.config);
+    if (!e) return null;
+    queued += Math.min(e.ms, e.likelyMs ?? e.ms);
+  }
+  return now + runs + queued;
 }
 
 // ── threads ────────────────────────────────────────────────────────────────

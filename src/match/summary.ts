@@ -38,6 +38,8 @@ export interface GameRecord {
   wnps?: number;
   /** Black's passive average nodes/s over timed moves in this game, when observed */
   bnps?: number;
+  /** the game's wall time in milliseconds, from its engines' start to its end */
+  ms?: number;
 }
 
 export interface Standing {

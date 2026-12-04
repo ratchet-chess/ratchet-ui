@@ -218,6 +218,8 @@ describe('Run stop and error invariants', () => {
     expect(state.games).toHaveLength(1);
     expect(state.games[0]?.result).toBe('0-1');
     expect(state.games[0]?.reason).toBe('checkmate');
+    // the game's duration counts from its engines' start, so it holds the 25 ms start that hung
+    expect(state.games[0]?.ms).toBeGreaterThanOrEqual(20);
   });
 
   it('forfeits the stalled side after one retry instead of hanging live forever', async () => {

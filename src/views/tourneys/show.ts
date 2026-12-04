@@ -105,7 +105,7 @@ export function progressShort(i: Item): string {
 }
 
 /** whether a format's planned game count is an upper bound, a lower bound, or exact */
-function formatBound(f: Format): 'max' | 'min' | 'exact' {
+export function formatBound(f: Format): 'max' | 'min' | 'exact' {
   if ((f.kind === 'match' && f.sprt) || f.kind === 'placement' || f.kind === 'multielim') {
     return 'max';
   }

@@ -486,6 +486,7 @@ export class Run {
     const white = n === 0 ? pair.a : pair.b;
     const black = n === 0 ? pair.b : pair.a;
     const key = `${pair.pair}.${n}`;
+    const started = Date.now();
     const live: LiveGame = { pair: pair.pair, game: n, white, black, plies: 0, last: '' };
     this.state.live.push(live);
     const game = new Game(opening?.fen, this.config.rules);
@@ -644,6 +645,7 @@ export class Run {
         plies: game.san.length - book,
         ...(timed && speed.wnps !== undefined ? { wnps: speed.wnps } : {}),
         ...(timed && speed.bnps !== undefined ? { bnps: speed.bnps } : {}),
+        ms: Math.max(1, Date.now() - started),
       };
       try {
         await this.deps.saveGame(record, this.pgn(game, pair, n, white, black));

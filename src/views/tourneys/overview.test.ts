@@ -17,12 +17,15 @@ import {
   problemsOf,
   queueNote,
   queuePlace,
+  queueStartMs,
+  runLeftMs,
   standingText,
   threadBudget,
   type Served,
 } from './overview.ts';
 
 const NOW = Date.parse('2026-11-18T12:00:00Z');
+const SPRT = { elo0: 0, elo1: 5, alpha: 0.05, beta: 0.05 };
 
 function item(
   over: Partial<Omit<Item, 'config'>> & {
@@ -263,6 +266,54 @@ describe('the overview', () => {
     const plain = item({ ...run, config: { format: { kind: 'match', pairs: 50, sprt: null } } });
     plain.state = run.state;
     expect(endsText(plain, NOW)).toBe(`≈ ${clockText(NOW + 480_000, NOW)}`);
+  });
+
+  it('says when a run ends by its control until its pace is known', () => {
+    // 100 games of 32 s, 4 at a time: 800 s; 20 played
+    const run = item({ ended: null, since: { at: NOW, games: 20 } });
+    run.state.status = 'running';
+    for (let k = 0; k < 20; k++) run.state.games.push(game(k, 'checkmate'));
+    expect(endsText(run, NOW)).toBe(`≈ ${clockText(NOW + 640_000, NOW)} by the time control`);
+    expect(runLeftMs(run, NOW)).toBe(640_000);
+
+    const sprt = item({
+      ended: null,
+      since: { at: NOW, games: 0 },
+      config: {
+        format: { kind: 'match', pairs: 26_000, sprt: SPRT },
+        concurrency: 7,
+      },
+    });
+    sprt.state.status = 'running';
+    expect(endsText(sprt, NOW)).toBe(
+      `≈ ${clockText(NOW + 3656 * 32_000, NOW)} by the SPRT's estimate · ${clockText(NOW + 7429 * 32_000, NOW)} at the latest`,
+    );
+    expect(runLeftMs(sprt, NOW)).toBe(3656 * 32_000);
+    // resumed past its estimated games: half its cap left, and no estimate's time
+    for (let k = 0; k < 26_000; k++) sprt.state.games.push(game(k, 'checkmate'));
+    sprt.since = { at: NOW, games: 26_000 };
+    expect(endsText(sprt, NOW)).toBe(
+      `≤ ${clockText(NOW + 3714.5 * 32_000, NOW)} by the time control`,
+    );
+    expect(runLeftMs(sprt, NOW)).toBe(3714.5 * 32_000);
+
+    const nodes = item({ ended: null, config: { control: '200k nodes' } });
+    nodes.state.status = 'running';
+    expect(endsText(nodes, NOW)).toBe('');
+    const elsewhere = item({ ended: null, elsewhere: true });
+    expect(endsText(elsewhere, NOW)).toBe('');
+  });
+
+  it('says when a tournament added to the queue starts, once every length ahead is known', () => {
+    const run = item({ ended: null, since: { at: NOW, games: 0 } });
+    run.state.status = 'running';
+    const queued = item({ ended: null, queued: 1, config: { id: 'q' } });
+    // the run's 800 s, then the queued one's 800 s
+    expect(queueStartMs([run, queued], NOW)).toBe(NOW + 1_600_000);
+    const nodes = item({ ended: null, queued: 2, config: { id: 'n', control: '200k nodes' } });
+    expect(queueStartMs([run, queued, nodes], NOW)).toBeNull();
+    const elsewhere = item({ ended: null, elsewhere: true, config: { id: 'e' } });
+    expect(queueStartMs([elsewhere, queued], NOW)).toBeNull();
   });
 
   it('adds up the games at once of every running tournament, in this tab or another', () => {

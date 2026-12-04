@@ -73,7 +73,7 @@ describe('records', () => {
     expect(gamesOf(text)).toEqual([]);
   });
 
-  it('preserves optional passive nps fields on game records and ignores invalid values', () => {
+  it('preserves optional nps and duration fields on game records and ignores invalid values', () => {
     const text = [
       JSON.stringify({
         pair: 0,
@@ -85,6 +85,7 @@ describe('records', () => {
         plies: 42,
         wnps: 812_345.4,
         bnps: 650_000,
+        ms: 31_250.6,
       }),
       JSON.stringify({
         pair: 0,
@@ -95,6 +96,7 @@ describe('records', () => {
         reason: 'checkmate',
         plies: 38,
         wnps: -10,
+        ms: 0,
       }),
     ].join('\n');
     expect(gamesOf(text)).toEqual([
@@ -108,6 +110,7 @@ describe('records', () => {
         plies: 42,
         wnps: 812_345,
         bnps: 650_000,
+        ms: 31_251,
       },
       {
         pair: 0,

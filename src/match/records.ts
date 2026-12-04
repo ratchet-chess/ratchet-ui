@@ -185,6 +185,7 @@ export function gamesOf(text: string | null): GameRecord[] {
     const game = reqNum(r, 'game');
     const wnps = optPos(r, 'wnps');
     const bnps = optPos(r, 'bnps');
+    const ms = optPos(r, 'ms');
     return {
       pair: reqNum(r, 'pair'),
       game: game === 0 ? 0 : 1,
@@ -195,6 +196,7 @@ export function gamesOf(text: string | null): GameRecord[] {
       plies: reqNum(r, 'plies'),
       ...(wnps !== undefined ? { wnps } : {}),
       ...(bnps !== undefined ? { bnps } : {}),
+      ...(ms !== undefined ? { ms } : {}),
     };
   });
 }

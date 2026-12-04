@@ -3,7 +3,7 @@
  * The setup of a new match or tournament: the form in sections beside a summary with Start. It
  * starts from the user's starting template, or from a tournament it clones (`?from=<id>`).
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import OpeningSelect from '../../components/OpeningSelect.vue';
@@ -24,7 +24,7 @@ import { defaultEngine, useEngines } from '../../stores/engines.ts';
 import { useRatings } from '../../stores/ratings.ts';
 import { useSettings, type Setup } from '../../stores/settings.ts';
 import { useTournaments } from '../../stores/tournaments.ts';
-import { count } from '../../ui/format.ts';
+import { clockText, count } from '../../ui/format.ts';
 import ControlPicker from './ControlPicker.vue';
 import EngineCombo from './EngineCombo.vue';
 import EnginePicker from './EnginePicker.vue';
@@ -32,7 +32,8 @@ import Chess960Notice from './Chess960Notice.vue';
 import NodesControlNotice from './NodesControlNotice.vue';
 import PlacementLadderEditor from './PlacementLadderEditor.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
-import { groupOf } from './overview.ts';
+import { estimateText, plannedMs } from './estimate.ts';
+import { groupOf, queueStartMs } from './overview.ts';
 import { isFormatKind, type RunTypeId } from './runTypes.ts';
 import {
   ADJUDICATION_OPTIONS,
@@ -306,12 +307,22 @@ async function queueNew(): Promise<void> {
   }
 }
 
+// the queue hint's start time follows the clock
+const now = ref(Date.now());
+let ticker: ReturnType<typeof setInterval> | undefined;
+onMounted(() => (ticker = setInterval(() => (now.value = Date.now()), 10_000)));
+onBeforeUnmount(() => clearInterval(ticker));
+
 /** where Add to queue puts the setup, and whether it starts at once */
 const queueHint = computed(() => {
   const running = tournaments.items.filter((i) => groupOf(i) === 'running').length;
   const place = tournaments.queue.filter((i) => groupOf(i) === 'queued').length + 1;
-  if (running > 0)
-    return `#${place} in queue · starts after ${running === 1 ? 'the run ends' : `${running} runs end`}`;
+  if (running > 0) {
+    const at = queueStartMs(tournaments.items, now.value);
+    return at === null
+      ? `#${place} in queue · starts after ${running === 1 ? 'the run ends' : `${running} runs end`}`
+      : `#${place} in queue · starts ≈ ${clockText(at, now.value)}`;
+  }
   return tournaments.paused.length > 0
     ? `#${place} in queue · paused`
     : 'Nothing runs: it starts now';
@@ -320,6 +331,17 @@ const queueHint = computed(() => {
 // ── the summary ────────────────────────────────────────────────────────────
 const formatSummary = computed(() => formatShort(format.value));
 const gamesBound = computed(() => gamesBoundText(format.value));
+/** the setup's time by its control; none under nodes or depth a move */
+const duration = computed(() => {
+  const e = plannedMs({
+    format: format.value,
+    entrants: entrants.value,
+    paired: form.paired,
+    concurrency: form.concurrency,
+    control: form.control,
+  });
+  return e ? estimateText(e, format.value) : '';
+});
 
 // ── looks ──────────────────────────────────────────────────────────────────
 const section = 'border-b border-row px-3.5 py-3 last:border-b-0';
@@ -794,6 +816,19 @@ const terse = 'text-dense text-dim';
           </template>
           <dt class="text-dim">Concurrent</dt>
           <dd class="num">{{ form.concurrency }}</dd>
+          <template v-if="duration">
+            <dt class="flex items-center gap-1.5 text-dim">
+              Duration
+              <HelpTip side="left">
+                fastchess-gui's estimate. A clock game lasts 2 × (base + 60 × increment); a fixed
+                time a move, 120 moves; a <b>40/15</b> period, spread over its moves. A round that
+                waits for results (Swiss, knockout, multi-elim, placement) takes ⌈its games ÷
+                concurrent⌉ game lengths. Games often end sooner. An SPRT shows its time at the
+                estimated games, then at its cap. Nodes or depth a move has no estimate.
+              </HelpTip>
+            </dt>
+            <dd class="num">{{ duration }}</dd>
+          </template>
         </dl>
         <button
           class="btn-primary w-full py-2.5"
