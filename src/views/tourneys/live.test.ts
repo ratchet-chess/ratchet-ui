@@ -6,12 +6,19 @@ import {
   pickNextLiveKey,
   pvShapes,
   scoreTone,
+  sidePoints,
   timeShare,
   uciMoveAt,
   whitePovScore,
 } from './live.ts';
 
 describe('live view helpers', () => {
+  it('gives each side its points from the result', () => {
+    expect([sidePoints('1-0', 'white'), sidePoints('1-0', 'black')]).toEqual(['1', '0']);
+    expect([sidePoints('0-1', 'white'), sidePoints('0-1', 'black')]).toEqual(['0', '1']);
+    expect([sidePoints('1/2-1/2', 'white'), sidePoints('1/2-1/2', 'black')]).toEqual(['½', '½']);
+  });
+
   it('builds green bestmove and yellow reply PV arrows only for the active position', () => {
     const base = {
       turn: 'white' as const,

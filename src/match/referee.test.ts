@@ -9,6 +9,7 @@ import {
   goLimits,
   playOut,
   problemOf,
+  shortReason,
   silenceLimit,
   type MoveReport,
 } from './referee.ts';
@@ -76,6 +77,25 @@ describe('the referee', () => {
       'white lost by adjudication',
     ])
       expect(problemOf(fine)).toBeNull();
+  });
+
+  it('shortens a reason to what a view that shows the winner still needs', () => {
+    const flagged = new Game();
+    flagged.flag('white');
+    expect(shortReason(flagged.outcome?.reason ?? '')).toBe('out of time');
+    const bare = new Game('8/8/8/8/8/8/k7/7K w - - 0 1');
+    bare.flag('white');
+    expect(bare.outcome?.result).toBe('1/2-1/2');
+    expect(shortReason(bare.outcome?.reason ?? '')).toBe('out of time, cannot mate');
+    expect(shortReason(forfeitReason.illegal('ratchet', 'e2e5'))).toBe('illegal move e2e5');
+    expect(shortReason(forfeitReason.silent('ratchet', 30_000, 'nodes'))).toBe('no move in 30 s');
+    expect(shortReason(forfeitReason.silent('ratchet', 6500, 'clock'))).toBe('no move in 6.5 s');
+    expect(shortReason(forfeitReason.failed('ratchet', 'unreachable'))).toBe('engine failed');
+    expect(shortReason(forfeitReason.start('the worker did not load'))).toBe('engine failed');
+    expect(shortReason('sentinel-2.0 lost by adjudication')).toBe('adjudication');
+    expect(shortReason('draw by adjudication')).toBe('adjudication');
+    for (const plain of ['checkmate', 'stalemate', 'threefold repetition', 'fifty-move rule'])
+      expect(shortReason(plain)).toBe(plain);
   });
 
   it('clamps deep-search silence timeouts so 32-bit setTimeout does not overflow to 1 ms', async () => {

@@ -3,6 +3,7 @@ import type { DrawShape } from 'chessground/draw';
 import type { Key } from 'chessground/types';
 import type { Color } from 'chessops/types';
 import { makeSquare, parseUci } from 'chessops/util';
+import type { Outcome } from '../../chess/game.ts';
 import { formatEval } from '../../games/eval.ts';
 import type { LiveSnapshot, SideSearch } from '../../match/runner.ts';
 
@@ -85,6 +86,12 @@ export function timeShare(ms: number, baseMs: number): number {
 export function isLowClock(ms: number, baseMs: number): boolean {
   if (baseMs <= 0) return false;
   return ms < Math.min(3000, baseMs * 0.15);
+}
+
+/** A finished game's points for one side, as its player bar shows them. */
+export function sidePoints(result: Outcome['result'], color: Color): '1' | '0' | '½' {
+  if (result === '1/2-1/2') return '½';
+  return (result === '1-0') === (color === 'white') ? '1' : '0';
 }
 
 /** Picks the next active game key when auto-following after a focused game finishes. */

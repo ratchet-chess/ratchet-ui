@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Focused live chessboard with player/clock bars, PV arrows, ply navigation, board flip, and
- * finished-game result overlay. Shared between B1 wide (One game or inline panel) and B2 narrow.
+ * Focused live chessboard with player/clock bars, PV arrows, ply navigation, board flip, and a
+ * finished game's result: each side's points in its bar, and the reason under the controls. Shared
+ * between B1 wide (One game or inline panel) and B2 narrow.
  */
 import {
   ChevronFirst,
@@ -16,8 +17,9 @@ import type { Color } from 'chessops/types';
 import { opposite } from 'chessops/util';
 import { computed } from 'vue';
 import Board from '../../components/Board.vue';
+import { shortReason } from '../../match/referee.ts';
 import type { LiveSnapshot } from '../../match/runner.ts';
-import { isLowClock, liveClockText, pvShapes, uciMoveAt } from './live.ts';
+import { isLowClock, liveClockText, pvShapes, sidePoints, uciMoveAt } from './live.ts';
 
 const props = withDefaults(
   defineProps<{
@@ -33,7 +35,7 @@ const props = withDefaults(
     hasOtherLive: boolean;
     /** compact bar sizing for the inline B1 inspector board */
     compact?: boolean;
-    /** show PV-arrows / Pin controls in the bottom bar (omitted when the parent header already has them) */
+    /** show PV arrows, Pin and Next live in the controls row (omitted when the parent header has them) */
     showToggles?: boolean;
   }>(),
   { compact: false, showToggles: true },
@@ -85,6 +87,17 @@ const names = computed<Record<Color, string>>(() => ({
   white: props.whiteName,
   black: props.blackName,
 }));
+
+const points = computed(() => {
+  const o = props.snapshot.outcome;
+  return o ? { white: sidePoints(o.result, 'white'), black: sidePoints(o.result, 'black') } : null;
+});
+
+/** the side to move is outlined in play, the winner once the game ends */
+function barBorder(color: Color): string {
+  if (points.value) return points.value[color] === '1' ? 'border-good-line' : 'border-line';
+  return props.snapshot.turn === color ? 'border-accent' : 'border-line';
+}
 </script>
 
 <template>
@@ -94,7 +107,7 @@ const names = computed<Record<Color, string>>(() => ({
       class="flex items-center justify-between gap-2 rounded-md border bg-panel2"
       :class="[
         compact ? 'mb-1 px-2 py-1 text-small' : 'mb-1.5 px-2.5 py-1.5',
-        !snapshot.outcome && snapshot.turn === sides.top ? 'border-accent' : 'border-line',
+        barBorder(sides.top),
       ]"
     >
       <span class="flex min-w-0 items-center gap-1.5">
@@ -107,23 +120,32 @@ const names = computed<Record<Color, string>>(() => ({
         />
         <span class="truncate font-semibold" :title="names[sides.top]">{{ names[sides.top] }}</span>
       </span>
-      <span
-        v-if="snapshot.clock"
-        class="num shrink-0"
-        :class="[
-          compact ? '' : 'text-stat',
-          isLowClock(snapshot.clock[sides.top], snapshot.clock.baseMs)
-            ? 'font-semibold text-warn'
-            : '',
-        ]"
-      >
-        {{ liveClockText(snapshot.clock[sides.top]) }}
+      <span class="flex shrink-0 items-center gap-1.5">
+        <span
+          v-if="points"
+          class="tag min-w-5 justify-center"
+          :class="points[sides.top] === '1' ? 'tone-good' : 'tone-dim'"
+        >
+          {{ points[sides.top] }}
+        </span>
+        <span
+          v-if="snapshot.clock"
+          class="num"
+          :class="[
+            compact ? '' : 'text-stat',
+            isLowClock(snapshot.clock[sides.top], snapshot.clock.baseMs)
+              ? 'font-semibold text-warn'
+              : '',
+          ]"
+        >
+          {{ liveClockText(snapshot.clock[sides.top]) }}
+        </span>
+        <span v-else-if="!compact" class="tag tone-dim">{{ controlLabel }}</span>
       </span>
-      <span v-else-if="!compact" class="tag tone-dim shrink-0">{{ controlLabel }}</span>
     </div>
 
-    <!-- Board with PV arrows and finished overlay -->
-    <div class="relative overflow-hidden rounded border border-line">
+    <!-- Board with PV arrows; the result stays off it, so the final position shows whole -->
+    <div class="overflow-hidden rounded border border-line">
       <Board
         :fen="boardFen"
         :orientation="orientation"
@@ -134,23 +156,6 @@ const names = computed<Record<Color, string>>(() => ({
         :animated="false"
         :shapes="shapes"
       />
-      <div
-        v-if="snapshot.outcome"
-        class="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-2 rounded border border-line-strong bg-popover/90 px-2 py-1 text-small"
-      >
-        <span class="min-w-0 truncate">
-          <span class="num mr-1.5 font-semibold text-text">{{ snapshot.outcome.result }}</span>
-          <span class="text-dim">{{ snapshot.outcome.reason }}</span>
-        </span>
-        <button
-          v-if="hasOtherLive"
-          type="button"
-          class="btn-sm shrink-0"
-          @click="emit('next-live')"
-        >
-          Next live
-        </button>
-      </div>
     </div>
 
     <!-- Bottom player bar -->
@@ -158,7 +163,7 @@ const names = computed<Record<Color, string>>(() => ({
       class="flex items-center justify-between gap-2 rounded-md border bg-panel2"
       :class="[
         compact ? 'mt-1 px-2 py-1 text-small' : 'mt-1.5 px-2.5 py-1.5',
-        !snapshot.outcome && snapshot.turn === sides.bottom ? 'border-accent' : 'border-line',
+        barBorder(sides.bottom),
       ]"
     >
       <span class="flex min-w-0 items-center gap-1.5">
@@ -173,19 +178,28 @@ const names = computed<Record<Color, string>>(() => ({
           names[sides.bottom]
         }}</span>
       </span>
-      <span
-        v-if="snapshot.clock"
-        class="num shrink-0"
-        :class="[
-          compact ? '' : 'text-stat',
-          isLowClock(snapshot.clock[sides.bottom], snapshot.clock.baseMs)
-            ? 'font-semibold text-warn'
-            : '',
-        ]"
-      >
-        {{ liveClockText(snapshot.clock[sides.bottom]) }}
+      <span class="flex shrink-0 items-center gap-1.5">
+        <span
+          v-if="points"
+          class="tag min-w-5 justify-center"
+          :class="points[sides.bottom] === '1' ? 'tone-good' : 'tone-dim'"
+        >
+          {{ points[sides.bottom] }}
+        </span>
+        <span
+          v-if="snapshot.clock"
+          class="num"
+          :class="[
+            compact ? '' : 'text-stat',
+            isLowClock(snapshot.clock[sides.bottom], snapshot.clock.baseMs)
+              ? 'font-semibold text-warn'
+              : '',
+          ]"
+        >
+          {{ liveClockText(snapshot.clock[sides.bottom]) }}
+        </span>
+        <span v-else-if="!compact" class="tag tone-dim">{{ controlLabel }}</span>
       </span>
-      <span v-else-if="!compact" class="tag tone-dim shrink-0">{{ controlLabel }}</span>
     </div>
 
     <!-- Navigation & flip controls -->
@@ -263,7 +277,24 @@ const names = computed<Record<Color, string>>(() => ({
           <Pin :size="12" />
           {{ pinned ? 'Pinned' : 'Auto-follow' }}
         </button>
+        <button
+          v-if="snapshot.outcome && hasOtherLive"
+          type="button"
+          class="btn-sm"
+          @click="emit('next-live')"
+        >
+          Next live
+        </button>
       </div>
+    </div>
+
+    <!-- below the controls, so no button moves when a game ends -->
+    <div
+      v-if="snapshot.outcome"
+      class="mt-1 truncate text-small text-dim"
+      :title="snapshot.outcome.reason"
+    >
+      {{ shortReason(snapshot.outcome.reason) }}
     </div>
   </div>
 </template>

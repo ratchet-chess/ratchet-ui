@@ -121,6 +121,23 @@ export function problemOf(reason: string): Problem | null {
   return null;
 }
 
+/**
+ * a game's reason in a few words, for a view that shows who won beside it: the engine's name and
+ * any error text drop out. Reads the words `forfeitReason`, `Game.flag` and the adjudicator
+ * write; any other reason, such as "checkmate", comes back as it is.
+ */
+export function shortReason(reason: string): string {
+  if (/ ran out of time, and \w+ cannot mate$/.test(reason)) return 'out of time, cannot mate';
+  if (/ ran out of time\b/.test(reason)) return 'out of time';
+  const illegal = / played an illegal move, (.+)$/.exec(reason);
+  if (illegal) return `illegal move ${illegal[1]}`;
+  const silent = / gave no move in (\S+) s /.exec(reason);
+  if (silent) return `no move in ${silent[1]} s`;
+  if (/(^| )failed: /.test(reason)) return 'engine failed';
+  if (reason.endsWith(' by adjudication')) return 'adjudication';
+  return reason;
+}
+
 export interface Turn {
   game: Game;
   color: Color;
