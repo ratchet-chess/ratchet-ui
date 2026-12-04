@@ -402,7 +402,7 @@ export function usePlay() {
       const url = await engines.ensureWorkerUrl(entry);
       if (!isLive()) return;
       const t0 = performance.now();
-      const w = new UciEngine(url, entry.meta?.goForms);
+      const w = new UciEngine(url, entry.meta);
       workers[c] = w;
       const id = await w.identify();
       if (!isLive()) return;

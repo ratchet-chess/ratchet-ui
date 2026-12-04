@@ -62,6 +62,8 @@ describe('EngineMeta and manifest parsing', () => {
     ).toBe(true);
     expect(isEngineMeta({ ...CHESS_46_META, goForms: { depth: 'depth 5' } })).toBe(false);
     expect(isEngineMeta({ ...CHESS_46_META, goForms: { ponder: null } })).toBe(false);
+    expect(isEngineMeta({ ...CHESS_46_META, fenFields: 4 })).toBe(true);
+    expect(isEngineMeta({ ...CHESS_46_META, fenFields: 6 })).toBe(false);
     expect(
       isEngineMeta({ ...CHESS_46_META, knownIssues: ['It resigns with `bestmove 0000`.'] }),
     ).toBe(true);

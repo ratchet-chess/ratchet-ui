@@ -14,6 +14,9 @@ export interface GoForms {
   nodes?: string | null;
 }
 
+/** the FEN fields the engine reads in `position fen`, where it misreads the moves after a FEN of six */
+export type FenFields = 4 | 5;
+
 /** the protocol the engine itself speaks; the module speaks UCI either way, through the XBoard shim for `xboard` */
 export type Protocol = 'uci' | 'xboard';
 
@@ -114,6 +117,8 @@ export interface EngineMeta {
   features: CpwFeature[];
   probe?: ProbeHint;
   goForms?: GoForms;
+  /** the FEN fields to send the engine, which misreads a six-field FEN */
+  fenFields?: FenFields;
   /** what the engine as released does wrong where a GUI sees it, which its WASI build keeps: one sentence each */
   knownIssues?: string[];
 }
@@ -269,9 +274,13 @@ export function isEngineMeta(x: unknown): x is EngineMeta {
     x.features.every(isFeature) &&
     (x.probe === undefined || isProbeHint(x.probe)) &&
     (x.goForms === undefined || isGoForms(x.goForms)) &&
+    (x.fenFields === undefined || x.fenFields === 4 || x.fenFields === 5) &&
     (x.knownIssues === undefined || (Array.isArray(x.knownIssues) && x.knownIssues.every(isStr)))
   );
 }
+
+/** what a GUI changes in the lines it sends an engine, from the engine's metadata */
+export type EngineHints = Pick<EngineMeta, 'goForms' | 'fenFields'>;
 
 /** Public URL for a Chess Programming Wiki page or `Page#Section` key. */
 export function cpwUrl(key: string): string {

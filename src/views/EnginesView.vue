@@ -225,7 +225,7 @@ async function runProbe(e: ServedEngine, suite: ProbeSuite, depth: number): Prom
     const url = await engines.ensureWorkerUrl(e);
     if (!isCurrent()) return;
     const t0 = performance.now();
-    engine = new UciEngine(url, e.meta?.goForms);
+    engine = new UciEngine(url, e.meta);
     liveProbe.set(e.id, engine);
     const id = await engine.identify();
     await engine.ready();

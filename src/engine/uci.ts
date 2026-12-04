@@ -1,5 +1,5 @@
 import { parseInfo, type Info } from './info.ts';
-import type { GoForms } from './meta.ts';
+import type { EngineHints, FenFields, GoForms } from './meta.ts';
 
 /**
  * `limits` as the engine applies it: a lone `depth N`, `movetime N` or `nodes N` becomes the engine's own go line
@@ -12,6 +12,17 @@ export function applyGoForm(limits: string, forms: GoForms | undefined): string 
   const [, kind, n = ''] = m;
   const form = kind === 'depth' ? forms.depth : kind === 'movetime' ? forms.movetime : forms.nodes;
   return typeof form === 'string' ? form.replaceAll('{n}', n) : limits;
+}
+
+/**
+ * `position` with its FEN cut to the engine's first `fields` fields, for an engine that misreads the moves after a
+ * longer FEN. Any other position goes as it is.
+ */
+export function applyFenFields(position: string, fields: FenFields | undefined): string {
+  const m = /^fen\s+(.*?)(\s+moves\b.*)?$/.exec(position.trim());
+  if (!m || fields === undefined) return position;
+  const [, fen = '', moves = ''] = m;
+  return `fen ${fen.split(/\s+/).slice(0, fields).join(' ')}${moves}`;
 }
 
 /** What an engine says about itself in answer to `uci`. */
@@ -39,11 +50,11 @@ export class UciEngine {
   /** set once the Worker has failed; every later request rejects with it */
   private failure: Error | null = null;
 
-  /** the engine's go lines for the limits it does not apply from a plain go, from its metadata */
-  private readonly goForms: GoForms | undefined;
+  /** how the lines it is sent differ from plain UCI, from its metadata */
+  private readonly hints: EngineHints;
 
-  constructor(workerUrl: string, goForms?: GoForms) {
-    this.goForms = goForms;
+  constructor(workerUrl: string, hints: EngineHints = {}) {
+    this.hints = hints;
     this.worker = new Worker(workerUrl);
     this.worker.onmessage = (e: MessageEvent<unknown>) => {
       if (typeof e.data !== 'string') return;
@@ -131,9 +142,9 @@ export class UciEngine {
    * @param onInfo called with each `info` line of the search
    */
   async go(position: string, limits: string, onInfo?: (info: Info) => void): Promise<BestMove> {
-    this.send(`position ${position}`);
+    this.send(`position ${applyFenFields(position, this.hints.fenFields)}`);
     const line = await this.request(
-      `go ${applyGoForm(limits, this.goForms)}`,
+      `go ${applyGoForm(limits, this.hints.goForms)}`,
       (l) => l.startsWith('bestmove'),
       (l) => {
         const info = parseInfo(l);

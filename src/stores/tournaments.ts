@@ -183,7 +183,7 @@ export const useTournaments = defineStore('tournaments', () => {
         id,
         name: twice ? `${id} #${n}` : id,
         workerUrl: engines.workerUrl(entry),
-        goForms: entry.meta?.goForms,
+        hints: { goForms: entry.meta?.goForms, fenFields: entry.meta?.fenFields },
       };
     });
   }
