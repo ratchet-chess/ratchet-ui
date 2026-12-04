@@ -1,6 +1,6 @@
 /**
- * A ratchet-bench manager's read API, as this app reads it: `GET /hosts`, `GET /jobs` and `GET /jobs/<id>`, plain
- * JSON with no token. The manager picks the fields; the app shows them and computes no outcome. The answers' types
+ * A ratchet-bench manager's read API, as this app reads it: `GET /hosts`, `GET /jobs`, `GET /jobs/<id>` and
+ * `GET /producers`, plain JSON with no token. The manager picks the fields; the app shows them and computes no outcome. The answers' types
  * are the manager's own, from its wire file (`vendor/ratchet-bench/`).
  */
 import type {
@@ -9,6 +9,7 @@ import type {
   ReadHosts,
   ReadJob,
   ReadJobDetail,
+  ReadProducer,
   ReadState,
   SeriesPoint,
   Standing,
@@ -26,6 +27,12 @@ export type Job = Omit<ReadJob, 'kind'> & { kind: string };
 /** one job as its page reads it, with its kind as text (Job) */
 export type JobDetail = Omit<ReadJobDetail, 'kind'> & { kind: string };
 
+/**
+ * A run: one producer the manager supervises, with the jobs it submitted, as `GET /producers` lists it. Its state is
+ * text, so a state a newer manager names still lists.
+ */
+export type Run = Omit<ReadProducer, 'state'> & { state: string };
+
 /** one value of an SPSA tune */
 export type TunedValue = NonNullable<Summary['values']>[number];
 
@@ -40,6 +47,7 @@ export interface Snapshot {
   at: number;
   hosts: ReadHost[];
   jobs: Job[];
+  runs: Run[];
 }
 
 const CONDITIONS: ReadonlySet<string> = new Set([
@@ -166,6 +174,8 @@ export function parseSummary(v: unknown): Summary | null {
     pace: paceGames === null || paceAt === null ? undefined : { games: paceGames, at: paceAt },
     forfeits: some(v.forfeits),
     line: some(v.line),
+    role: some(v.role),
+    next: Array.isArray(v.next) ? texts(v.next) : undefined,
     values: Array.isArray(v.values) ? v.values.flatMap(tunedValue) : undefined,
     resolution: maybe(v.resolution),
     ...standingsOf(v.standings, v.points),
@@ -260,6 +270,7 @@ function parseJob(j: unknown): Job {
     id,
     name: text(j.name),
     label: text(j.label) || null,
+    producer: number(j.producer),
     kind: text(j.kind),
     priority: number(j.priority) ?? 0,
     allocation: j.allocation === true,
@@ -281,6 +292,31 @@ function parseJob(j: unknown): Job {
 export function parseJobs(body: unknown): { at: number; jobs: Job[] } {
   if (!isObject(body) || !Array.isArray(body.jobs)) fail('no jobs');
   return { at: number(body.at) ?? Date.now(), jobs: body.jobs.map(parseJob) };
+}
+
+/** the runs of a `GET /producers` answer; a row that is no run is left out */
+export function parseRuns(body: unknown): Run[] {
+  if (!isObject(body) || !Array.isArray(body.producers)) fail('no producers');
+  return body.producers.flatMap((p: unknown): Run[] => {
+    const id = isObject(p) ? number(p.id) : null;
+    if (!isObject(p) || id === null || text(p.state) === '') return [];
+    return [
+      {
+        id,
+        tool: text(p.tool),
+        label: text(p.label),
+        state: text(p.state),
+        attempts: number(p.attempts) ?? 0,
+        note: text(p.note) || null,
+        started: number(p.started) ?? 0,
+        ended: number(p.ended),
+        collected: p.collected === true,
+        jobs: (Array.isArray(p.jobs) ? p.jobs.map(number) : []).filter((n) => n !== null),
+        summary: parseSummary(p.summary),
+        summaryAt: number(p.summaryAt),
+      },
+    ];
+  });
 }
 
 /** a point of a job's series; null without its pairs */
@@ -345,16 +381,20 @@ export function managerBase(url: string): string {
   }
 }
 
-/** one read of the manager: its hosts and its jobs; it throws when either fails */
+/**
+ * One read of the manager: its hosts, its jobs and its runs. It throws when one fails, except that a manager with no
+ * runs route reads as one with no runs, so its jobs list as before.
+ */
 export async function readManager(url: string, signal?: AbortSignal): Promise<Snapshot> {
   const get = async (path: string): Promise<unknown> => {
     const r = await fetch(`${url}${path}`, { signal, cache: 'no-store' });
+    if (path === '/producers' && r.status === 404) return { producers: [] };
     if (!r.ok) throw new Error(`the manager answered ${r.status} for ${path}`);
     return r.json() as Promise<unknown>;
   };
-  const [h, j] = await Promise.all([get('/hosts'), get('/jobs')]);
+  const [h, j, p] = await Promise.all([get('/hosts'), get('/jobs'), get('/producers')]);
   const hosts = parseHosts(h);
-  return { at: hosts.at, hosts: hosts.hosts, jobs: parseJobs(j).jobs };
+  return { at: hosts.at, hosts: hosts.hosts, jobs: parseJobs(j).jobs, runs: parseRuns(p) };
 }
 
 /** one read of one job; null when the manager has no such job */

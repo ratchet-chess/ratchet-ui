@@ -3,11 +3,13 @@ import {
   parseHosts,
   parseJobDetail,
   parseJobs,
+  parseRuns,
   parseSummary,
   managerBase,
   tunePath,
   type ReadHost,
   type Job,
+  type Run,
   type Standing,
   type Summary,
   type TunedValue,
@@ -19,7 +21,14 @@ import {
   endsText,
   headline,
   jobTitle,
+  listRows,
   notices,
+  runAsJob,
+  runChips,
+  runKind,
+  runNotices,
+  runTag,
+  runTitle,
   outcomeText,
   runningText,
   setupText,
@@ -47,6 +56,7 @@ const job = (over: Partial<Job>): Job => ({
   id: 931,
   name: 'pool-nodeclock-a-vs-b',
   label: 'sprt',
+  producer: null,
   kind: 'nodeclock',
   priority: 0,
   allocation: false,
@@ -636,5 +646,206 @@ describe("a run's standings", () => {
     expect(eloOfScore(0, 0)).toBeNull();
     expect(scoreText(11.5, 12)).toBe('95.8%');
     expect(scoreText(0, 0)).toBe('—');
+  });
+});
+
+const run = (over: Partial<Run>): Run => ({
+  id: 7,
+  tool: 'admit',
+  label: 'admit-a-vs-b-1',
+  state: 'running',
+  attempts: 0,
+  note: null,
+  started: 100,
+  ended: null,
+  collected: false,
+  jobs: [],
+  summary: null,
+  summaryAt: null,
+  ...over,
+});
+
+describe("the manager's runs", () => {
+  it('reads a run, and leaves out a row that is none', () => {
+    const runs = parseRuns({
+      producers: [
+        {
+          id: 7,
+          tool: 'admit',
+          label: 'l',
+          state: 'done',
+          attempts: 1,
+          note: 'exit 1',
+          started: 5,
+          ended: 9,
+          collected: true,
+          jobs: [3, 'x', 4],
+          summary: { run: 'l', verdict: 'admitted', line: 'admitted at LTC', next: ['LTC', 2] },
+          summaryAt: 9,
+        },
+        { id: 'no' },
+      ],
+    });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      id: 7,
+      state: 'done',
+      attempts: 1,
+      collected: true,
+      jobs: [3, 4],
+    });
+    expect(runs[0]?.summary).toMatchObject({ verdict: 'admitted', next: ['LTC'] });
+    expect(parseSummary({ run: 'r', verdict: 'running', role: 'STC' })?.role).toBe('STC');
+    expect(parseJobs({ jobs: [{ id: 1, state: 'done', producer: 7 }] }).jobs[0]?.producer).toBe(7);
+    expect(parseJobs({ jobs: [{ id: 1, state: 'done' }] }).jobs[0]?.producer).toBeNull();
+  });
+
+  it('lists a run once, with its jobs, and a job of no run on its own', () => {
+    const jobs = [
+      job({ id: 1, producer: 7, state: 'done', ended: 50 }),
+      job({ id: 2, producer: 7, state: 'running' }),
+      job({ id: 3, producer: null, state: 'running', created: 200 }),
+      job({ id: 4, producer: 9, state: 'done', ended: 60 }),
+    ];
+    const rows = listRows([run({ jobs: [1, 2, 8] })], jobs);
+    expect(rows.running.map((r) => (r.kind === 'run' ? `run ${r.run.id}` : r.job.id))).toEqual([
+      'run 7',
+      3,
+    ]);
+    const first = rows.running[0];
+    expect(first?.kind === 'run' ? first.jobs.map((j) => j.id) : []).toEqual([1, 2]);
+    // a job whose run the list does not hold stands on its own
+    expect(rows.done.map((r) => (r.kind === 'job' ? r.job.id : 0))).toEqual([4]);
+  });
+
+  it('folds like jobs of no run, but not one with a summary or a failed unit', () => {
+    const like = (id: number, over: Partial<Job> = {}) =>
+      job({ id, name: 'screen', kind: 'batch', state: 'done', ended: id, ...over });
+    const rows = listRows(
+      [],
+      [
+        like(1),
+        like(2),
+        like(3, { units: { failed: 1 } }),
+        like(4, { summary: summary({}) }),
+        like(5),
+      ],
+    );
+    expect(rows.done.map((r) => (r.kind === 'job' ? r.folded.map((j) => j.id) : []))).toEqual([
+      [5, 2, 1],
+      [4],
+      [3],
+    ]);
+  });
+
+  it('puts a run of one queued job under Queued alone, and every queued job there', () => {
+    const queued = job({ id: 5, producer: 7, state: 'queued' });
+    const rows = listRows([run({ jobs: [5] })], [queued]);
+    expect(rows.running).toEqual([]);
+    expect(rows.queued).toEqual([queued]);
+  });
+
+  it("shows a run of one job and no summary as its job's row", () => {
+    const one = job({ id: 5, producer: 7 });
+    expect(runAsJob({ kind: 'run', run: run({ jobs: [5] }), jobs: [one], at: 0 })).toBe(one);
+    const own = run({ jobs: [5], summary: summary({ verdict: 'running' }) });
+    expect(runAsJob({ kind: 'run', run: own, jobs: [one], at: 0 })).toBeNull();
+  });
+
+  it("names a run by its summary's sides, then a job's, then its label, and its kind by its tool", () => {
+    const named = job({ summary: summary({ candidate: 'c.engine', base: 'd.engine' }) });
+    expect(runTitle(run({ summary: summary({}) }), [])).toBe('a.engine vs b.engine');
+    expect(runTitle(run({}), [named])).toBe('c.engine vs d.engine');
+    expect(runTitle(run({}), [job({ summary: null })])).toBe('admit-a-vs-b-1');
+    expect(runKind(run({}))).toBe('Admission');
+    expect(runKind(run({ tool: 'pool', label: 'race-x' }))).toBe('Race');
+    expect(runKind(run({ tool: 'spsa', label: 'spsa-1' }))).toBe('Tune');
+  });
+
+  it('tags a run by its state over a stale verdict, and by its own verdict once done', () => {
+    const stale = summary({ verdict: 'running' });
+    expect(runTag(run({ state: 'stopped', summary: stale }), []).text).toBe('Stopped');
+    expect(runTag(run({ state: 'running', attempts: 2 }), []).text).toBe('Restarted 2');
+    expect(runTag(run({ state: 'failed' }), []).tone).toBe('tone-bad');
+    expect(runTag(run({ state: 'done', summary: summary({ verdict: 'admitted' }) }), [])).toEqual({
+      text: 'Admitted',
+      tone: 'tone-good',
+    });
+    expect(
+      runTag(run({ state: 'done' }), [job({ state: 'done', summary: summary({ verdict: 'H0' }) })])
+        .text,
+    ).toBe('H0');
+  });
+
+  it('chips a run by role, sharing a chip among neighbors of one role, then its roles to come', () => {
+    const r = run({ summary: summary({ verdict: 'running', next: ['LTC'] }) });
+    const chips = runChips(r, [
+      job({
+        id: 1,
+        state: 'done',
+        summary: summary({
+          role: 'Speed',
+          llr: undefined,
+          nelo: undefined,
+          verdict: 'done',
+          line: 'SPEED 1.009',
+        }),
+      }),
+      job({
+        id: 2,
+        state: 'done',
+        summary: summary({
+          role: 'Speed',
+          llr: undefined,
+          nelo: undefined,
+          verdict: 'done',
+          line: 'SPEED 1.000',
+        }),
+      }),
+      job({ id: 3, state: 'running', summary: summary({ role: 'STC', verdict: 'running' }) }),
+    ]);
+    expect(chips.map((c) => [c.role, c.text, c.tone])).toEqual([
+      ['Speed', 'SPEED 1.009 · SPEED 1.000', ''],
+      ['STC', 'LLR 1.37', 'live'],
+      ['LTC', '', 'next'],
+    ]);
+    // a job with no role is named by its id; an ended run shows no role to come
+    const ended = runChips(
+      run({ state: 'done', summary: summary({ verdict: 'rejected', next: ['LTC'] }) }),
+      [
+        job({
+          id: 4,
+          state: 'cancelled',
+          summary: summary({ verdict: 'H0', nelo: { value: -3, ci: 4 } }),
+        }),
+      ],
+    );
+    expect(ended.map((c) => [c.role, c.text, c.tone])).toEqual([['4', 'H0 -3.0', 'bad']]);
+  });
+
+  it('counts a long group of one role instead of listing each result', () => {
+    const probe = (id: number, verdict: string) =>
+      job({ id, state: 'done', summary: { run: 'r', role: 'Probe', verdict, line: `host${id}` } });
+    const chips = runChips(run({}), [
+      probe(1, 'passed'),
+      probe(2, 'passed'),
+      probe(3, 'failed'),
+      probe(4, 'passed'),
+    ]);
+    expect(chips.map((c) => [c.text, c.tone])).toEqual([['3 Passed · 1 Failed', 'bad']]);
+  });
+
+  it('notes a run that failed, one that restarted, and one that ended uncollected', () => {
+    const texts = runNotices([
+      run({ id: 1, state: 'failed', note: 'exit 1', jobs: [10], collected: true }),
+      run({ id: 2, state: 'running', attempts: 1, note: 'exit SIGKILL, restarting' }),
+      run({ id: 3, state: 'done', collected: false }),
+      run({ id: 4, state: 'done', collected: true }),
+    ]).map((n) => `${n.where}: ${n.text}`);
+    expect(texts).toEqual([
+      'run 1: failed: exit 1',
+      'run 2: restarted 1×: exit SIGKILL, restarting',
+      'run 3: done, not collected',
+    ]);
   });
 });

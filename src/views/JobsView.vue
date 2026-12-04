@@ -3,32 +3,13 @@ import { computed, onBeforeUnmount, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ManagerGate from '../components/ManagerGate.vue';
 import NoticeList from '../components/NoticeList.vue';
-import OutcomeLine from '../components/OutcomeLine.vue';
 import PageHeader from '../components/PageHeader.vue';
 import Panel from '../components/Panel.vue';
-import ProgressBar from '../components/ProgressBar.vue';
-import type { Job } from '../manager/api.ts';
 import JobPage from './jobs/JobPage.vue';
-import {
-  endText,
-  finishingText,
-  headline,
-  jobTitle,
-  kindTag,
-  notices,
-  outcomeText,
-  statusTag,
-  testText,
-  unitParts,
-  unitsNote,
-  unitsText,
-  verdictLlr,
-  verdictTag,
-  waitingDetail,
-  waitingText,
-} from '../manager/show.ts';
+import JobRow from './jobs/JobRow.vue';
+import RunRow from './jobs/RunRow.vue';
+import { headline, listRows, notices, runAsJob, runNotices } from '../manager/show.ts';
 import { useManager } from '../stores/manager.ts';
-import { clockText, count } from '../ui/format.ts';
 
 const manager = useManager();
 const route = useRoute();
@@ -43,32 +24,36 @@ onBeforeUnmount(() => manager.open(null));
 
 /** the last read's time stands for now, so a row's text changes only with a read */
 const now = computed(() => manager.readAt ?? 0);
-const byState = (state: Job['state']) => manager.jobs.filter((j) => j.state === state);
-const running = computed(() => byState('running'));
-/** queued jobs in the queue's own order: by priority, then by age */
-const queued = computed(() => byState('queued'));
-const ended = computed(() =>
-  manager.jobs
-    .filter((j) => j.state === 'done' || j.state === 'cancelled')
-    .toSorted((a, b) => (b.ended ?? 0) - (a.ended ?? 0)),
-);
-const notes = computed(() => notices(manager.hosts, manager.jobs));
+/** the runs and the jobs of no run, as the list's panels hold them */
+const rows = computed(() => listRows(manager.runs, manager.jobs));
+const notes = computed(() => [
+  ...notices(manager.hosts, manager.jobs),
+  ...runNotices(manager.runs),
+]);
 const sub = computed(() =>
   manager.readAt === null
     ? 'manager · read only'
     : `${headline(manager.hosts, manager.jobs)} · read only`,
 );
 
-/** the list beside an open job: the same jobs, a row each */
+/** the list beside an open job: the same rows, compact */
 const groups = computed(() => [
-  { name: 'Running', jobs: running.value },
-  { name: 'Queued', jobs: queued.value },
-  { name: 'Done', jobs: ended.value },
+  { name: 'Running', rows: rows.value.running },
+  {
+    name: 'Queued',
+    rows: rows.value.queued.map((j) => ({ kind: 'job' as const, job: j, folded: [j], at: 0 })),
+  },
+  { name: 'Done', rows: rows.value.done },
 ]);
 
-const line1 = 'flex items-baseline gap-2';
-const line2 = 'num mt-1 flex items-baseline gap-2 text-small text-dim';
-const hostsOf = (j: Job) => j.hosts.join(' ');
+/** the open job's run, with the run's jobs that the list holds, for the page's head */
+const openRun = computed(() => {
+  const id = manager.job?.producer;
+  const run = id == null ? undefined : manager.runs.find((r) => r.id === id);
+  if (!run) return null;
+  const byId = new Map(manager.jobs.map((j) => [j.id, j]));
+  return { run, jobs: run.jobs.flatMap((j) => byId.get(j) ?? []) };
+});
 </script>
 
 <template>
@@ -80,104 +65,43 @@ const hostsOf = (j: Job) => j.hosts.join(' ');
       <NoticeList :notices="notes" />
     </Panel>
 
-    <Panel title="Running" :note="String(running.length)">
-      <div v-if="running.length === 0" class="px-3 py-2 text-dense text-dim">No running jobs.</div>
-      <RouterLink
-        v-for="j in running"
-        :key="j.id"
-        :to="`/jobs/${j.id}`"
-        class="row block px-3 py-2"
-      >
-        <div :class="line1">
-          <span class="num shrink-0 text-dim">{{ j.id }}</span>
-          <span class="min-w-0 flex-1 truncate font-medium" :title="j.name">{{ jobTitle(j) }}</span>
-          <span v-if="j.allocation" class="tag tone-dim">Allocation</span>
-          <span v-if="j.priority !== 0" class="tag tone-warn">Priority {{ j.priority }}</span>
-          <span class="num shrink-0 text-small text-dim">{{ endText(j, now) }}</span>
-        </div>
-        <ProgressBar v-if="!j.allocation" class="mt-1.5" :parts="unitParts(j)" />
-        <div :class="line2">
-          <span class="min-w-0 truncate">{{ testText(j) || `${j.kind} · ${hostsOf(j)}` }}</span>
-          <span class="flex-1" />
-          <span v-if="(j.units.failed ?? 0) > 0" class="shrink-0 text-bad"
-            >{{ count(j.units.failed ?? 0) }} failed</span
-          >
-          <span v-if="(j.units.running ?? 0) > 0" class="shrink-0"
-            >{{ count(j.units.running ?? 0) }} in play</span
-          >
-          <span v-if="!j.allocation" class="shrink-0">{{ unitsText(j) }}</span>
-        </div>
-        <OutcomeLine
-          v-if="j.summary && outcomeText(j)"
-          :llr="verdictLlr(j.summary)"
-          :text="outcomeText(j)"
-          :ptnml="j.summary.line ? null : (j.summary.ptnml ?? null)"
+    <Panel title="Running" :note="String(rows.running.length)">
+      <div v-if="rows.running.length === 0" class="px-3 py-2 text-dense text-dim">
+        Nothing running.
+      </div>
+      <template v-for="r in rows.running" :key="r.kind === 'run' ? `r${r.run.id}` : r.job.id">
+        <JobRow v-if="r.kind === 'job'" :job="r.job" :now="now" panel="running" />
+        <JobRow
+          v-else-if="runAsJob(r)"
+          :job="runAsJob(r)!"
+          :run="r.run"
+          :now="now"
+          panel="running"
         />
-        <div
-          v-if="unitsNote(j)"
-          class="mt-0.5 truncate text-small text-dim"
-          :title="finishingText(j) || waitingDetail(j)"
-        >
-          {{ unitsNote(j) }}
-        </div>
-      </RouterLink>
+        <RunRow v-else :run="r.run" :jobs="r.jobs" :now="now" />
+      </template>
     </Panel>
 
-    <Panel v-if="queued.length > 0" title="Queued" :note="String(queued.length)">
-      <RouterLink v-for="j in queued" :key="j.id" :to="`/jobs/${j.id}`" class="row block px-3 py-2">
-        <div :class="line1">
-          <span class="num shrink-0 text-dim">{{ j.id }}</span>
-          <span class="min-w-0 flex-1 truncate font-medium" :title="j.name">{{ jobTitle(j) }}</span>
-          <span v-if="j.priority !== 0" class="tag tone-warn">Priority {{ j.priority }}</span>
-          <span class="tag tone-dim">{{ kindTag(j.kind) }}</span>
-        </div>
-        <div :class="line2">
-          <span class="shrink-0">{{ hostsOf(j) }}</span>
-          <span class="flex-1" />
-          <span class="min-w-0 truncate" :title="waitingDetail(j)">{{ waitingText(j) }}</span>
-        </div>
-      </RouterLink>
+    <Panel v-if="rows.queued.length > 0" title="Queued" :note="String(rows.queued.length)">
+      <JobRow
+        v-for="j in rows.queued"
+        :key="j.id"
+        :job="j"
+        :run-id="j.producer"
+        :now="now"
+        panel="queued"
+      />
     </Panel>
 
     <Panel title="Done" note="last 24 h">
-      <div v-if="ended.length === 0" class="px-3 py-2 text-dense text-dim">
-        No jobs finished in the last 24 h.
+      <div v-if="rows.done.length === 0" class="px-3 py-2 text-dense text-dim">
+        Nothing finished in the last 24 h.
       </div>
-      <RouterLink
-        v-for="j in ended"
-        :key="j.id"
-        :to="`/jobs/${j.id}`"
-        class="row block px-3 py-1.5"
-      >
-        <div :class="line1">
-          <span class="num shrink-0 text-dim">{{ j.id }}</span>
-          <span class="min-w-0 flex-1 truncate" :title="j.name">{{ jobTitle(j) }}</span>
-          <span v-if="(j.units.failed ?? 0) > 0" class="tag tone-bad"
-            >{{ count(j.units.failed ?? 0) }} failed</span
-          >
-          <span v-if="verdictTag(j)" class="tag" :class="verdictTag(j)?.tone">{{
-            verdictTag(j)?.text
-          }}</span>
-          <span
-            v-else
-            class="tag tone-dim"
-            :title="
-              j.state === 'cancelled' ? 'Stopped early (stop rule or manual cancel)' : undefined
-            "
-            >{{ j.state === 'cancelled' ? 'Stopped' : 'Done' }}</span
-          >
-          <span class="num w-28 shrink-0 text-right text-small text-dim">{{
-            j.ended === null ? '' : clockText(j.ended, now)
-          }}</span>
-        </div>
-        <div
-          v-if="outcomeText(j)"
-          class="num mt-0.5 truncate text-small text-dim"
-          :title="outcomeText(j)"
-        >
-          {{ [testText(j), outcomeText(j)].filter((t) => t !== '').join(' · ') }}
-        </div>
-      </RouterLink>
+      <template v-for="r in rows.done" :key="r.kind === 'run' ? `r${r.run.id}` : r.job.id">
+        <JobRow v-if="r.kind === 'job'" :job="r.job" :folded="r.folded" :now="now" panel="done" />
+        <JobRow v-else-if="runAsJob(r)" :job="runAsJob(r)!" :run="r.run" :now="now" panel="done" />
+        <RunRow v-else :run="r.run" :jobs="r.jobs" :now="now" />
+      </template>
     </Panel>
   </template>
 
@@ -189,40 +113,45 @@ const hostsOf = (j: Job) => j.hosts.join(' ');
       <Panel>
         <template v-for="g in groups" :key="g.name">
           <div
-            v-if="g.jobs.length > 0"
+            v-if="g.rows.length > 0"
             class="subhead border-b border-line bg-panel2 px-3 py-1 first:rounded-t-md"
           >
             {{ g.name }}
-            <span class="num ml-1 font-normal text-faint">{{ g.jobs.length }}</span>
+            <span class="num ml-1 font-normal text-faint">{{ g.rows.length }}</span>
           </div>
-          <RouterLink
-            v-for="j in g.jobs"
-            :key="j.id"
-            :to="`/jobs/${j.id}`"
-            class="row block px-3 py-2"
-            :class="j.id === selected ? 'bg-selected' : ''"
-          >
-            <div class="flex items-baseline gap-2">
-              <span class="num shrink-0 text-dim">{{ j.id }}</span>
-              <span class="min-w-0 flex-1 truncate" :title="j.name">{{ jobTitle(j) }}</span>
-              <span class="tag" :class="statusTag(j).tone">{{ statusTag(j).text }}</span>
-            </div>
-            <div class="num mt-0.5 flex gap-2 text-small text-dim">
-              <span class="min-w-0 flex-1 truncate">{{ testText(j) || j.kind }}</span>
-              <span v-if="!j.allocation" class="shrink-0">{{ unitsText(j) }}</span>
-            </div>
-            <ProgressBar
-              v-if="j.state === 'running' && !j.allocation"
-              class="mt-1"
-              :parts="unitParts(j)"
+          <template v-for="r in g.rows" :key="r.kind === 'run' ? `r${r.run.id}` : r.job.id">
+            <RunRow
+              v-if="r.kind === 'run' && !runAsJob(r)"
+              :run="r.run"
+              :jobs="r.jobs"
+              :now="now"
+              :open="selected"
+              compact
             />
-          </RouterLink>
+            <JobRow
+              v-else
+              :job="r.kind === 'run' ? runAsJob(r)! : r.job"
+              :run="r.kind === 'run' ? r.run : undefined"
+              :run-id="r.kind === 'job' ? r.job.producer : undefined"
+              :folded="r.kind === 'job' ? r.folded : undefined"
+              :now="now"
+              :selected="(r.kind === 'run' ? runAsJob(r)!.id : r.job.id) === selected"
+              panel="compact"
+            />
+          </template>
         </template>
         <div v-if="manager.jobs.length === 0" class="px-3 py-3 text-dim">No jobs.</div>
       </Panel>
     </div>
 
-    <JobPage v-if="manager.job" :key="manager.job.id" :job="manager.job" :now="now" />
+    <JobPage
+      v-if="manager.job"
+      :key="manager.job.id"
+      :job="manager.job"
+      :run="openRun?.run ?? null"
+      :run-jobs="openRun?.jobs ?? []"
+      :now="now"
+    />
     <div v-else>
       <RouterLink to="/jobs" class="mb-2 inline-block text-dense text-accent wide:hidden"
         >‹ Jobs</RouterLink

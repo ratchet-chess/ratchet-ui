@@ -1,5 +1,5 @@
 /** How the manager view writes a host and a job for a reader: shared by Jobs, Hosts and the header. */
-import type { ReadHost, Job, Standing, Summary, TunedValue, Wait } from './api.ts';
+import type { ReadHost, Job, Run, Standing, Summary, TunedValue, Wait } from './api.ts';
 import { clockText, count, sentence, signed } from '../ui/format.ts';
 
 type Tone = 'accent' | 'live' | 'bad' | 'good' | 'warn';
@@ -110,8 +110,11 @@ export function kindTag(kind: string): string {
 }
 
 /** an ended run's verdict in its producer's word, with its tag's tone; null while it runs, and with no summary */
-export function verdictTag(j: Job): { text: string; tone: string } | null {
-  const v = j.summary?.verdict ?? '';
+export const verdictTag = (j: Job): { text: string; tone: string } | null => summaryTag(j.summary);
+
+/** a summary's verdict as verdictTag words it, for a job's summary or a run's own */
+function summaryTag(s: Summary | null): { text: string; tone: string } | null {
+  const v = s?.verdict ?? '';
   if (v === '' || v === 'running') return null;
   const tone =
     v === 'H1' || v.startsWith('admitted')
@@ -332,4 +335,234 @@ export function againstAnchors(
     const p = points[rated]?.[j] ?? 0;
     return [{ name: r.name, games: r.games, points: p, elo: eloOfScore(p, r.games) }];
   });
+}
+
+// ─── Runs ───────────────────────────────────────────────────────────────────
+
+/**
+ * A row of the Jobs list: a run with the jobs of it that the jobs read holds, in the run's order; or a job of no
+ * listed run, with the like jobs folded into its row (`folded`, the row's job first).
+ */
+export type ListRow =
+  | { kind: 'run'; run: Run; jobs: Job[]; at: number }
+  | { kind: 'job'; job: Job; folded: Job[]; at: number };
+
+const RUNNING_RUN = new Set(['running', 'stopping']);
+/** that a run still runs: it shows under Running, and its state words its tag */
+export const runRunning = (r: Run): boolean => RUNNING_RUN.has(r.state);
+
+/**
+ * A run that the list shows as its one job's row: one job, and no summary of its own, as a match or a tune has.
+ * Its job's summary then says all the run's own would.
+ */
+export const runAsJob = (row: ListRow & { kind: 'run' }): Job | null =>
+  row.jobs.length === 1 && row.run.summary === null ? (row.jobs[0] ?? null) : null;
+
+/** jobs that read the same in a list, so one row stands for them all: like name, kind and state, no summary and no failed unit */
+const foldKey = (j: Job): string | null =>
+  j.summary === null && (j.units.failed ?? 0) === 0 ? `${j.name}\n${j.kind}\n${j.state}` : null;
+
+/**
+ * The Jobs list's panels from one read. Running: the runs that run and the running jobs of no run, oldest first.
+ * Queued: every queued job, in the queue's order, since the queue orders jobs and not runs. Done: the ended runs
+ * and the ended jobs of no run, newest first, with like jobs folded. A run of one job that is queued waits under
+ * Queued alone.
+ */
+export function listRows(
+  runs: readonly Run[],
+  jobs: readonly Job[],
+): { running: ListRow[]; queued: Job[]; done: ListRow[] } {
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const listed = new Set(runs.map((r) => r.id));
+  const rows = runs.map((run): ListRow & { kind: 'run' } => ({
+    kind: 'run',
+    run,
+    jobs: run.jobs.flatMap((id) => byId.get(id) ?? []),
+    at: run.ended ?? run.started,
+  }));
+  const own = jobs.filter((j) => j.producer === null || !listed.has(j.producer));
+  const running: ListRow[] = [
+    ...rows.filter((r) => runRunning(r.run) && runAsJob(r)?.state !== 'queued'),
+    ...own
+      .filter((j) => j.state === 'running')
+      .map((j): ListRow => ({ kind: 'job', job: j, folded: [j], at: j.created })),
+  ].toSorted((a, b) => a.at - b.at);
+  const folds = new Map<string, Job[]>();
+  const ended: ListRow[] = [];
+  const endedOwn = own
+    .filter((j) => j.state === 'done' || j.state === 'cancelled')
+    .toSorted((a, b) => (b.ended ?? 0) - (a.ended ?? 0));
+  for (const j of endedOwn) {
+    const key = foldKey(j);
+    const fold = key === null ? undefined : folds.get(key);
+    if (fold) fold.push(j);
+    else {
+      const row: ListRow = { kind: 'job', job: j, folded: [j], at: j.ended ?? 0 };
+      if (key !== null) folds.set(key, row.folded);
+      ended.push(row);
+    }
+  }
+  return {
+    running,
+    queued: jobs.filter((j) => j.state === 'queued'),
+    done: [...rows.filter((r) => !runRunning(r.run)), ...ended].toSorted((a, b) => b.at - a.at),
+  };
+}
+
+/** what a run plays, as its own summary or its first job that names two sides puts it; else its label */
+export function runTitle(r: Run, jobs: readonly Job[]): string {
+  const s = r.summary;
+  if (s?.candidate && s.base) return `${s.candidate} vs ${s.base}`;
+  const named = jobs.find((j) => j.summary?.candidate && j.summary.base);
+  return named ? jobTitle(named) : r.label;
+}
+
+const TOOLS: Record<string, string> = {
+  admit: 'Admission',
+  calibrate: 'Rating',
+  batch: 'Batch',
+  datagen: 'Data generation',
+  'tb-suite': 'Tablebase suite',
+  'mate-suite': 'Conversion suite',
+};
+
+/** a run's kind for its tag, from its tool: `Admission`, `Race`, `Tune` */
+export function runKind(r: Run): string {
+  if (r.tool === 'pool') return r.label.startsWith('race-') ? 'Race' : 'Match';
+  if (r.tool === 'spsa') return r.label.startsWith('screen-') ? 'Screen' : 'Tune';
+  return TOOLS[r.tool] ?? sentence(r.tool);
+}
+
+/**
+ * A run's one word for its tag. Its state holds while it runs, after a restart, and once it stopped or failed,
+ * whatever its summary still says; a run that ended well shows its own verdict, or its one job's.
+ */
+export function runTag(r: Run, jobs: readonly Job[]): { text: string; tone: string } {
+  switch (r.state) {
+    case 'running':
+      return r.attempts > 0
+        ? { text: `Restarted ${r.attempts}`, tone: 'tone-warn' }
+        : { text: 'Running', tone: 'tone-accent' };
+    case 'stopping':
+      return { text: 'Stopping', tone: 'tone-warn' };
+    case 'stopped':
+      return { text: 'Stopped', tone: 'tone-warn' };
+    case 'failed':
+      return { text: 'Failed', tone: 'tone-bad' };
+  }
+  const own = summaryTag(r.summary);
+  if (own) return own;
+  const one = jobs.length === 1 ? jobs[0] : undefined;
+  return one ? statusTag(one) : { text: sentence(r.state), tone: 'tone-dim' };
+}
+
+/** that a run ended and its outputs and rows are still in the manager's folder, for tools/queue.ts collect */
+export const notCollected = (r: Run): boolean => !runRunning(r) && !r.collected;
+
+/** the job of a run that plays now, whose bar and LLR the run's row shows; null when none plays */
+export const liveJob = (jobs: readonly Job[]): Job | null =>
+  jobs.find((j) => j.state === 'running') ?? null;
+
+/** a run's time on its row: when its job in play should end, or when it ended */
+export function runEndText(r: Run, jobs: readonly Job[], now: number): string {
+  if (runRunning(r)) {
+    const live = liveJob(jobs);
+    return live ? endText(live, now) : '';
+  }
+  return r.ended === null ? '' : clockText(r.ended, now);
+}
+
+/** a chip on a run's row: one job, or several of one role side by side, or a role still to come */
+export interface Chip {
+  role: string;
+  /** the jobs it stands for, each with a page; none for a role still to come */
+  jobs: Job[];
+  text: string;
+  tone: 'good' | 'bad' | 'live' | 'dim' | 'next' | '';
+}
+
+/** a job's result on its chip: an SPRT's verdict and nElo, or its LLR while it plays; else its producer's line */
+function chipValue(j: Job): string {
+  const s = j.summary;
+  if (j.state === 'queued') return 'queued';
+  // a job cancelled while it ran keeps its last summary, which still says it runs
+  if (j.state === 'cancelled' && (s?.verdict ?? 'running') === 'running') return 'Stopped';
+  if (s?.llr && (s.verdict === 'running' || s.verdict === ''))
+    return `LLR ${verdictLlr(s)?.value.toFixed(2) ?? ''}`;
+  if (s?.nelo && (s.verdict === 'H1' || s.verdict === 'H0'))
+    return `${s.verdict} ${signed(s.nelo.value)}`;
+  if (s?.line) return s.line;
+  if (j.state === 'running') return unitsText(j);
+  return s?.verdict ? sentence(s.verdict) : j.state === 'cancelled' ? 'Stopped' : sentence(j.state);
+}
+
+/** how a job's chip is toned: in play, by its verdict's word, or dim once stopped with none */
+function chipTone(j: Job): Chip['tone'] {
+  if (j.state === 'running' || j.state === 'queued') return 'live';
+  const v = (j.summary?.verdict ?? '').toLowerCase();
+  if (v === 'h1' || v.startsWith('admitted') || v === 'passed') return 'good';
+  if (v === 'h0' || v.startsWith('rejected') || v === 'failed' || (j.units.failed ?? 0) > 0)
+    return 'bad';
+  return j.state === 'cancelled' && (v === '' || v === 'running') ? 'dim' : '';
+}
+
+/** a group of this many jobs of one role or more shows counts, not each job's result */
+const COUNTED = 4;
+
+/**
+ * A run's chips, in its jobs' order: each job by its role, which its producer posts, else by its id. Neighbors of one
+ * role share a chip, as a run's two speed reads do; a role still to come follows, faint, while the run runs.
+ */
+export function runChips(r: Run, jobs: readonly Job[]): Chip[] {
+  const groups: { role: string; jobs: Job[] }[] = [];
+  for (const j of jobs) {
+    const role = j.summary?.role;
+    const last = groups.at(-1);
+    if (role !== undefined && last?.role === role) last.jobs.push(j);
+    else groups.push({ role: role ?? String(j.id), jobs: [j] });
+  }
+  const chips = groups.map(({ role, jobs: js }): Chip => {
+    const tones = js.map(chipTone);
+    const tone = tones.includes('live')
+      ? 'live'
+      : tones.includes('bad')
+        ? 'bad'
+        : tones.every((t) => t === 'good')
+          ? 'good'
+          : tones.every((t) => t === 'dim')
+            ? 'dim'
+            : '';
+    if (js.length < COUNTED) return { role, jobs: js, text: js.map(chipValue).join(' · '), tone };
+    // counted by verdict, since each job's line is its own (a probe's is its host)
+    const counts = new Map<string, number>();
+    for (const j of js) {
+      const v = j.summary?.verdict ? sentence(j.summary.verdict) : chipValue(j);
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    return { role, jobs: js, text: [...counts].map(([v, n]) => `${n} ${v}`).join(' · '), tone };
+  });
+  const next = runRunning(r) ? (r.summary?.next ?? []) : [];
+  return [...chips, ...next.map((role): Chip => ({ role, jobs: [], text: '', tone: 'next' }))];
+}
+
+/** what wants a look in the runs: one that restarted after a failure, one that failed, and one that ended uncollected */
+export function runNotices(runs: readonly Run[]): Notice[] {
+  const out: Notice[] = [];
+  for (const r of runs) {
+    const last = r.jobs.at(-1);
+    const to = last === undefined ? undefined : `/jobs/${last}`;
+    const where = `run ${r.id}`;
+    if (r.state === 'failed')
+      out.push({ severity: 'bad', where, to, text: `failed${r.note ? `: ${r.note}` : ''}` });
+    else if (runRunning(r) && r.attempts > 0)
+      out.push({
+        severity: 'warn',
+        where,
+        to,
+        text: `restarted ${r.attempts}×${r.note ? `: ${r.note}` : ''}`,
+      });
+    if (notCollected(r))
+      out.push({ severity: 'warn', where, to, text: `${r.state}, not collected` });
+  }
+  return out;
 }

@@ -75,10 +75,15 @@ export interface JobSpec {
  * A producer's running summary of its job, which a list of jobs shows beside the units. A match's is its run index
  * row (tools/runs.ts) with numbers as numbers, and the LLR for an SPRT. The read API serves it with no token, so it
  * names players as the index does and holds no command.
+ *
+ * A supervised producer may also post one of its own (ReadProducer's summary), when its outcome is no one job's, as an
+ * admission chain's is. A producer of one job leaves it to that job's.
  */
 export interface Summary {
   /** the run's name in the run index, or in the tool's log */
   run: string;
+  /** what this job is in its producer's run, in a word or two (Speed, Suite, STC, LTC, Probe); a tool may post it on a job that is a whole run too */
+  role?: string;
   base?: string;
   candidate?: string;
   /** the candidate's SPEED */
@@ -113,6 +118,8 @@ export interface Summary {
   forfeits?: string;
   /** the outcome in one line, for a job whose outcome is not one match's counts */
   line?: string;
+  /** a producer's summary only: the roles of the jobs it may still submit, in order, such as a second SPRT stage */
+  next?: string[];
   /**
    * An SPSA tune's values, in its tunables' order: each one's start and value now, its bounds, and its effect so far,
    * the side moved up against the side moved down in nElo. The effect is a slope read along the tune's path, not a
@@ -261,7 +268,10 @@ export interface ReadHost {
   running: { job: number; units: number }[];
 }
 
-/** GET /jobs: the active jobs and those that ended in the last day */
+/**
+ * GET /jobs: the active jobs, those that ended in the last day, and every job of a producer that GET /producers
+ * lists, so a run's row keeps its first jobs while its last one plays
+ */
 export interface ReadJobs { at: number; jobs: ReadJob[] }
 
 /** one job as a list shows it */
@@ -269,6 +279,8 @@ export interface ReadJob {
   id: number;
   name: string;
   label: string | null;
+  /** the supervised producer that submitted it (ReadProducer), null for a job submitted by hand or by a tool run on its own */
+  producer: number | null;
   kind: Kind;
   priority: number;
   allocation: boolean;
@@ -298,4 +310,39 @@ export interface ReadJobDetail extends ReadJob {
   failed: { seq: string; host: string | null; exit: number | null }[];
   /** the series its producer posted (Summary, SeriesPoint) */
   series: SeriesPoint[];
+}
+
+/**
+ * a supervised producer's state: running (restarted after a failure, too); stopping after a stop, until it exits; then
+ * done when it exits 0, stopped, or failed once its restarts are spent
+ */
+export type ProducerState = "running" | "stopping" | "done" | "stopped" | "failed";
+
+/** GET /producers: the producers that run, and those that ended in the last day */
+export interface ReadProducers { at: number; producers: ReadProducer[] }
+
+/** one supervised producer, a run as the manager view lists it: its tool, its state, and the jobs it submitted */
+export interface ReadProducer {
+  id: number;
+  /** its entry in tools/producers.ts */
+  tool: string;
+  /** its run's label, which names its players as the run index does */
+  label: string;
+  state: ProducerState;
+  /** its restarts after a failure since it last ran an hour */
+  attempts: number;
+  /** its last failure's exit, such as `exit 1, restarting`; null before a failure, and once it is done */
+  note: string | null;
+  started: number;
+  ended: number | null;
+  /** true once tools/queue.ts collect brought its outputs and rows to the worktree it was started from */
+  collected: boolean;
+  /** its jobs, in the order it submitted them */
+  jobs: number[];
+  /**
+   * its own summary, when its outcome is no one job's (Summary); null for a producer that posts none. The manager
+   * reads nothing in it, so once the producer stops or fails, its state above is what holds, whatever the verdict says
+   */
+  summary: Summary | null;
+  summaryAt: number | null;
 }

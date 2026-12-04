@@ -11,13 +11,15 @@ import PentaCounts from '../../components/PentaCounts.vue';
 import Panel from '../../components/Panel.vue';
 import ProgressBar from '../../components/ProgressBar.vue';
 import StatCard from '../../components/StatCard.vue';
-import { tunePath, type JobDetail } from '../../manager/api.ts';
+import { tunePath, type Job, type JobDetail, type Run } from '../../manager/api.ts';
 import {
   decisionText,
   endsText,
   finishingText,
   jobTitle,
   kindTag,
+  runKind,
+  runTag,
   setupText,
   unitParts,
   unitsText,
@@ -28,10 +30,17 @@ import {
 } from '../../manager/show.ts';
 import { clockText, count, signed } from '../../ui/format.ts';
 import MatchChart, { type ChartPoint } from '../tourneys/MatchChart.vue';
+import RunChips from './RunChips.vue';
 import RunStandings from './RunStandings.vue';
 import TuneValues from './TuneValues.vue';
 
-const props = defineProps<{ job: JobDetail; now: number }>();
+const props = defineProps<{
+  job: JobDetail;
+  /** the run that submitted the job, with its jobs that the list holds; null for a job of no listed run */
+  run: Run | null;
+  runJobs: readonly Job[];
+  now: number;
+}>();
 
 const s = computed(() => props.job.summary);
 const tag = computed(() => statusTag(props.job));
@@ -88,6 +97,17 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
     <RouterLink to="/jobs" class="mb-2 inline-block text-dense text-accent wide:hidden"
       >‹ Jobs</RouterLink
     >
+    <div v-if="run" class="mb-3 rounded-md border border-line bg-panel px-3 py-2">
+      <div class="flex flex-wrap items-baseline gap-2 text-small">
+        <span class="num text-dim">run {{ run.id }}</span>
+        <span class="tag tone-dim">{{ runKind(run) }}</span>
+        <span class="tag" :class="runTag(run, runJobs).tone">{{ runTag(run, runJobs).text }}</span>
+        <span v-if="run.summary?.line" class="min-w-0 truncate text-dim">{{
+          run.summary.line
+        }}</span>
+      </div>
+      <RunChips :run="run" :jobs="runJobs" :open="job.id" />
+    </div>
     <div class="mb-2 flex flex-wrap items-baseline gap-2">
       <span class="num text-title text-dim">{{ job.id }}</span>
       <h2 class="min-w-0 text-title font-semibold break-words">{{ jobTitle(job) }}</h2>

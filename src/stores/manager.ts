@@ -7,6 +7,7 @@ import {
   type ReadHost,
   type Job,
   type JobDetail,
+  type Run,
 } from '../manager/api.ts';
 import { unreachableText } from '../manager/show.ts';
 import { useSettings } from './settings.ts';
@@ -20,7 +21,7 @@ const FETCH_TIMEOUT_MS = 8_000;
 export type Link = 'none' | 'reading' | 'connected' | 'unreachable';
 
 /**
- * The manager view's data: the hosts and the jobs of the manager whose address Settings keeps, read again every
+ * The manager view's data: the hosts, the jobs and the runs of the manager whose address Settings keeps, read again every
  * RELOAD_MS while the page is visible, and with them the one job whose page is open. It only reads. A failed read
  * keeps the last rows and says why it failed.
  */
@@ -30,6 +31,7 @@ export const useManager = defineStore('manager', () => {
   const link = ref<Link>('none');
   const hosts = shallowRef<ReadHost[]>([]);
   const jobs = shallowRef<Job[]>([]);
+  const runs = shallowRef<Run[]>([]);
   /** this browser's clock at the last good read, in ms */
   const readAt = ref<number | null>(null);
   /** why the last read failed; empty after a good one */
@@ -63,6 +65,7 @@ export const useManager = defineStore('manager', () => {
       if (mine.signal.aborted) return;
       hosts.value = s.hosts;
       jobs.value = s.jobs;
+      runs.value = s.runs;
       job.value = one;
       jobMissing.value = want !== null && one === null;
       readAt.value = Date.now();
@@ -87,6 +90,7 @@ export const useManager = defineStore('manager', () => {
       abort?.abort();
       hosts.value = [];
       jobs.value = [];
+      runs.value = [];
       job.value = null;
       jobMissing.value = false;
       readAt.value = null;
@@ -118,5 +122,5 @@ export const useManager = defineStore('manager', () => {
     if (url.value) void read();
   }
 
-  return { url, link, hosts, jobs, readAt, problem, read, opened, job, jobMissing, open };
+  return { url, link, hosts, jobs, runs, readAt, problem, read, opened, job, jobMissing, open };
 });
