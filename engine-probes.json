@@ -1975,7 +1975,7 @@
       "reportsNps": true,
       "goNodesDetail": "Timed out after 4 s"
     },
-    "b2d1ed7f8aab46a36641a35ed9b0e15f437c77867ae0a86718abd5b791a4dd74": {
+    "6c6c6c44af21fc6abcaa5a20d61760e00a82f309ac9741a7796b6ecbc0c3b296": {
       "idName": "Fairy-Max 4.8J",
       "idAuthor": "H.G. Muller",
       "options": [
@@ -3015,7 +3015,7 @@
       "chess960": "fail",
       "chess960Detail": "Black's queen-side castle: played b8b4, not the mating castle c8b8"
     },
-    "cb4957ff1e61729b405b0b1e87d4a6ad2e80cd69b0adb01248291d78f7f7d661": {
+    "414b55a6a21b91664106e48d16e48a6328834c05f326b43ef8e4e04679a9bd21": {
       "idName": "GNU Chess 3.1",
       "idAuthor": "Stuart Cracraft, John Stanback, Hans Eric Sandstrom",
       "options": [],
@@ -3033,7 +3033,7 @@
       "reportsNps": false,
       "goNodesDetail": "Timed out after 4 s"
     },
-    "261e758542dfca89b7ca67cc7f24a13075dddd68ecceec7ad957fe55cc27b3f4": {
+    "0dcc10443540beec935326c2f34538f98ab2e01aa03657783314662acaff33b0": {
       "idName": "GNU Chess 5.07",
       "idAuthor": "Chua Kong Sian, Stuart Cracraft, Lukas Geyer, Simon Waters",
       "options": [],
@@ -3363,7 +3363,7 @@
       "clock": "pass",
       "reportsNps": true
     },
-    "9f9b7092a840d833ffd0ea4f524c3ac374e2914e2d2342a0d9c46d4e7b2d6995": {
+    "c54045ab95efc3b713f5074ecc9c69045b2e7c5860fdde3d60b127ef0d8d0d47": {
       "idName": "GNU Chess 1987-12",
       "idAuthor": "Stuart Cracraft, John Stanback",
       "options": [],
@@ -3372,7 +3372,7 @@
       "reportsNps": false,
       "goNodesDetail": "Timed out after 4 s"
     },
-    "a545eed4f16db407ec6b2a2cb5753ff2a9b6f805d46e16789bc7a79eaccce5a7": {
+    "46419f47a003c069b6236a48c82d94096fe2dbd40ef89620ab8bca221bbcacf5": {
       "idName": "GNU Chess 1989-08",
       "idAuthor": "Stuart Cracraft, John Stanback, Hans Eric Sandstrom",
       "options": [],
@@ -3449,7 +3449,7 @@
       "reportsNps": true,
       "chess960": "pass"
     },
-    "bd6b3464fa3f538ea9c5cea2c2c33fb96d20f267d512757502c0c4feed9307b6": {
+    "0a37b143b7e2a49971c87beb7f33a1678e2761895126bd80435ec249e7c0fa6f": {
       "idName": "HoiChess 0.10.3",
       "idAuthor": "Holger Ruckdeschel",
       "options": [],
@@ -4125,14 +4125,14 @@
       "reportsNps": true,
       "chess960": "pass"
     },
-    "a5553c27696a83921574e003f60258b031d061115fdbc89d43c23e3c843408c9": {
+    "f7601ba617e6af6377c44e459a681119eabcbb2f62704133888ccd70b9242fc8": {
       "idName": "MSCP 1.4",
       "idAuthor": "Marcel van Kervinck",
       "options": [],
       "goNodes": "fail",
       "clock": "pass",
       "reportsNps": false,
-      "goNodesDetail": "Timed out after 4 s"
+      "goNodesDetail": "Searched 2,464,485 nodes (cap 250,000)"
     },
     "bd150ccf432425b2d13374c7e629acb5a2888e8a814e28df2056fd4660a243f3": {
       "idName": "Nemorino 5.08",
