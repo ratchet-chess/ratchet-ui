@@ -613,6 +613,64 @@ describe('the LLR at the decision', () => {
   });
 });
 
+describe("a race's standings", () => {
+  const race = {
+    unit: 'Elo',
+    candidates: [
+      { name: 'a', games: 9224, read: { value: 4.3, ci: 4.6 }, gap: null },
+      { name: 'b', games: 9224, read: { value: 2.4, ci: 4.6 }, gap: 0.8 },
+      {
+        name: 'c',
+        games: 4000,
+        read: { value: -9, ci: 6 },
+        gap: null,
+        out: 'dropped at 4000 games',
+      },
+    ],
+    drop: { games: 1000, at: 2.77, open: true },
+    pairings: [
+      { a: 0, b: -1, games: 3080, own: { value: 1.9, ci: 6.6 }, fit: { value: 4.3, ci: 4.6 } },
+      { a: 0, b: 1, games: 3072, own: { value: 2.8, ci: 6.5 } },
+      { a: 0, b: 7, games: 10 },
+    ],
+    fit: { chi2: 1.9, df: 3 },
+  };
+
+  it('reads its candidates, drop rule, pairings and fit', () => {
+    const r = parseSummary({ race })?.race;
+    expect(r?.candidates.map((c) => [c.name, c.read?.value, c.gap, c.out])).toEqual([
+      ['a', 4.3, null, undefined],
+      ['b', 2.4, 0.8, undefined],
+      ['c', -9, null, 'dropped at 4000 games'],
+    ]);
+    expect(r?.drop).toEqual({ games: 1000, at: 2.77, open: true });
+    // a pairing that names no candidate is left out
+    expect(r?.pairings?.map((p) => [p.a, p.b, p.own?.value, p.fit?.value])).toEqual([
+      [0, -1, 1.9, 4.3],
+      [0, 1, 2.8, undefined],
+    ]);
+    expect(r?.fit).toEqual({ chi2: 1.9, df: 3 });
+  });
+
+  it('keeps no pairing once a candidate is left out, and no race without its unit or rule', () => {
+    const torn = parseSummary({
+      race: { ...race, candidates: [...race.candidates, { name: 'd' }] },
+    });
+    expect(torn?.race?.candidates).toHaveLength(3);
+    expect(torn?.race?.pairings).toBeUndefined();
+    expect(parseSummary({ race: { ...race, unit: 'cp' } })?.race).toBeUndefined();
+    expect(parseSummary({ race: { ...race, drop: {} } })?.race).toBeUndefined();
+    expect(parseSummary({ line: 'a 3008g Elo -5.2+/-9.5' })?.race).toBeUndefined();
+  });
+
+  it('titles a race by its kind, its size and its base', () => {
+    const read = parseSummary({ run: 'r', base: 'base', verdict: 'running', race });
+    expect(jobTitle(job({ summary: read }))).toBe('Round robin of 3 against base');
+    const star = read?.race && { ...read, race: { ...read.race, unit: 'nElo' as const } };
+    expect(jobTitle(job({ summary: star ?? null }))).toBe('Race of 3 against base');
+  });
+});
+
 describe("a run's standings", () => {
   const row = (name: string, anchor: boolean, games: number, points: number): Standing => ({
     name,

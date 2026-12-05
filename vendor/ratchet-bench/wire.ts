@@ -137,6 +137,54 @@ export interface Summary {
   standings?: Standing[];
   /** points[i][j]: row i's points against row j, in the standings' order; absent when it would pass the manager's cap */
   points?: number[][];
+  /** a race's standings (tools/race-standings.ts), beside the line it prints */
+  race?: RaceStandings;
+}
+
+/** a race's standings at a read: each candidate over the base, the drop rule as it stands, and a round robin's pairings */
+export interface RaceStandings {
+  /** the reads' unit: a round robin's fit is in logistic Elo, a star race reads nElo against the base alone */
+  unit: "Elo" | "nElo";
+  /** the candidates: those left by their read, best first, then those dropped */
+  candidates: RaceCandidate[];
+  /**
+   * The drop rule: a candidate drops once its gap passes `at`, but only while `open`, which needs every candidate left
+   * to have `games` games.
+   */
+  drop: { games: number; at: number; open: boolean };
+  /** a round robin's pairings, each candidate's with the base included; absent in a star race, and past the manager's cap */
+  pairings?: RacePairing[];
+  /** a round robin's fit residual: chi-square on its degrees of freedom, a check that strengths add along a path */
+  fit?: { chi2: number; df: number };
+}
+
+/** one candidate of a race */
+export interface RaceCandidate {
+  name: string;
+  /** its games over all its pairings */
+  games: number;
+  /** its read over the base with its 95% half-interval; absent before it has one */
+  read?: { value: number; ci: number };
+  /**
+   * How near the drop rule has it: in a round robin, the leader's fitted lead over it in standard errors; in a star
+   * race, the best lower bound minus its upper bound, in nElo. Null for the candidate the others are read against, for
+   * a dropped one, and before a read.
+   */
+  gap: number | null;
+  /** how it left the race, as `dropped at 1024 games`; absent while it races */
+  out?: string;
+}
+
+/** one pairing of a round robin; its reads are a's over b */
+export interface RacePairing {
+  /** a candidate by its index in the standings' candidates, or -1 for the base */
+  a: number;
+  b: number;
+  games: number;
+  /** the pairing's own logistic Elo from its pair counts, with its 95% half-interval; absent before a pair */
+  own?: { value: number; ci: number };
+  /** the fit's difference of the two, with its 95% half-interval; absent before the fit */
+  fit?: { value: number; ci: number };
 }
 
 /** one player's row in a run's standings */

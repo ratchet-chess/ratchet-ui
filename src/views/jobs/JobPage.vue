@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One job of the manager: its setup, its units, its match's statistics and their course over the
- * pairs, or its tune's values, each host's part, and the units that failed. Every statistic is the
+ * pairs, its race's standings, or its tune's values, each host's part, and the units that failed. Every statistic is the
  * manager's or the job's own tool's; the page derives none.
  */
 import { computed } from 'vue';
@@ -30,6 +30,7 @@ import {
 } from '../../manager/show.ts';
 import { clockText, count, signed } from '../../ui/format.ts';
 import MatchChart, { type ChartPoint } from '../tourneys/MatchChart.vue';
+import RaceStandings from './RaceStandings.vue';
 import RunChips from './RunChips.vue';
 import RunStandings from './RunStandings.vue';
 import TuneValues from './TuneValues.vue';
@@ -184,7 +185,14 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
           <template #sub>nElo</template>
         </StatCard>
       </div>
-      <div v-if="s.line" class="num mb-3 text-dense break-words">{{ s.line }}</div>
+      <RaceStandings
+        v-if="s.race"
+        :race="s.race"
+        :base="s.base ?? ''"
+        :games="s.games"
+        :over="s.verdict !== 'running' || job.state === 'done' || job.state === 'cancelled'"
+      />
+      <div v-else-if="s.line" class="num mb-3 text-dense break-words">{{ s.line }}</div>
       <div v-if="s.forfeits && s.forfeits !== '0'" class="num mb-3 text-dense text-bad">
         forfeits {{ s.forfeits }}
       </div>

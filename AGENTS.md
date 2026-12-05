@@ -4,13 +4,16 @@
 
 ## Terms
 
-The rows for **release**, **Ratchet engine**, **WASI build** and **condition** quote the `AGENTS.md` of the repo that owns the thing: ratchet-historical, ratchet and ratchet-bench. Those lists hold for every other word this repo shares with them.
+The rows for **release**, **Ratchet engine**, **WASI build**, **condition**, **race**, **candidate** and **pairing** quote the `AGENTS.md` of the repo that owns the thing: ratchet-historical, ratchet and ratchet-bench. Those lists hold for every other word this repo shares with them.
 
 | term               | meaning                                                                                                                                                                                            | not                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | **release**        | one program as it stood at one dated version or event; the unit of the inventory and of `engines/`                                                                                                 | exhibit, snapshot, edition, version |
 | **Ratchet engine** | Ratchet's own program, `engines/ratchet/`: Ratchet's code on the core, with no original                                                                                                            | own engine, release, variant        |
 | **WASI build**     | a WASI preview-1 command module that speaks UCI on stdin and stdout, as UCI over WASI states; a release's is `build/wasi/<release>.wasm`                                                           |                                     |
+| **race**           | `tools/pool.ts` with several candidates against one base in one job; a candidate drops as the intervals separate. A star race, the default, plays each candidate against the base alone            |                                     |
+| **candidate**      | one of the players a match or a race tests against the base                                                                                                                                        |                                     |
+| **pairing**        | two players of a race and the games between them; distinct from a pair, two games on one opening                                                                                                   |                                     |
 | **job**            | the manager's queue's unit of submitted work, as `tools/queue.ts status` lists it                                                                                                                  |                                     |
 | **condition**      | a host's one word in the manager's queue's `status` (open, closed, allocated, retiring, drained, silent), with its reason                                                                          | state                               |
 | **package**        | one WASI build's distribution files from Ratchet's `tools/package.ts`: the WASI build, its browser Worker and `SHA256SUMS`                                                                         |                                     |

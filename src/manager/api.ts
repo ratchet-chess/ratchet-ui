@@ -5,6 +5,9 @@
  */
 import type {
   Hours,
+  RaceCandidate,
+  RacePairing,
+  RaceStandings,
   ReadHost,
   ReadHosts,
   ReadJob,
@@ -17,7 +20,7 @@ import type {
   Wait,
 } from '../../vendor/ratchet-bench/wire.ts';
 
-export type { ReadHost, SeriesPoint, Standing, Summary, Wait };
+export type { RaceCandidate, RaceStandings, ReadHost, SeriesPoint, Standing, Summary, Wait };
 
 /**
  * A job as the app reads it: the wire's, with its kind as text. A manager newer than the copied wire may name a kind
@@ -180,6 +183,47 @@ export function parseSummary(v: unknown): Summary | null {
     values: Array.isArray(v.values) ? v.values.flatMap(tunedValue) : undefined,
     resolution: maybe(v.resolution),
     ...standingsOf(v.standings, v.points),
+    race: raceOf(v.race),
+  };
+}
+
+/** a race's candidate, or none for an entry of the wrong shape */
+function raceCandidate(v: unknown): RaceCandidate[] {
+  const games = isObject(v) ? number(v.games) : null;
+  if (!isObject(v) || text(v.name) === '' || games === null) return [];
+  return [
+    { name: text(v.name), games, read: estimate(v.read), gap: number(v.gap), out: some(v.out) },
+  ];
+}
+
+/**
+ * A race's standings. Its pairings are kept only when every candidate reads, so after a candidate of the wrong shape
+ * is left out no pairing names the wrong one; a pairing that names no candidate is left out too.
+ */
+function raceOf(v: unknown): RaceStandings | undefined {
+  if (!isObject(v) || (v.unit !== 'Elo' && v.unit !== 'nElo') || !Array.isArray(v.candidates))
+    return undefined;
+  const candidates = v.candidates.flatMap(raceCandidate);
+  const games = isObject(v.drop) ? number(v.drop.games) : null;
+  const at = isObject(v.drop) ? number(v.drop.at) : null;
+  if (games === null || at === null) return undefined;
+  const side = (x: number | null): x is number => x !== null && x >= -1 && x < candidates.length;
+  const pairing = (p: unknown): RacePairing[] => {
+    if (!isObject(p)) return [];
+    const [a, b, n] = [number(p.a), number(p.b), number(p.games)];
+    return side(a) && side(b) && n !== null
+      ? [{ a, b, games: n, own: estimate(p.own), fit: estimate(p.fit) }]
+      : [];
+  };
+  const whole = candidates.length === v.candidates.length;
+  const chi2 = isObject(v.fit) ? number(v.fit.chi2) : null;
+  const df = isObject(v.fit) ? number(v.fit.df) : null;
+  return {
+    unit: v.unit,
+    candidates,
+    drop: { games, at, open: isObject(v.drop) && v.drop.open === true },
+    pairings: whole && Array.isArray(v.pairings) ? v.pairings.flatMap(pairing) : undefined,
+    fit: chi2 === null || df === null ? undefined : { chi2, df },
   };
 }
 

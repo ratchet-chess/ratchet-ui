@@ -82,9 +82,19 @@ export function waitingText(j: Job): string {
     .join(' · ');
 }
 
-/** what a job plays, as its producer names the two sides: `candidate vs base`; any other job keeps its name */
-export const jobTitle = (j: Job): string =>
-  j.summary?.candidate && j.summary.base ? `${j.summary.candidate} vs ${j.summary.base}` : j.name;
+/**
+ * what a job plays, as its producer names it: `candidate vs base`, or a race's `Round robin of 3 against base`; any
+ * other job keeps its name
+ */
+export function jobTitle(j: Job): string {
+  const s = j.summary;
+  if (s?.race && s.base) {
+    // a round robin's reads are its fit's, in Elo; a star race's are nElo
+    const kind = s.race.unit === 'Elo' ? 'Round robin' : 'Race';
+    return `${kind} of ${s.race.candidates.length} against ${s.base}`;
+  }
+  return s?.candidate && s.base ? `${s.candidate} vs ${s.base}` : j.name;
+}
 
 /** a job's test and clock in its producer's words: `nElo [0, 10] · 6+0.06`; '' when it names neither */
 export const testText = (j: Job): string =>
