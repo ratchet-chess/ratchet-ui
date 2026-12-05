@@ -54,14 +54,18 @@ export function whenText(iso: string, now: number): string {
   });
 }
 
-/** a clock time, with its day when that is not today: `10:05`, `tomorrow 02:10`, `Nov 22 09:00` */
-export function clockText(ms: number, now: number): string {
+/**
+ * a clock time, with its day when that is not today: `10:05`, `tomorrow 02:10`, `Nov 22 09:00`; with `seconds`,
+ * `10:05:42`, for times that may fall in one minute
+ */
+export function clockText(ms: number, now: number, seconds = false): string {
   const t = new Date(ms);
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(t) - day(new Date(now))) / DAY);
   const clock = t.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
+    ...(seconds ? { second: '2-digit' } : {}),
     hourCycle: 'h23',
   });
   if (days === 0) return clock;

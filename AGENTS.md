@@ -50,7 +50,8 @@ The rows for **release**, **Ratchet engine**, **WASI build**, **condition**, **r
 ## Rules
 
 - **Every section except the manager view works with no manager,** because the same build is also a static site.
-- **The manager view only reads.** Control of the manager comes later, through an HTTP API with a token.
+- **The manager view only reads, through the read API.** The app's one write to a manager is a backup, to its control port with a control token.
+- **The control token is in no backup.** It has its own localStorage key, which `settings.file()` never reads.
 - **The app runs only WASI builds that speak UCI.** No engine brings its own JavaScript.
 - **Add an engine to the manifest with `bun run engines add`.** It checks the file against GitHub's published sha256.
 - **A build on this machine goes in `engines.local.json`,** which is not committed. `bun run engines add-local` adds a package.

@@ -1,7 +1,7 @@
 # ratchet-ui
 
 A web app for the Ratchet chess engine, at [ratchetchess.com](https://ratchetchess.com/). It holds play, games,
-books, engines, tournaments and ratings in the browser. It also shows a ratchet-bench manager's jobs and hosts.
+books, engines, tournaments and ratings in the browser. It also shows a ratchet-bench manager's jobs and hosts, and can keep its backups there.
 
 Engines run in the browser, each in its own Worker. An engine is a WASI build that speaks UCI. `engines.json` lists
 the engines the app serves, each a GitHub release asset pinned by its sha256. The same build serves two uses. It is a local app connected to a manager on
@@ -106,8 +106,11 @@ system's own layout plus a `settings.json`:
 
 - Export downloads one zip archive, stored without compression; Import merges one back.
 - In Chrome and Edge, a mirror folder the user picks receives a copy of each change.
+- A ratchet-bench manager receives one archive at its control port, with a control token: on demand, and when a
+  tournament ends in a tab. It keeps the newest few for each token, and Settings merges one back. The token stays
+  in the browser, under its own key, and is in no backup.
 
-Both hold the tournaments, the collections of games, the settings and, unless Settings leaves them out, the user's
+Each holds the tournaments, the collections of games, the settings and, unless Settings leaves them out, the user's
 books and uploaded engines. Downloaded books and downloaded engines are left out, because a download fetches them again. A merge adds what is new, and takes the copy
 with more games when one copy is the other with games added. It asks about every other difference: keep this
 browser's copy, replace it, or keep both. At startup, a mirror folder that holds nothing this browser lacks

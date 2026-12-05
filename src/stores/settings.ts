@@ -8,6 +8,9 @@ import type { Rules } from '../chess/game.ts';
 import { ANCHOR_NAME, ANCHOR_RATING, DEFAULT_ANCHOR, type Anchor } from '../ratings/list.ts';
 
 const MANAGER_KEY = 'ratchet-ui.manager';
+const CONTROL_KEY = 'ratchet-ui.control';
+/** the control token's own key: file() never reads it, so no backup holds the token */
+const CONTROL_TOKEN_KEY = 'ratchet-ui.control-token';
 const CONTROLS_KEY = 'ratchet-ui.controls';
 const TEMPLATES_KEY = 'ratchet-ui.templates';
 const START_KEY = 'ratchet-ui.template-start';
@@ -178,6 +181,8 @@ function engineOptionsOf(x: unknown): Record<string, EngineOptionPreset> {
 /** the settings as a backup keeps them, in settings.json */
 export interface SettingsFile {
   manager: string;
+  /** the manager's control port, such as http://host:7480; its token is never in the file */
+  control: string;
   controls: string[];
   templates: Template[];
   templateStart: string;
@@ -202,6 +207,7 @@ export function settingsFileOf(x: unknown): SettingsFile {
     typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {};
   return {
     manager: typeof r.manager === 'string' ? r.manager : '',
+    control: typeof r.control === 'string' ? r.control : '',
     controls: controlsOf(r.controls),
     templates: templatesOf(r.templates),
     templateStart: typeof r.templateStart === 'string' ? r.templateStart : '',
@@ -282,6 +288,19 @@ export const useSettings = defineStore('settings', () => {
     else removeStorage(MANAGER_KEY);
   });
 
+  /** the manager's control port, where the app keeps its backups; empty when none is set */
+  const controlUrl = ref(readStorage(CONTROL_KEY) ?? '');
+  watch(controlUrl, (url) => {
+    if (url) writeStorage(CONTROL_KEY, url);
+    else removeStorage(CONTROL_KEY);
+  });
+  /** this browser's control token for the manager; it stays out of every backup */
+  const controlToken = ref(readStorage(CONTROL_TOKEN_KEY) ?? '');
+  watch(controlToken, (t) => {
+    if (t) writeStorage(CONTROL_TOKEN_KEY, t);
+    else removeStorage(CONTROL_TOKEN_KEY);
+  });
+
   /** the user's own time controls, as typed, beside the built-in ones */
   const controls = ref<string[]>(controlsOf(readJson(CONTROLS_KEY)));
   watch(
@@ -357,6 +376,7 @@ export const useSettings = defineStore('settings', () => {
       JSON.parse(
         JSON.stringify({
           manager: managerUrl.value,
+          control: controlUrl.value,
           controls: controls.value,
           templates: templates.value,
           templateStart: startTemplate.value,
@@ -381,6 +401,7 @@ export const useSettings = defineStore('settings', () => {
   function restore(from: SettingsFile): void {
     const f = settingsFileOf(JSON.parse(JSON.stringify(from)));
     managerUrl.value = f.manager;
+    controlUrl.value = f.control;
     controls.value = f.controls;
     templates.value = f.templates;
     startTemplate.value = f.templateStart;
@@ -422,13 +443,16 @@ export const useSettings = defineStore('settings', () => {
     if (startTemplate.value === name) startTemplate.value = '';
   }
 
-  /** restores every setting to its built-in default */
+  /** restores every setting to its built-in default, and forgets the control token */
   function reset(): void {
     restore(settingsFileOf({}));
+    controlToken.value = '';
   }
 
   return {
     managerUrl,
+    controlUrl,
+    controlToken,
     controls,
     templates,
     startTemplate,

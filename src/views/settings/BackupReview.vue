@@ -10,7 +10,8 @@ const props = defineProps<{ review: Review }>();
 const backup = useBackup();
 
 const folder = computed(() => props.review.source === 'folder');
-const there = computed(() => (folder.value ? 'folder' : 'archive'));
+/** the other side's word: the mirror folder, an archive, or one of the manager's backups */
+const there = computed(() => props.review.source);
 /** this browser holds nothing but its settings, so the merge is a restore */
 const empty = computed(() =>
   [...props.review.here.items.values()].every((i) => i.kind === 'settings'),
@@ -27,11 +28,15 @@ const KIND: Record<Row['kind'], string> = {
 
 const relation = (r: Relation) =>
   ({
-    new: folder.value ? 'Folder only' : 'Archive only',
+    new: { folder: 'Folder only', archive: 'Archive only', manager: 'Manager only' }[
+      props.review.source
+    ],
     'only here': 'Browser only',
     same: 'Same',
     ahead: 'Newer in browser',
-    behind: folder.value ? 'Newer in folder' : 'Newer in archive',
+    behind: { folder: 'Newer in folder', archive: 'Newer in archive', manager: 'Newer on manager' }[
+      props.review.source
+    ],
     diverged: 'Both changed',
   })[r];
 

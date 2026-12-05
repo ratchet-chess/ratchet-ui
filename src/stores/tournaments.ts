@@ -89,6 +89,8 @@ export const useTournaments = defineStore('tournaments', () => {
   const games = useGames();
   const items = ref<Item[]>([]);
   const error = ref('');
+  /** how many tournaments this tab has played to their end, counted as each one's end is saved */
+  const finished = ref(0);
   const runs = new Map<string, Run>();
   /** releases each held Web Lock, by tournament */
   const releases = new Map<string, () => void>();
@@ -284,7 +286,10 @@ export const useTournaments = defineStore('tournaments', () => {
             runs.delete(config.id);
             await unlock(config.id);
           }
-          if (status === 'done' && !writeFailed) void advance();
+          if (status === 'done' && !writeFailed) {
+            finished.value++;
+            void advance();
+          }
         },
       });
     } catch (e) {
@@ -543,6 +548,7 @@ export const useTournaments = defineStore('tournaments', () => {
   return {
     items,
     error,
+    finished,
     load,
     create,
     resume,

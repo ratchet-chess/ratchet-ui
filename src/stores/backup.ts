@@ -19,6 +19,14 @@ import {
   type Op,
   type Row,
 } from '../storage/backup.ts';
+import { managerBase } from '../manager/api.ts';
+import {
+  fetchBackup,
+  listBackups,
+  sendBackup,
+  TokenRefused,
+  type Backup,
+} from '../manager/control.ts';
 import { applyTo, filesIn } from '../storage/folder.ts';
 import { deleteValue, getValue, setValue } from '../storage/idb.ts';
 import {
@@ -29,6 +37,7 @@ import {
   writeStream,
 } from '../storage/opfs.ts';
 import { unzipAll, zipStored } from '../storage/zip.ts';
+import { bytes, clockText } from '../ui/format.ts';
 import { useBooks, USER, USER_LIST } from './books.ts';
 import { useEngines, USER_ENGINES, USER_ENGINES_LIST } from './engines.ts';
 import { useGames } from './games.ts';
@@ -63,10 +72,28 @@ export interface Mirror {
   error: string;
 }
 
-/** a merge waiting on the user: an archive's or the mirror folder's items beside this browser's */
+/**
+ * The manager's backups of this browser, as last read:
+ * - `none`: no control URL is set; `token`: no token is;
+ * - `reading`: the list is read; `on`: it is read;
+ * - `refused`: the manager refused the token; `failed`: no answer, or another failure.
+ */
+export type ManagerState = 'none' | 'token' | 'reading' | 'on' | 'refused' | 'failed';
+
+export interface ManagerBackups {
+  state: ManagerState;
+  /** this token's backups, newest first */
+  backups: Backup[];
+  /** the most bytes the manager takes in one backup; null before it is read */
+  max: number | null;
+  /** why the last read failed */
+  error: string;
+}
+
+/** a merge waiting on the user: an archive's, the mirror folder's or a manager backup's items beside this browser's */
 export interface Review {
-  source: 'archive' | 'folder';
-  /** the archive's file name, or the folder's */
+  source: 'archive' | 'folder' | 'manager';
+  /** the archive's file name, the folder's, or the manager backup's time */
   name: string;
   /** the items that differ, each with its choices */
   rows: Row[];
@@ -201,20 +228,26 @@ export const useBackup = defineStore('backup', () => {
     failed.value = true;
   };
 
+  /** this browser's data as one stored zip, with the files it holds */
+  async function archiveOf(now: number): Promise<{ zip: Blob; count: number }> {
+    const files = await hereFiles(settings.backupBooks, settings.backupEngines);
+    const zip = await zipStored(
+      [...files].map(([name, data]) => ({
+        name,
+        data,
+        modified: data instanceof File ? data.lastModified : now,
+      })),
+    );
+    return { zip, count: files.size };
+  }
+
   /** downloads this browser's data as one zip archive */
   async function exportAll(): Promise<void> {
     if (busy.value) return;
     busy.value = 'Writing archive…';
     try {
-      const files = await hereFiles(settings.backupBooks, settings.backupEngines);
       const now = Date.now();
-      const zip = await zipStored(
-        [...files].map(([name, data]) => ({
-          name,
-          data,
-          modified: data instanceof File ? data.lastModified : now,
-        })),
-      );
+      const { zip, count } = await archiveOf(now);
       const url = URL.createObjectURL(zip);
       const a = document.createElement('a');
       a.href = url;
@@ -223,7 +256,7 @@ export const useBackup = defineStore('backup', () => {
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       exportedAt.value = now;
       await setValue(EXPORTED_KEY, now);
-      done(`Exported ${files.size} files.`);
+      done(`Exported ${count} files.`);
     } catch (e) {
       fail(`Export failed: ${message(e)}`);
     } finally {
@@ -279,27 +312,37 @@ export const useBackup = defineStore('backup', () => {
     };
   }
 
-  /** reads an archive and lays its items beside this browser's, for the user to choose */
-  async function importArchive(file: File): Promise<void> {
+  /** reads a zip of the app's data and lays its items beside this browser's, for the user to choose */
+  async function openZip(
+    source: 'archive' | 'manager',
+    name: string,
+    zip: () => Promise<Blob>,
+  ): Promise<void> {
     if (busy.value) return;
-    busy.value = 'Reading archive…';
+    busy.value = source === 'archive' ? 'Reading archive…' : 'Loading backup…';
     review.value = null;
     note.value = '';
     try {
-      const files = layoutOf(await unzipAll(file));
-      if (files.size === 0) throw new Error('archive contains no app files');
-      const r = await reviewOf('archive', file.name, await contentsOf(files));
+      const files = layoutOf(await unzipAll(await zip()));
+      if (files.size === 0)
+        throw new Error(`${source === 'archive' ? 'archive' : 'backup'} contains no app files`);
+      const r = await reviewOf(source, name, await contentsOf(files));
       if (r.rows.length === 0)
         done(
-          `Nothing new in ${file.name}: already up to date${r.skipped.length > 0 ? ` (${r.skipped.length} unsupported files skipped)` : ''}.`,
+          `Nothing new in ${name}: already up to date${r.skipped.length > 0 ? ` (${r.skipped.length} unsupported files skipped)` : ''}.`,
         );
       else review.value = r;
     } catch (e) {
-      fail(`Could not read ${file.name}: ${message(e)}`);
+      if (e instanceof TokenRefused) remote.state = 'refused';
+      fail(`Could not read ${name}: ${message(e)}`);
     } finally {
       busy.value = '';
     }
   }
+
+  /** reads an archive and lays its items beside this browser's, for the user to choose */
+  const importArchive = (file: File): Promise<void> =>
+    openZip('archive', file.name, () => Promise.resolve(file));
 
   /** whether two reviews ask the same: the same items, their copies standing the same */
   const sameAsk = (a: Review, b: Review) =>
@@ -377,6 +420,101 @@ export const useBackup = defineStore('backup', () => {
     if (review.value?.source === 'folder') mirror.state = 'review';
     review.value = null;
   }
+
+  // ── the manager's backups ─────────────────────────────────────────────────
+
+  const remote = reactive<ManagerBackups>({ state: 'none', backups: [], max: null, error: '' });
+  /** the read of the list that counts; an older read that ends late changes nothing */
+  let remoteGen = 0;
+  /** a backup owed: a tournament ended while the backup was busy */
+  let owed = false;
+
+  const control = () => ({
+    url: managerBase(settings.controlUrl),
+    token: settings.controlToken.trim(),
+  });
+
+  /** reads this browser's backups from the manager, with the most bytes it takes */
+  async function readBackups(): Promise<void> {
+    const gen = ++remoteGen;
+    const { url, token } = control();
+    if (!url || !token) {
+      Object.assign(remote, { state: url ? 'token' : 'none', backups: [], max: null, error: '' });
+      return;
+    }
+    remote.state = 'reading';
+    try {
+      const list = await listBackups(url, token);
+      if (gen === remoteGen)
+        Object.assign(remote, { state: 'on', backups: list.backups, max: list.max, error: '' });
+    } catch (e) {
+      if (gen === remoteGen)
+        Object.assign(remote, {
+          state: e instanceof TokenRefused ? 'refused' : 'failed',
+          backups: [],
+          max: null,
+          error: message(e),
+        });
+    }
+  }
+
+  /**
+   * Sends this browser's data to the manager as its newest backup. The list is read first, so a
+   * refused token or a backup larger than the manager takes fails here, before any byte is sent.
+   */
+  async function backUp(): Promise<void> {
+    const { url, token } = control();
+    if (!url || !token) return;
+    if (busy.value) {
+      owed = true;
+      return;
+    }
+    busy.value = 'Writing backup…';
+    try {
+      await readBackups();
+      if (remote.state !== 'on' || remote.max === null) throw new Error(remote.error);
+      const { zip, count } = await archiveOf(Date.now());
+      if (zip.size > remote.max)
+        throw new Error(
+          `it is ${bytes(zip.size)}, and the manager takes at most ${bytes(remote.max)}; leave out local books or uploaded engines`,
+        );
+      busy.value = `Sending backup (${bytes(zip.size)})…`;
+      await sendBackup(url, token, zip);
+      done(
+        `Backed up ${count} ${count === 1 ? 'file' : 'files'} (${bytes(zip.size)}) to the manager.`,
+      );
+    } catch (e) {
+      if (e instanceof TokenRefused) remote.state = 'refused';
+      fail(`Backup to the manager failed: ${message(e)}`);
+    } finally {
+      busy.value = '';
+    }
+    await readBackups();
+  }
+
+  /** fetches one of the manager's backups and lays its items beside this browser's */
+  function restoreBackup(b: Backup): Promise<void> {
+    const { url, token } = control();
+    if (!url || !token) return Promise.resolve();
+    return openZip('manager', `backup ${clockText(b.at, Date.now(), true)}`, () =>
+      fetchBackup(url, token, b.name),
+    );
+  }
+
+  // each tournament this tab plays to its end is backed up to the manager, when one is set
+  watch(
+    () => tournaments.finished,
+    () => void backUp(),
+  );
+  watch(busy, (b) => {
+    if (b || !owed) return;
+    owed = false;
+    void backUp();
+  });
+  watch(
+    () => [settings.controlUrl, settings.controlToken] as const,
+    () => void readBackups(),
+  );
 
   // ── the mirror folder ─────────────────────────────────────────────────────
 
@@ -667,6 +805,10 @@ export const useBackup = defineStore('backup', () => {
     review,
     exportAll,
     importArchive,
+    remote,
+    readBackups,
+    backUp,
+    restoreBackup,
     applyReview,
     cancelReview,
     mirror,

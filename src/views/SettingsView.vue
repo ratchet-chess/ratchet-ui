@@ -13,7 +13,8 @@ import { useEngines } from '../stores/engines.ts';
 import { RELOAD_MS, useManager } from '../stores/manager.ts';
 import { clearCachedData, deleteAllBrowserData, resetSettings } from '../stores/reset.ts';
 import { useSettings } from '../stores/settings.ts';
-import { bytes, whenText } from '../ui/format.ts';
+import { managerBase } from '../manager/api.ts';
+import { bytes, clockText, whenText } from '../ui/format.ts';
 import BackupReview from './settings/BackupReview.vue';
 import DeviceSpeedPanel from './settings/DeviceSpeedPanel.vue';
 
@@ -35,6 +36,27 @@ watch(
   },
 );
 const invalidManagerUrl = computed(() => settings.managerUrl !== '' && manager.url === '');
+const controlDraft = ref(settings.controlUrl);
+const tokenDraft = ref(settings.controlToken);
+watch(
+  () => [settings.controlUrl, settings.controlToken] as const,
+  ([url, token]) => {
+    controlDraft.value = url;
+    tokenDraft.value = token;
+  },
+);
+const invalidControlUrl = computed(
+  () => settings.controlUrl !== '' && managerBase(settings.controlUrl) === '',
+);
+const connected = computed(
+  () => settings.managerUrl !== '' || settings.controlUrl !== '' || settings.controlToken !== '',
+);
+
+function saveManager(): void {
+  settings.managerUrl = draft.value.trim();
+  settings.controlUrl = controlDraft.value.trim();
+  settings.controlToken = tokenDraft.value.trim();
+}
 
 const THEMES = [
   { value: 'system', label: 'System', title: 'Match operating system theme' },
@@ -47,7 +69,11 @@ const mode = inputMode();
 
 function disconnect(): void {
   settings.managerUrl = '';
+  settings.controlUrl = '';
+  settings.controlToken = '';
   draft.value = '';
+  controlDraft.value = '';
+  tokenDraft.value = '';
 }
 
 const archive = ref<HTMLInputElement | null>(null);
@@ -90,7 +116,7 @@ const RESET_SPECS: Record<ResetKind, ResetSpec> = {
     title: 'Reset settings',
     confirmLabel: 'Reset settings',
     workingLabel: 'Resetting…',
-    body: 'Restores theme, manager URL, custom time controls, tournament templates, rating anchors, engine option presets, and backup toggles to their defaults.',
+    body: 'Forgets the control token, and restores theme, manager URLs, custom time controls, tournament templates, rating anchors, engine option presets, and backup toggles to their defaults.',
     kept: 'Keeps tournaments, leagues, games, books, engines, and downloaded caches.',
     danger: false,
   },
@@ -151,6 +177,7 @@ async function runReset(): Promise<void> {
 
 onMounted(() => {
   void backup.readStorage();
+  void backup.readBackups();
   void books.load();
   void engines.load();
 });
@@ -166,16 +193,38 @@ onMounted(() => {
     </div>
   </Panel>
 
-  <Panel title="Manager" note="LAN ratchet-bench manager · read only">
+  <Panel title="Manager" note="LAN ratchet-bench manager">
     <form
-      class="flex flex-wrap items-center gap-2 px-3 py-2.5"
-      @submit.prevent="settings.managerUrl = draft.trim()"
+      class="grid grid-cols-[max-content_1fr] items-center gap-x-3.5 gap-y-2 px-3 py-2.5 text-dense"
+      @submit.prevent="saveManager"
     >
-      <input v-model="draft" placeholder="http://host:port" class="field num w-72" />
-      <button class="btn">Save</button>
-      <button v-if="settings.managerUrl" type="button" class="btn" @click="disconnect">
-        Disconnect
-      </button>
+      <span class="text-dim">Read API</span>
+      <input v-model="draft" placeholder="http://host:port" class="field num w-72 max-w-full" />
+      <span class="text-dim">Control</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <input
+          v-model="controlDraft"
+          placeholder="http://host:port"
+          class="field num w-72 max-w-full"
+        />
+        <input
+          v-model="tokenDraft"
+          type="password"
+          autocomplete="off"
+          placeholder="Token"
+          class="field num w-56 max-w-full"
+        />
+        <HelpTip>
+          The manager's control port, and a control token the manager holds for this browser under
+          its own name, for backups to the manager. The token stays in this browser and is in no
+          backup.
+        </HelpTip>
+      </span>
+      <span />
+      <span class="flex flex-wrap gap-2">
+        <button class="btn">Save</button>
+        <button v-if="connected" type="button" class="btn" @click="disconnect">Disconnect</button>
+      </span>
     </form>
     <div
       v-if="manager.link !== 'none' || invalidManagerUrl"
@@ -195,6 +244,26 @@ onMounted(() => {
       <template v-else>
         <span class="text-bad">Not connected</span>
         <span class="text-dim"> · {{ manager.problem }}</span>
+      </template>
+    </div>
+    <div v-if="settings.controlUrl !== ''" class="num border-t border-row px-3 py-1.5 text-dense">
+      <span class="text-dim">Control: </span>
+      <template v-if="invalidControlUrl">
+        <span class="text-bad">Invalid URL</span>
+        <span class="text-dim"> · use http://host:port or https://host:port</span>
+      </template>
+      <span v-else-if="backup.remote.state === 'token'" class="text-warn">No token</span>
+      <span v-else-if="backup.remote.state === 'reading'" class="text-dim">Connecting…</span>
+      <template v-else-if="backup.remote.state === 'on'">
+        <span class="text-good">Connected</span>
+        <span v-if="backup.remote.max !== null" class="text-dim">
+          · a backup takes up to {{ bytes(backup.remote.max) }}
+        </span>
+      </template>
+      <span v-else-if="backup.remote.state === 'refused'" class="text-bad">Token refused</span>
+      <template v-else-if="backup.remote.state === 'failed'">
+        <span class="text-bad">Not connected</span>
+        <span class="text-dim"> · {{ backup.remote.error }}</span>
       </template>
     </div>
   </Panel>
@@ -306,6 +375,41 @@ onMounted(() => {
         </template>
       </span>
 
+      <span class="text-dim">Manager</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <span v-if="backup.remote.state === 'none'" class="text-dim">
+          Set a control URL and token under Manager
+        </span>
+        <template v-else>
+          <button
+            class="btn-sm"
+            :disabled="backup.busy !== '' || backup.remote.state !== 'on'"
+            @click="backup.backUp()"
+          >
+            Back up now
+          </button>
+          <template v-if="backup.remote.state === 'on'">
+            <span v-if="backup.remote.backups[0]" class="num text-dim">
+              Last: {{ clockText(backup.remote.backups[0].at, Date.now()) }} ·
+              {{ backup.remote.backups.length }} kept
+            </span>
+            <span v-else class="text-dim">No backups yet</span>
+          </template>
+          <span v-else-if="backup.remote.state === 'reading'" class="text-dim">Loading…</span>
+          <span v-else-if="backup.remote.state === 'token'" class="text-warn">
+            No token · set it under Manager
+          </span>
+          <template v-else>
+            <span class="text-warn">See Manager</span>
+            <button class="btn-sm" @click="backup.readBackups()">Retry</button>
+          </template>
+          <HelpTip>
+            One zip of this browser's data, sent to the manager's control port on demand and when a
+            tournament finishes in this tab. The manager keeps the newest few for each token.
+          </HelpTip>
+        </template>
+      </span>
+
       <span class="text-dim">Local books</span>
       <label class="flex items-center gap-1.5">
         <input v-model="settings.backupBooks" type="checkbox" class="accent-accent" />
@@ -319,6 +423,42 @@ onMounted(() => {
         Include in backup
         <span class="num text-dim">· {{ bytes(userEngineBytes) }}</span>
       </label>
+    </div>
+    <div
+      v-if="backup.remote.state === 'on' && backup.remote.backups.length > 0"
+      class="max-h-56 overflow-y-auto border-t border-row px-1"
+    >
+      <table class="w-full border-collapse text-dense">
+        <thead>
+          <tr class="sticky top-0 bg-panel text-left text-small text-dim">
+            <th class="th">manager backup</th>
+            <th class="th text-right">size</th>
+            <th class="th w-full" />
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(b, i) in backup.remote.backups"
+            :key="b.name"
+            class="border-b border-row last:border-0"
+          >
+            <td class="num px-2 py-1 whitespace-nowrap">
+              {{ clockText(b.at, Date.now(), true) }}
+              <span v-if="i === 0" class="ml-1.5 text-small text-good">newest</span>
+            </td>
+            <td class="num px-2 py-1 text-right whitespace-nowrap">{{ bytes(b.bytes) }}</td>
+            <td class="px-2 py-1 text-right">
+              <button
+                class="btn-sm"
+                :disabled="backup.busy !== ''"
+                @click="backup.restoreBackup(b)"
+              >
+                Restore…
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
     <p
       v-if="backup.note || backup.busy"
@@ -348,7 +488,8 @@ onMounted(() => {
           Reset settings…
         </button>
         <span class="text-dim">
-          Restores theme, manager URL, controls, templates, anchors, and option presets
+          Restores theme, manager URLs, controls, templates, anchors, and option presets; forgets
+          the control token
         </span>
       </span>
 

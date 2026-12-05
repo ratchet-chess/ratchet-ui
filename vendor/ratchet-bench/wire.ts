@@ -290,6 +290,19 @@ export interface ProducerSpec {
   from: string;
 }
 
+// A client's backups, on the control port only (tools/queue/manager.ts § Backups): opaque zips kept under the
+// name of the control token that sent them. POST /backup sends one as the body, with content-type application/zip;
+// POST /backup-get answers one's bytes.
+
+/** one kept snapshot: its file name, which /backup-get takes, its size, and when it was sent, in ms */
+export interface Backup { name: string; bytes: number; at: number }
+
+/** POST /backups: the holder's snapshots, newest first, and the most bytes one may take, so a client refuses a larger one before it sends */
+export interface Backups { at: number; max: number; backups: Backup[] }
+
+/** POST /backup-get's body */
+export interface BackupGet { name: string }
+
 // The read API: GET only, no token, LAN-wide (tools/queue/manager.ts § The read API). It names hosts by name and
 // holds no address, token or command.
 
