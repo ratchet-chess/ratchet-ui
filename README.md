@@ -79,7 +79,8 @@ engine or a book. A stopped tournament shows the time its games left would take.
 A tournament's standings rank by points, then by Buchholz in a Swiss, then by Sonneborn-Berger, then by head to head
 among the engines still tied, as fastchess-gui does. A bye adds to neither tiebreak. A match's page charts its LLR
 and Elo over the pairs. Search shows each engine's mean depth, seldepth, nodes per second and time a move, which each
-game's record keeps. Copy puts a match's statistics, in OpenBench's stat block, or a tournament's standings on
+game's record keeps; Openings shows each opening's games, White's score and draws, and marks an opening where one engine
+won both games of a pair. Copy puts a match's statistics, in OpenBench's stat block, or a tournament's standings on
 the clipboard as text. PGN downloads the games played so far. A game in Last games opens in Games, found by its
 PGN `Round` tag.
 

@@ -26,6 +26,7 @@ import { useSplit } from '../../ui/split.ts';
 import BundleExportModal from './BundleExportModal.vue';
 import LiveFocusPanel from './LiveFocusPanel.vue';
 import TournamentLivePane from './TournamentLivePane.vue';
+import TournamentOpenings from './TournamentOpenings.vue';
 import TournamentSearch from './TournamentSearch.vue';
 import TournamentStandings from './TournamentStandings.vue';
 import {
@@ -573,6 +574,7 @@ async function copy(): Promise<void> {
         />
 
         <TournamentSearch v-if="!queued" :item="item" />
+        <TournamentOpenings v-if="!queued" :item="item" />
 
         <!-- ── B1 wide focused game inspector right below key stats ──── -->
         <LiveFocusPanel
