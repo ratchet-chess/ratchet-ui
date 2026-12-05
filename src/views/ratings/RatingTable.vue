@@ -9,7 +9,15 @@ import type { RatingList, Row } from '../../ratings/list.ts';
 import { boundMark, losText, POOL_NOTE } from '../../ratings/report.ts';
 import { count, signed } from '../../ui/format.ts';
 
-const props = defineProps<{ list: RatingList; rows: readonly Row[] }>();
+const props = defineProps<{
+  list: RatingList;
+  rows: readonly Row[];
+  /** the engine open in the pane, highlighted; none when rows do not open */
+  selected?: string | null;
+  /** false: rows do not open an engine, as a published list's */
+  opens?: boolean;
+}>();
+const emit = defineEmits<{ select: [name: string] }>();
 
 /** a pool's first row, after the first pool: a divider goes above it */
 const opensPool = (k: number) => k > 0 && props.rows[k]?.pool !== props.rows[k - 1]?.pool;
@@ -105,7 +113,14 @@ const pct = (x: number) => (100 * x).toFixed(1);
           </tr>
           <tr
             class="border-b border-row last:border-b-0 hover:bg-hover"
-            :class="r.anchor && 'bg-selected'"
+            :class="[
+              r.anchor && 'bg-selected',
+              opens && 'cursor-pointer',
+              selected === r.name && 'outline outline-1 -outline-offset-1 outline-accent',
+            ]"
+            :tabindex="opens ? 0 : undefined"
+            @click="opens && emit('select', r.name)"
+            @keydown.enter="opens && emit('select', r.name)"
           >
             <td class="num px-2 py-1 text-right text-faint">{{ place(r) }}</td>
             <td class="max-w-0 px-2 py-1">

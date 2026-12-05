@@ -50,6 +50,46 @@ export interface Filter {
   book?: string | null;
   /** false leaves out the games lost by a forfeit */
   forfeits: boolean;
+  /** engines whose games the fit leaves out, by name after `names` */
+  leftOut?: ReadonlySet<string>;
+  /** PGN names read as another engine's name, as Ordo's synonyms: `Ratchet 0.3.14` → `ratchet-0.3.14` */
+  names?: ReadonlyMap<string, string>;
+}
+
+/**
+ * Each PGN name to the name it ends at, following joins in turn: `a → b` and `b → c` read `a` as
+ * `c`. A join that leads back to its own name is dropped.
+ */
+export function resolveNames(joins: readonly { from: string; to: string }[]): Map<string, string> {
+  const next = new Map(joins.map((j): [string, string] => [j.from, j.to]));
+  const out = new Map<string, string>();
+  for (const from of next.keys()) {
+    const seen = new Set([from]);
+    let at = next.get(from);
+    while (at !== undefined && next.has(at) && !seen.has(at)) {
+      seen.add(at);
+      at = next.get(at);
+    }
+    if (at !== undefined && !seen.has(at)) out.set(from, at);
+  }
+  return out;
+}
+
+/** the sources with each game's players under their joined names; the same sources with none */
+export function named<S extends Source>(
+  sources: readonly S[],
+  names?: ReadonlyMap<string, string>,
+): S[] {
+  if (!names || names.size === 0) return [...sources];
+  const as = (n: string) => names.get(n) ?? n;
+  return sources.map((src) => ({
+    ...src,
+    games: src.games.map((g) =>
+      names.has(g.white) || names.has(g.black)
+        ? { ...g, white: as(g.white), black: as(g.black) }
+        : g,
+    ),
+  }));
 }
 
 /** the default engine Ratings holds fixed, and calibration's CCRL baseline */
@@ -264,8 +304,13 @@ export function rate(
       filter.collections.has(s.id) &&
       (filter.book === undefined || filter.book === null || bookKeyOf(s.book) === filter.book),
   );
-  const games = pairUp(activeSources).filter(
-    (g) => (filter.control === null || g.key === filter.control) && (filter.forfeits || !g.forfeit),
+  const leftOut = filter.leftOut ?? new Set<string>();
+  const games = pairUp(named(activeSources, filter.names)).filter(
+    (g) =>
+      (filter.control === null || g.key === filter.control) &&
+      (filter.forfeits || !g.forfeit) &&
+      !leftOut.has(g.white) &&
+      !leftOut.has(g.black),
   );
   const names: string[] = [];
   const index = new Map<string, number>();

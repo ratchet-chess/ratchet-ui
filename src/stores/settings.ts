@@ -32,6 +32,9 @@ const ANCHOR_KEYS: Record<Rules, { name: string; rating: string; set: string }> 
   },
 };
 const ENGINE_OPTIONS_KEY = 'ratchet-ui.engine-options';
+/** the engines Ratings leaves out of the fit, and the PGN names it reads as another engine's */
+const LEFT_OUT_KEY = 'ratchet-ui.ratings-left-out';
+const NAMES_KEY = 'ratchet-ui.ratings-names';
 
 /** light, dark, or as the system asks */
 export type Theme = 'light' | 'dark' | 'system';
@@ -199,6 +202,38 @@ export interface SettingsFile {
   chess960Anchor: AnchorSetting;
   /** saved UCI option defaults and optional per-side limit, keyed by engine id */
   engineOptions: Record<string, EngineOptionPreset>;
+  /** the engines Ratings leaves out of the fit, by name */
+  ratingsLeftOut: string[];
+  /** PGN names Ratings reads as another engine's name */
+  ratingsNames: NameJoin[];
+}
+
+/** a PGN name Ratings reads as another engine's name */
+export interface NameJoin {
+  from: string;
+  to: string;
+}
+
+/** a list of distinct names that read */
+function namesOf(x: unknown): string[] {
+  return Array.isArray(x)
+    ? [...new Set(x.filter((n): n is string => typeof n === 'string' && n.trim() !== ''))]
+    : [];
+}
+
+/** name joins that read, one per PGN name, none that names itself */
+function joinsOf(x: unknown): NameJoin[] {
+  if (!Array.isArray(x)) return [];
+  const byFrom = new Map<string, NameJoin>();
+  for (const item of x as unknown[]) {
+    if (!isRecord(item)) continue;
+    const { from, to } = item;
+    if (typeof from !== 'string' || typeof to !== 'string') continue;
+    const f = from.trim();
+    const t = to.trim();
+    if (f && t && f !== t) byFrom.set(f, { from: f, to: t });
+  }
+  return [...byFrom.values()];
 }
 
 /** a settings.json read back; what does not read takes its default */
@@ -219,6 +254,8 @@ export function settingsFileOf(x: unknown): SettingsFile {
     anchorSet: anchorSetOf(r.anchorSet),
     chess960Anchor: anchorSettingOf(r.chess960Anchor, DEFAULT_ANCHOR.chess960),
     engineOptions: engineOptionsOf(r.engineOptions),
+    ratingsLeftOut: namesOf(r.ratingsLeftOut),
+    ratingsNames: joinsOf(r.ratingsNames),
   };
 }
 
@@ -369,6 +406,27 @@ export const useSettings = defineStore('settings', () => {
     { deep: true },
   );
 
+  /** the engines Ratings leaves out of the fit */
+  const ratingsLeftOut = ref<string[]>(namesOf(readJson(LEFT_OUT_KEY)));
+  watch(
+    ratingsLeftOut,
+    (l) => {
+      if (l.length === 0) removeStorage(LEFT_OUT_KEY);
+      else writeStorage(LEFT_OUT_KEY, JSON.stringify(l));
+    },
+    { deep: true },
+  );
+  /** PGN names Ratings reads as another engine's */
+  const ratingsNames = ref<NameJoin[]>(joinsOf(readJson(NAMES_KEY)));
+  watch(
+    ratingsNames,
+    (j) => {
+      if (j.length === 0) removeStorage(NAMES_KEY);
+      else writeStorage(NAMES_KEY, JSON.stringify(j));
+    },
+    { deep: true },
+  );
+
   /** the settings as a backup keeps them */
   function file(): SettingsFile {
     // a copy through JSON, which reactive proxies survive and structuredClone refuses
@@ -392,6 +450,8 @@ export const useSettings = defineStore('settings', () => {
             set: anchors.chess960.set.value,
           },
           engineOptions: engineOptions.value,
+          ratingsLeftOut: ratingsLeftOut.value,
+          ratingsNames: ratingsNames.value,
         }),
       ),
     );
@@ -415,6 +475,8 @@ export const useSettings = defineStore('settings', () => {
     anchors.chess960.rating.value = f.chess960Anchor.rating;
     anchors.chess960.set.value = f.chess960Anchor.set;
     engineOptions.value = f.engineOptions;
+    ratingsLeftOut.value = f.ratingsLeftOut;
+    ratingsNames.value = f.ratingsNames;
   }
 
   /** keeps an engine's default options and optional search limit; clears the entry when empty */
@@ -461,6 +523,8 @@ export const useSettings = defineStore('settings', () => {
     backupEngines,
     anchors,
     engineOptions,
+    ratingsLeftOut,
+    ratingsNames,
     file,
     restore,
     reset,

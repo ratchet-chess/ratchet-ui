@@ -95,13 +95,18 @@ list and ratchet-bench's `tools/fit-rating.ts` fit it, and a test pins it to the
 spread of results over color-swapped pairs, so it counts draws and each pair's correlation. Below ten pairs, where that
 spread reads narrow, the wider of it and the model's interval stands. A tournament's game
 numbers give its pairs; in any other collection, two adjacent games with colors swapped are a pair. An engine is known
-by its PGN name. An engine that won or lost every game has no finite rating; as Ordo does, it is
+by its PGN name; Names reads one PGN name as another engine's, before games pair and before the anchor is matched.
+Left out drops an engine's games from the fit, though never an anchor's. Both are settings: they hold for every
+collection and for the ratings Tourneys reads, and a published list ignores them. An engine that won or lost every game has no finite rating; as Ordo does, it is
 fitted out and shown at the floor (`>`) or ceiling (`<`) one draw would give. Engines that never met, through any chain of opponents, form separate pools, and a rating compares
 only within its pool. A single anchor (Stockfish 10 at its CCRL Blitz rating by default) or a rigid-shift anchor set
 fixes its pool's scale. A rigid-shift anchor set shifts the pool so its active anchors average their target ratings;
 every other pool, or an unanchored list, averages 0. Played
 games are a person's, so they are left out until chosen. A forfeit counts as a loss unless a filter leaves it out. An engine's ± is against the anchor, or its pool's average;
-LOS and Head to head read the gap between two engines, from the whole fit. Ratings can also load published lists from
+LOS and Head to head read the gap between two engines, from the whole fit. A row opens its engine's pane: its
+results by opponent, and its rating after each collection it played in, from one fit over that collection and the
+counted ones changed before it; past 16 such collections, the points spread evenly over them. Where the engine was
+outside the anchor's pool, the chart has a gap. Ratings can also load published lists from
 `ratings.json`, built by `bun run consolidate` from verified submission bundles. Each published list holds either a
 WASI pool or a native pool, without downloading full PGN archives.
 

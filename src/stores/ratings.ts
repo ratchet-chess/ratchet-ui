@@ -3,7 +3,14 @@ import { computed, ref, shallowRef, type ComputedRef } from 'vue';
 import type { Rules } from '../chess/game.ts';
 import { gamesPerPair } from '../match/format.ts';
 import { configOf } from '../match/records.ts';
-import { ofRules, rate, type Anchor, type RatingList, type Source } from '../ratings/list.ts';
+import {
+  ofRules,
+  rate,
+  resolveNames,
+  type Anchor,
+  type RatingList,
+  type Source,
+} from '../ratings/list.ts';
 import { scanHeaders, type ScannedGame } from '../ratings/scan.ts';
 import { readText } from '../storage/opfs.ts';
 import { useGames, type Collection } from './games.ts';
@@ -38,6 +45,14 @@ export const useRatings = defineStore('ratings', () => {
         : [];
   }
 
+  /** PGN names read as another engine's, from Settings */
+  const names = computed(() => resolveNames(settings.ratingsNames));
+  /** the engines a rules' fit leaves out; its anchors always count */
+  function leftOutOf(rules: Rules): Set<string> {
+    const anchors = new Set(anchorsOf(rules).map((a) => a.name));
+    return new Set(settings.ratingsLeftOut.filter((n) => !anchors.has(n)));
+  }
+
   /** each rules' collections, with only their games under those rules */
   const byRules = computed<Record<Rules, RatedCollection[]>>(() => ({
     standard: ofRules(collections.value, 'standard'),
@@ -46,13 +61,22 @@ export const useRatings = defineStore('ratings', () => {
   /** whether any collection holds a Chess960 game */
   const hasChess960 = computed(() => byRules.value.chess960.length > 0);
 
-  /** a rules' ratings under the default scope: non-play collections, every control, forfeits counted */
+  /**
+   * a rules' ratings under the default scope: non-play collections, every control, forfeits
+   * counted, with Settings' left-out engines and joined names
+   */
   const defaultOf = (rules: Rules) =>
     computed<RatingList>(() => {
       const nonPlay = byRules.value[rules].filter((c) => c.collection.source !== 'play');
       return rate(
         nonPlay,
-        { collections: new Set(nonPlay.map((c) => c.id)), control: null, forfeits: true },
+        {
+          collections: new Set(nonPlay.map((c) => c.id)),
+          control: null,
+          forfeits: true,
+          leftOut: leftOutOf(rules),
+          names: names.value,
+        },
         anchorsOf(rules),
       );
     });
@@ -156,6 +180,8 @@ export const useRatings = defineStore('ratings', () => {
     byRules,
     hasChess960,
     anchorsOf,
+    leftOutOf,
+    names,
     defaultList,
     rules,
     loading,

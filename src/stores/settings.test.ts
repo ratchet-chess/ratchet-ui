@@ -106,3 +106,20 @@ describe('settingsFileOf', () => {
     });
   });
 });
+
+describe('Ratings’ left-out engines and joined names', () => {
+  it('keeps distinct names, and one join per PGN name that names another engine', () => {
+    const f = settingsFileOf({
+      ratingsLeftOut: ['ratchet-0.3.13', 'ratchet-0.3.13', '', 7],
+      ratingsNames: [
+        { from: 'Ratchet 0.3.14', to: 'ratchet-0.3.14' },
+        { from: ' Ratchet 0.3.14 ', to: 'ratchet-0.3.14b' },
+        { from: 'same', to: 'same' },
+        { from: 'x' },
+      ],
+    });
+    expect(f.ratingsLeftOut).toEqual(['ratchet-0.3.13']);
+    expect(f.ratingsNames).toEqual([{ from: 'Ratchet 0.3.14', to: 'ratchet-0.3.14b' }]);
+    expect(settingsFileOf({})).toMatchObject({ ratingsLeftOut: [], ratingsNames: [] });
+  });
+});

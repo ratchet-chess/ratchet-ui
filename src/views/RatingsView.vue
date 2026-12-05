@@ -3,7 +3,7 @@
  * Ratings: rates engines from local browser Games (tournaments and PGN files) and optionally
  * displays published static `ratings.json` lists (WCRL WASI or native cluster lists) side by side.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../components/HelpTip.vue';
 import PageHeader from '../components/PageHeader.vue';
@@ -20,17 +20,22 @@ import {
   controlsOf,
   rate,
 } from '../ratings/list.ts';
+import { opponentsOf, progressPlan, type ProgressPoint } from '../ratings/progress.ts';
 import { publishedListToRatingList, type PublishedList } from '../ratings/published.ts';
 import { ratingMarkdown, ratingText } from '../ratings/report.ts';
 import { useEngines } from '../stores/engines.ts';
 import { usePublishedRatings } from '../stores/published.ts';
 import { useRatings } from '../stores/ratings.ts';
 import { useSettings } from '../stores/settings.ts';
-import { count } from '../ui/format.ts';
+import { count, signed } from '../ui/format.ts';
+import { useSplit } from '../ui/split.ts';
 import { anchorFooterText, anchorSetSummary } from './ratings/anchor.ts';
 import AnchorPicker from './ratings/AnchorPicker.vue';
 import CollectionPicker from './ratings/CollectionPicker.vue';
+import EnginePane from './ratings/EnginePane.vue';
 import HeadToHeadTable from './ratings/HeadToHeadTable.vue';
+import LeftOutPicker from './ratings/LeftOutPicker.vue';
+import NamesPicker from './ratings/NamesPicker.vue';
 import RatingTable from './ratings/RatingTable.vue';
 
 const engines = useEngines();
@@ -109,11 +114,91 @@ const localList = computed(() =>
       control: ratings.control,
       book: ratings.book,
       forfeits: ratings.forfeits,
+      leftOut: ratings.leftOutOf(ratings.rules),
+      names: ratings.names,
     },
     anchors.value,
   ),
 );
 const setSummary = computed(() => anchorSetSummary(anchor.value.set, localList.value));
+/** the engines the local list shows, and those left out of it */
+const engineNames = computed(() => [
+  ...localList.value.rows.map((r) => r.name),
+  ...settings.ratingsLeftOut,
+]);
+const anchorNames = computed(() => new Set(anchors.value.map((a) => a.name)));
+
+// ── one engine's pane ───────────────────────────────────────────────────────
+/** the engine open beside the list; null for none */
+const selected = ref<string | null>(null);
+watch(activePublished, (p) => {
+  if (p) selected.value = null;
+});
+const split = useSplit();
+const pane = ref<InstanceType<typeof EnginePane> | null>(null);
+/** opens an engine, or closes it again; under the list, the pane scrolls into view */
+async function select(name: string): Promise<void> {
+  selected.value = selected.value === name ? null : name;
+  if (selected.value === null || split.value) return;
+  await nextTick();
+  pane.value?.root?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+const selectedRow = computed(() =>
+  selected.value === null ? undefined : localList.value.rows.find((r) => r.name === selected.value),
+);
+/** the counted collections, oldest change first, as Progress adds them */
+const byDate = computed(() =>
+  counted.value.toSorted((a, b) => a.collection.updated.localeCompare(b.collection.updated)),
+);
+/** what Progress fits: the engine's plan under the page's filters; null with no engine open */
+const plan = computed(() =>
+  selected.value === null
+    ? null
+    : progressPlan(
+        byDate.value,
+        {
+          collections: picked.value,
+          control: ratings.control,
+          book: ratings.book,
+          forfeits: ratings.forfeits,
+          leftOut: ratings.leftOutOf(ratings.rules),
+          names: ratings.names,
+        },
+        anchors.value,
+        selected.value,
+      ),
+);
+/** the points fitted so far; one fit a task, so the page stays responsive as the chart fills */
+const progress = shallowRef<ProgressPoint[]>([]);
+let progressToken = 0;
+watch(
+  plan,
+  async (p) => {
+    const mine = ++progressToken;
+    progress.value = [];
+    if (!p) return;
+    for (let k = 0; k < p.ids.length; k++) {
+      await new Promise((r) => {
+        setTimeout(r, 0);
+      });
+      if (mine !== progressToken) return;
+      progress.value = [...progress.value, p.at(k)];
+    }
+  },
+  { immediate: true },
+);
+const opponents = computed(() =>
+  selected.value === null ? [] : opponentsOf(localList.value.records, selected.value),
+);
+const collectionName = (id: string) =>
+  counted.value.find((c) => c.id === id)?.collection.name ?? id;
+const selectedRating = computed(() => {
+  const r = selectedRow.value;
+  if (!r) return '';
+  const elo =
+    localList.value.anchored && r.pool === 0 ? count(Math.round(r.elo)) : signed(r.elo, 0);
+  return r.anchor && r.error === 0 ? elo : `${elo} ± ${count(Math.round(r.error))}`;
+});
 const anchorPresent = computed(() =>
   anchor.value.set.length > 0
     ? setSummary.value.active.length > 0
@@ -332,6 +417,19 @@ async function copy(markdown: boolean): Promise<void> {
       :picked="picked"
       @set="(ids, on) => ratings.choose(ids, on)"
     />
+    <span class="flex items-center gap-1.5">
+      <LeftOutPicker
+        v-model="settings.ratingsLeftOut"
+        :names="engineNames"
+        :anchors="anchorNames"
+      />
+      <NamesPicker v-model="settings.ratingsNames" :names="engineNames" />
+      <HelpTip
+        >Left out: engines whose games the fit leaves out, as a broken build's. Names: a PGN name
+        read as another engine's, so two names of one engine rate as one. Both hold for every
+        collection and for the ratings Tourneys reads; the anchor always counts.</HelpTip
+      >
+    </span>
     <select v-model="ratings.control" class="field-sm" aria-label="time control">
       <option :value="null">Every control</option>
       <option v-for="[key, n] in controls" :key="key" :value="key">
@@ -454,31 +552,60 @@ async function copy(markdown: boolean): Promise<void> {
   </Panel>
   <template v-else>
     <Tabs v-model="tab" :tabs="viewTabs" />
-    <Panel>
-      <template v-if="tab === 'list'">
-        <RatingTable :list="list" :rows="rows" />
-        <div class="flex flex-wrap gap-x-3 border-t border-line px-2.5 py-1.5 text-small text-dim">
-          <span v-if="query">{{ count(rows.length) }} match “{{ ratings.search.trim() }}”</span>
-          <span v-if="unlisted"
-            >{{ count(unlisted) }} with fewer than {{ count(ratings.minGames) }} games not listed;
-            their games still count</span
+    <div
+      class="grid items-start gap-3"
+      :class="
+        selected !== null && tab === 'list' && !activePublished
+          ? '@split/main:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]'
+          : ''
+      "
+    >
+      <Panel class="min-w-0">
+        <template v-if="tab === 'list'">
+          <RatingTable
+            :list="list"
+            :rows="rows"
+            :selected="selected"
+            :opens="!activePublished"
+            @select="(n) => void select(n)"
+          />
+          <div
+            class="flex flex-wrap gap-x-3 border-t border-line px-2.5 py-1.5 text-small text-dim"
           >
-          <span v-if="!activePublished && mixedBooks" class="inline-flex items-center gap-1">
-            <span>Mixed books ({{ count(books.length) }})</span>
-            <HelpTip>
-              Selected collections use {{ count(books.length) }} different opening books. Filter by
-              book above to isolate one book's draw rate and sharpness.
-            </HelpTip>
-          </span>
-          <span v-if="activePublished && activePublished.contributors" class="num">
-            {{ count(activePublished.contributors) }}
-            {{ activePublished.contributors === 1 ? 'contributor' : 'contributors' }}
-          </span>
-          <span class="flex-1" />
-          <span>{{ activePublished ? publishedAnchorFooter : localAnchorFooter }}</span>
-        </div>
-      </template>
-      <HeadToHeadTable v-else :records="records" />
-    </Panel>
+            <span v-if="query">{{ count(rows.length) }} match “{{ ratings.search.trim() }}”</span>
+            <span v-if="unlisted"
+              >{{ count(unlisted) }} with fewer than {{ count(ratings.minGames) }} games not listed;
+              their games still count</span
+            >
+            <span v-if="!activePublished && mixedBooks" class="inline-flex items-center gap-1">
+              <span>Mixed books ({{ count(books.length) }})</span>
+              <HelpTip>
+                Selected collections use {{ count(books.length) }} different opening books. Filter
+                by book above to isolate one book's draw rate and sharpness.
+              </HelpTip>
+            </span>
+            <span v-if="activePublished && activePublished.contributors" class="num">
+              {{ count(activePublished.contributors) }}
+              {{ activePublished.contributors === 1 ? 'contributor' : 'contributors' }}
+            </span>
+            <span class="flex-1" />
+            <span>{{ activePublished ? publishedAnchorFooter : localAnchorFooter }}</span>
+          </div>
+        </template>
+        <HeadToHeadTable v-else :records="records" />
+      </Panel>
+      <EnginePane
+        v-if="selected !== null && tab === 'list' && !activePublished"
+        ref="pane"
+        :name="selected"
+        :row="selectedRow"
+        :rating="selectedRating"
+        :points="progress"
+        :slots="plan?.ids.length ?? 0"
+        :collection-name="collectionName"
+        :opponents="opponents"
+        @close="selected = null"
+      />
+    </div>
   </template>
 </template>

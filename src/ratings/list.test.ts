@@ -7,9 +7,11 @@ import {
   controlKey,
   controlLabel,
   controlsOf,
+  named,
   ofRules,
   pairUp,
   rate,
+  resolveNames,
   type Source,
 } from './list.ts';
 import type { ScannedGame } from './scan.ts';
@@ -148,6 +150,45 @@ describe('rate', () => {
     expect(b(counted)?.forfeits).toBe(1);
     expect(b(left)?.losses).toBe(1);
     expect(left.games).toBe(counted.games - 1);
+  });
+
+  it('leaves an engine’s games out of the fit', () => {
+    const list = rate(sources, { ...all, leftOut: new Set(['c']) }, null);
+    expect(list.rows.map((r) => r.name).toSorted()).toEqual(['a', 'b', 'x', 'y']);
+    expect(list.rows.find((r) => r.name === 'b')?.games).toBe(4);
+    expect(list.records.some((m) => m.a === 'c' || m.b === 'c')).toBe(false);
+  });
+
+  it('reads joined names as one engine, so its games pair and count together', () => {
+    const split: Source[] = [
+      {
+        id: 'g',
+        per: null,
+        control: null,
+        // a file whose second game names b another way: no pair until the names are joined
+        games: [game('a', 'b', 1), game('B 1.0', 'a', 0.5), game('a', 'b', 0)],
+      },
+    ];
+    const filter = { collections: new Set(['g']), control: null, forfeits: true };
+    expect(rate(split, filter, null).rows).toHaveLength(3);
+    const joined = rate(split, { ...filter, names: new Map([['B 1.0', 'b']]) }, null);
+    expect(joined.rows.map((r) => r.name).toSorted()).toEqual(['a', 'b']);
+    expect(joined.rows.find((r) => r.name === 'b')?.games).toBe(3);
+    // the first two games now pair, colors swapped
+    expect(pairUp(named(split, new Map([['B 1.0', 'b']])))[1]?.pair).toBe(0);
+  });
+
+  it('follows joined names to the last, and drops a join that comes back to itself', () => {
+    const names = resolveNames([
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+      { from: 'x', to: 'y' },
+      { from: 'y', to: 'x' },
+    ]);
+    expect([...names]).toEqual([
+      ['a', 'c'],
+      ['b', 'c'],
+    ]);
   });
 
   it("lists the anchor's pool first, ranked, with LOS only within a pool", () => {
