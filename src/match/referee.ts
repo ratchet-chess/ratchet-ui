@@ -233,10 +233,54 @@ export interface Side {
   name: string;
 }
 
-/** Passive per-side average nodes/s observed across timed moves of a played game. */
+/**
+ * Each side's search in a played game: its average nodes/s over timed moves, and its mean depth,
+ * seldepth and wall time a move over the moves it made.
+ */
 export interface GameSpeed {
   wnps?: number;
   bnps?: number;
+  wdepth?: number;
+  bdepth?: number;
+  wseldepth?: number;
+  bseldepth?: number;
+  wmovems?: number;
+  bmovems?: number;
+}
+
+/** a side's sums over its moves, for the means `GameSpeed` gives */
+interface SearchSums {
+  moves: number;
+  ms: number;
+  depths: number;
+  depth: number;
+  seldepths: number;
+  seldepth: number;
+}
+
+const noSums = (): SearchSums => ({
+  moves: 0,
+  ms: 0,
+  depths: 0,
+  depth: 0,
+  seldepths: 0,
+  seldepth: 0,
+});
+
+/** a mean to one decimal, or none over no sample */
+const mean = (sum: number, n: number): number | undefined =>
+  n > 0 ? Math.round((sum / n) * 10) / 10 : undefined;
+
+/** a side's search means under its keys, leaving out a mean with no sample */
+function searchOf(prefix: 'w' | 'b', s: SearchSums): GameSpeed {
+  const out: Record<string, number> = {};
+  const depth = mean(s.depth, s.depths);
+  const seldepth = mean(s.seldepth, s.seldepths);
+  const movems = s.moves > 0 ? Math.round(s.ms / s.moves) : undefined;
+  if (depth !== undefined) out[`${prefix}depth`] = depth;
+  if (seldepth !== undefined) out[`${prefix}seldepth`] = seldepth;
+  if (movems !== undefined) out[`${prefix}movems`] = movems;
+  return out;
 }
 
 /** Per-move search summary reported to a live observer after each played move. */
@@ -253,7 +297,8 @@ const MIN_SPEED_MS = 20;
 /**
  * Plays an engine game to its end: each side's moves through `engineTurn`, on a clock started for
  * the side to move, with the engines' scores adjudicated if `adjudication` is given.
- * Returns passive per-side average nodes/s observed over non-trivial moves.
+ * Returns each side's search: its passive average nodes/s over non-trivial moves, and its mean
+ * depth, seldepth and time a move.
  */
 export async function playOut(o: {
   game: Game;
@@ -274,11 +319,13 @@ export async function playOut(o: {
     white: { nodes: 0, ms: 0 },
     black: { nodes: 0, ms: 0 },
   };
+  const sums: Record<Color, SearchSums> = { white: noSums(), black: noSums() };
   while (!isOver(game) && o.live()) {
     const color = game.turn;
     const side = sides[color];
     const pliesBefore = game.san.length;
     let turnNodes: number | undefined;
+    const turnStarted = performance.now();
     const info = await engineTurn({
       game,
       color,
@@ -309,6 +356,17 @@ export async function playOut(o: {
         game.adjudicate(verdict, `${sides[opposite(verdict)].name} lost by adjudication`);
     }
     if (moved) {
+      const own = sums[color];
+      own.moves++;
+      own.ms += performance.now() - turnStarted;
+      if (info?.depth !== undefined) {
+        own.depths++;
+        own.depth += info.depth;
+      }
+      if (info?.seldepth !== undefined) {
+        own.seldepths++;
+        own.seldepth += info.seldepth;
+      }
       o.onMove?.({
         color,
         ...(info?.depth !== undefined ? { depth: info.depth } : {}),
@@ -325,5 +383,7 @@ export async function playOut(o: {
   return {
     ...(wnps !== undefined ? { wnps } : {}),
     ...(bnps !== undefined ? { bnps } : {}),
+    ...searchOf('w', sums.white),
+    ...searchOf('b', sums.black),
   };
 }

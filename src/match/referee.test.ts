@@ -132,7 +132,14 @@ describe('the referee', () => {
       go: async (_pos: string, _limits: string, onInfo?: (info: Info) => void) => {
         const move = moves[idx++];
         if (!move) throw new Error('unexpected move');
-        onInfo?.({ depth: 8 + idx, cp: 25 * idx, nodes: 1000 * idx, nps: 500_000, pv: [move] });
+        onInfo?.({
+          depth: 8 + idx,
+          seldepth: 12 + idx,
+          cp: 25 * idx,
+          nodes: 1000 * idx,
+          nps: 500_000,
+          pv: [move],
+        });
         return { move, ponder: undefined };
       },
       stop: () => undefined,
@@ -143,7 +150,7 @@ describe('the referee', () => {
     const reports: MoveReport[] = [];
     let sawClock = false;
 
-    await playOut({
+    const speed = await playOut({
       game,
       sides: {
         white: { engine: makeFake(), name: 'w' },
@@ -172,5 +179,9 @@ describe('the referee', () => {
       { color: 'white', depth: 11, nodes: 3000 },
       { color: 'black', depth: 12, nodes: 4000 },
     ]);
+    // each side's mean depth and seldepth over its two moves, and its time a move
+    expect(speed).toMatchObject({ wdepth: 10, bdepth: 11, wseldepth: 14, bseldepth: 15 });
+    expect(speed.wmovems).toBeGreaterThanOrEqual(0);
+    expect(speed.bmovems).toBeGreaterThanOrEqual(0);
   });
 });

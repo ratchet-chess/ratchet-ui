@@ -8,8 +8,12 @@ import type { EngineHints } from '../engine/meta.ts';
 import { UciEngine } from '../engine/uci.ts';
 import { directorOf, type Director } from './director.ts';
 import { BYE, gameNumber, gamesPerPair, type TournamentConfig } from './format.ts';
-import { forfeitReason, playOut, type Side } from './referee.ts';
+import { forfeitReason, playOut, type GameSpeed, type Side } from './referee.ts';
 import { summarize, type GameRecord, type PairRecord, type Summary } from './summary.ts';
+
+/** a game's search means, without its nodes/s, which only a timed game keeps */
+const searchOnly = ({ wnps: _w, bnps: _b, ...rest }: GameSpeed): Omit<GameSpeed, 'wnps' | 'bnps'> =>
+  rest;
 
 // ── live snapshot types and helpers ────────────────────────────────────────
 
@@ -539,7 +543,7 @@ export class Run {
     const engines: RunnerEngine[] = [];
     /** the side whose engine is starting, which loses the game if it does not start */
     let starting: 'white' | 'black' | null = null;
-    let speed: { wnps?: number; bnps?: number } = {};
+    let speed: GameSpeed = {};
     const makeEngine =
       this.deps.createEngine ?? ((url: string, hints?: EngineHints) => new UciEngine(url, hints));
     const startTimeoutMs = this.deps.startTimeoutMs ?? ENGINE_START_TIMEOUT_MS;
@@ -646,6 +650,7 @@ export class Run {
         ...(timed && speed.wnps !== undefined ? { wnps: speed.wnps } : {}),
         ...(timed && speed.bnps !== undefined ? { bnps: speed.bnps } : {}),
         ms: Math.max(1, Date.now() - started),
+        ...searchOnly(speed),
       };
       try {
         await this.deps.saveGame(record, this.pgn(game, pair, n, white, black));

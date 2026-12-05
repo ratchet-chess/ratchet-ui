@@ -40,6 +40,15 @@ export interface GameRecord {
   bnps?: number;
   /** the game's wall time in milliseconds, from its engines' start to its end */
   ms?: number;
+  /** White's mean depth over its moves, to one decimal, when its engine reported one */
+  wdepth?: number;
+  bdepth?: number;
+  /** White's mean seldepth over its moves, to one decimal, when its engine reported one */
+  wseldepth?: number;
+  bseldepth?: number;
+  /** White's mean wall time a move in milliseconds */
+  wmovems?: number;
+  bmovems?: number;
 }
 
 export interface Standing {

@@ -73,7 +73,7 @@ describe('records', () => {
     expect(gamesOf(text)).toEqual([]);
   });
 
-  it('preserves optional nps and duration fields on game records and ignores invalid values', () => {
+  it('preserves optional nps, duration and search fields on game records and ignores invalid values', () => {
     const text = [
       JSON.stringify({
         pair: 0,
@@ -86,6 +86,10 @@ describe('records', () => {
         wnps: 812_345.4,
         bnps: 650_000,
         ms: 31_250.6,
+        wdepth: 14.26,
+        bseldepth: 21.5,
+        wmovems: 240.4,
+        bdepth: 0,
       }),
       JSON.stringify({
         pair: 0,
@@ -111,6 +115,9 @@ describe('records', () => {
         wnps: 812_345,
         bnps: 650_000,
         ms: 31_251,
+        wdepth: 14.3,
+        bseldepth: 21.5,
+        wmovems: 240,
       },
       {
         pair: 0,

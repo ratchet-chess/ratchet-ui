@@ -178,6 +178,16 @@ function optPos(r: Rec, k: string): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined;
 }
 
+/** a positive number kept to one decimal, as a mean is stored */
+function optMean(r: Rec, k: string): number | undefined {
+  const v = r[k];
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v * 10) / 10 : undefined;
+}
+
+/** the search means a game record may hold, each kept only when present */
+const SEARCH_KEYS = ['wdepth', 'bdepth', 'wseldepth', 'bseldepth'] as const;
+const MOVE_KEYS = ['wmovems', 'bmovems'] as const;
+
 export function gamesOf(text: string | null): GameRecord[] {
   return lines(text, (r) => {
     const result = reqStr(r, 'result');
@@ -186,6 +196,15 @@ export function gamesOf(text: string | null): GameRecord[] {
     const wnps = optPos(r, 'wnps');
     const bnps = optPos(r, 'bnps');
     const ms = optPos(r, 'ms');
+    const search: Partial<GameRecord> = {};
+    for (const k of SEARCH_KEYS) {
+      const v = optMean(r, k);
+      if (v !== undefined) search[k] = v;
+    }
+    for (const k of MOVE_KEYS) {
+      const v = optPos(r, k);
+      if (v !== undefined) search[k] = v;
+    }
     return {
       pair: reqNum(r, 'pair'),
       game: game === 0 ? 0 : 1,
@@ -197,6 +216,7 @@ export function gamesOf(text: string | null): GameRecord[] {
       ...(wnps !== undefined ? { wnps } : {}),
       ...(bnps !== undefined ? { bnps } : {}),
       ...(ms !== undefined ? { ms } : {}),
+      ...search,
     };
   });
 }
