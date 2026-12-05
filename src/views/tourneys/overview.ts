@@ -8,10 +8,19 @@ import { analyzeDrift, driftLines, type DriftReport } from '../../match/drift.ts
 import { gamesPerPair } from '../../match/format.ts';
 import { problemOf, type Problem } from '../../match/referee.ts';
 import type { GameRecord } from '../../match/summary.ts';
-import { inOrder, lacking } from '../../stores/queue.ts';
+import { inOrder, lacking, ready, type Have } from '../../stores/queue.ts';
 import type { Item } from '../../stores/tournaments.ts';
 import { clockText, count, signed, spanText, whenText } from '../../ui/format.ts';
-import { BOUND_MARKS, leftMs, plannedMs, type Estimate } from './estimate.ts';
+import { resolveControl } from '../../chess/clock.ts';
+import {
+  BOUND_MARKS,
+  estimateText,
+  leftMs,
+  likelyMs,
+  plannedMs,
+  type Estimate,
+  type GameLengths,
+} from './estimate.ts';
 import { formatBound, label, planned, roundName } from './show.ts';
 
 export type Group = 'running' | 'queued' | 'stopped' | 'finished';
@@ -362,36 +371,39 @@ function llrLeftMs(i: Item, eta: Eta): number | null {
   return byPace === null || byPace >= eta.ms ? null : byPace;
 }
 
+/** a tournament's time left by its game length, as a stopped one would take it on a resume */
+export const leftOf = (i: Item, lengths: GameLengths): Estimate | null =>
+  leftMs(i.config, i.state.games.length, planned(i), lengths);
+
 /** a run in this tab's time left by its control, until its pace is known */
-const leftByControl = (i: Item): Estimate | null =>
-  i.state.status !== 'running' || i.elsewhere
-    ? null
-    : leftMs(i.config, i.state.games.length, planned(i));
+export const leftByControl = (i: Item, lengths: GameLengths): Estimate | null =>
+  i.state.status !== 'running' || i.elsewhere ? null : leftOf(i, lengths);
 
 /**
  * the time a run in this tab still needs, as its Ends row tells it: an SPRT by its LLR's pace,
  * else by the game pace, else by its control; null without an estimate
  */
-export function runLeftMs(i: Item, now: number): number | null {
+export function runLeftMs(i: Item, now: number, lengths: GameLengths): number | null {
   const eta = etaOf(i, now);
   if (eta) return llrLeftMs(i, eta) ?? eta.ms;
-  const e = leftByControl(i);
-  return e ? Math.min(e.ms, e.likelyMs ?? e.ms) : null;
+  const e = leftByControl(i, lengths);
+  return e ? likelyMs(e) : null;
 }
 
 /**
  * when a run in this tab ends, as clock times: for an SPRT by the LLR's pace and at the latest, else
  * by the game pace; by its control until the pace is known; '' without an estimate
  */
-export function endsText(i: Item, now: number): string {
+export function endsText(i: Item, now: number, lengths: GameLengths): string {
   const eta = etaOf(i, now);
   if (!eta) {
-    const e = leftByControl(i);
+    const e = leftByControl(i, lengths);
     if (!e) return '';
     const at = clockText(now + e.ms, now);
     if (e.likelyMs !== null && e.likelyMs < e.ms)
       return `≈ ${clockText(now + e.likelyMs, now)} by the SPRT's estimate · ${at} at the latest`;
-    return `${BOUND_MARKS[formatBound(i.config.format)]} ${at} by the time control`;
+    const by = e.byPast ? 'by past games' : 'by the time control';
+    return `${BOUND_MARKS[formatBound(i.config.format)]} ${at} ${by}`;
   }
   const at = clockText(now + eta.ms, now);
   const m = i.state.summary.match;
@@ -402,24 +414,83 @@ export function endsText(i: Item, now: number): string {
   return `≈ ${clockText(now + byPace, now)} by the LLR's pace · ${at} at the latest`;
 }
 
+/** when every run ends, each by its time left or its control; null when one has no estimate */
+function runsEndMs(items: readonly Item[], now: number, lengths: GameLengths): number | null {
+  let end = now;
+  for (const i of items.filter((x) => groupOf(x) === 'running')) {
+    const left = runLeftMs(i, now, lengths);
+    if (left === null) return null;
+    end = Math.max(end, now + left);
+  }
+  return end;
+}
+
+/** one queued tournament's start as a clock time, null when it is not known, and its length */
+export interface QueueSlot {
+  start: number | null;
+  estimate: Estimate | null;
+}
+
+/**
+ * when each queued tournament starts: once every run ends, the queue plays them one at a time in
+ * its order, passing over one that lacks an engine or a book, which gets no start. While nothing
+ * runs or the queue is paused, it waits for a Start now, so no start is known.
+ */
+export function queueSlots(
+  items: readonly Item[],
+  now: number,
+  lengths: GameLengths,
+  have: Have,
+  paused: boolean,
+): Map<Item, QueueSlot> {
+  const running = items.some((x) => groupOf(x) === 'running');
+  let at = !paused && running ? runsEndMs(items, now, lengths) : null;
+  const out = new Map<Item, QueueSlot>();
+  for (const i of inOrder(items).filter((x) => groupOf(x) === 'queued')) {
+    const estimate = plannedMs(i.config, lengths);
+    if (!ready(i.config, have)) {
+      out.set(i, { start: null, estimate });
+      continue;
+    }
+    out.set(i, { start: at, estimate });
+    at = at === null || estimate === null ? null : at + likelyMs(estimate);
+  }
+  return out;
+}
+
+/** a queued tournament's times in a row: `starts ≈ 15:40 · ≈ 2 h 10 min`, or its length alone */
+export function slotText(s: QueueSlot, i: Item, now: number): string {
+  const length = s.estimate
+    ? estimateText(s.estimate, i.config.format, resolveControl(i.config.control))
+    : '';
+  if (s.start === null) return length;
+  const starts = `starts ≈ ${clockText(s.start, now)}`;
+  return length ? `${starts} · ${length}` : starts;
+}
+
+/** a tournament's time left as a row tells it, `≈ 3 h left`; '' without an estimate */
+export function leftText(e: Estimate | null, i: Item): string {
+  return e ? estimateText(e, i.config.format, resolveControl(i.config.control), ' left') : '';
+}
+
 /**
  * when a tournament added to the queue now would start: once every run ends, then every queued
- * tournament plays, each by its time left or its control; null when one of them has no estimate
+ * tournament the queue would play, each by its time left or its control; null when one of them
+ * has no estimate
  */
-export function queueStartMs(items: readonly Item[], now: number): number | null {
-  let runs = 0;
-  for (const i of items.filter((x) => groupOf(x) === 'running')) {
-    const left = runLeftMs(i, now);
-    if (left === null) return null;
-    runs = Math.max(runs, left);
+export function queueStartMs(
+  items: readonly Item[],
+  now: number,
+  lengths: GameLengths,
+  have: Have,
+): number | null {
+  let at = runsEndMs(items, now, lengths);
+  for (const i of items.filter((x) => groupOf(x) === 'queued' && ready(x.config, have))) {
+    const e = plannedMs(i.config, lengths);
+    if (at === null || !e) return null;
+    at += likelyMs(e);
   }
-  let queued = 0;
-  for (const i of items.filter((x) => groupOf(x) === 'queued')) {
-    const e = plannedMs(i.config);
-    if (!e) return null;
-    queued += Math.min(e.ms, e.likelyMs ?? e.ms);
-  }
-  return now + runs + queued;
+  return at;
 }
 
 // ── threads ────────────────────────────────────────────────────────────────

@@ -55,15 +55,12 @@ const subModel = computed<RunTypeId>({
   get: () => props.modelValue,
   set: (id) => emit('update:modelValue', id),
 });
-
-const row = 'mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0';
-const label = 'pt-1.5 text-dense text-dim';
 </script>
 
 <template>
   <div>
-    <div :class="row">
-      <span :class="label">Type</span>
+    <div class="form-row">
+      <span class="form-label">Type</span>
       <div class="min-w-0">
         <Segmented v-model="category" :options="RUN_CATEGORIES" />
         <p v-if="subOptions.length === 0" class="mt-1.5 text-small text-dim">
@@ -72,8 +69,8 @@ const label = 'pt-1.5 text-dense text-dim';
       </div>
     </div>
 
-    <div v-if="subOptions.length > 0" :class="row">
-      <span :class="label">Format</span>
+    <div v-if="subOptions.length > 0" class="form-row">
+      <span class="form-label">Format</span>
       <div class="min-w-0">
         <Segmented v-model="subModel" :options="subOptions" />
         <p class="mt-1.5 text-small text-dim">{{ activeSpec.cue }}</p>

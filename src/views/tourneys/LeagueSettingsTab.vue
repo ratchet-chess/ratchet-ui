@@ -134,9 +134,6 @@ async function saveSettings(): Promise<void> {
     saving.value = false;
   }
 }
-
-const formRow = 'mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0';
-const formLabel = 'pt-1.5 text-dense text-dim';
 </script>
 
 <template>
@@ -162,8 +159,8 @@ const formLabel = 'pt-1.5 text-dense text-dim';
       first-section-title="Divisions and slicing"
     >
       <template #field>
-        <div :class="formRow">
-          <span :class="formLabel">Name</span>
+        <div class="form-row">
+          <span class="form-label">Name</span>
           <input v-model="editName" class="field w-full max-w-md" />
         </div>
       </template>

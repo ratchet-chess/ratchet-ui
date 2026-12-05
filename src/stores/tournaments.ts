@@ -14,6 +14,7 @@ import {
   removeFolder,
   writeText,
 } from '../storage/opfs.ts';
+import { lengthsOf } from '../views/tourneys/estimate.ts';
 import { useBooks } from './books.ts';
 import { useEngines } from './engines.ts';
 import { useGames } from './games.ts';
@@ -328,6 +329,10 @@ export const useTournaments = defineStore('tournaments', () => {
 
   /** the queued tournaments in this tab's view, in the queue's order */
   const queue = computed(() => inOrder(items.value));
+  /** this browser's mean game time by control, from every tournament's games, for estimates */
+  const lengths = computed(() =>
+    lengthsOf(items.value.map((i) => ({ control: i.config.control, games: i.state.games }))),
+  );
   /** the runs Pause all stopped, which Resume all resumes; this tab's only, and lost on a reload */
   const paused = ref<string[]>([]);
 
@@ -547,6 +552,7 @@ export const useTournaments = defineStore('tournaments', () => {
 
   return {
     items,
+    lengths,
     error,
     finished,
     load,

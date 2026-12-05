@@ -31,11 +31,16 @@ import {
   etaOf,
   etaText,
   groupOf,
+  leftByControl,
+  leftOf,
+  leftText,
   monthName,
   noticesOf,
   problemsLine,
   problemTotal,
   queueNote,
+  queueSlots,
+  slotText,
   standingText,
   threadBudget,
   type Group,
@@ -231,6 +236,16 @@ async function removeQueued(i: Item): Promise<void> {
   }
 }
 const pausedHere = computed(() => tournaments.paused.length > 0);
+/** each queued tournament's start and length, as the queue would play them */
+const slots = computed(() =>
+  queueSlots(items.value, now.value, tournaments.lengths, served.value, pausedHere.value),
+);
+const slotOf = (i: Item) => {
+  const s = slots.value.get(i);
+  return s ? slotText(s, i, now.value) : '';
+};
+/** a run's time left by its control, until its pace is known */
+const leftBefore = (i: Item) => leftText(leftByControl(i, tournaments.lengths), i);
 const icon = 'btn-sm w-[21px] px-0';
 </script>
 
@@ -376,6 +391,9 @@ const icon = 'btn-sm w-[21px] px-0';
             <span v-if="etaOf(i, clock())" class="num shrink-0 text-small text-dim">{{
               etaText(etaOf(i, clock())!)
             }}</span>
+            <span v-else-if="leftBefore(i)" class="num shrink-0 text-small text-dim">{{
+              leftBefore(i)
+            }}</span>
           </div>
           <ProgressBar class="mt-1.5" size="thick" :parts="bar(i)" />
           <div :class="rowLine">
@@ -487,7 +505,11 @@ const icon = 'btn-sm w-[21px] px-0';
             {{ i.config.entrants.length }} engines · {{ i.config.concurrency }} concurrent</span
           >
           <span class="flex-1" />
-          <span class="shrink-0">{{ plannedText(i) }} games</span>
+          <span class="shrink-0"
+            >{{ plannedText(i) }} games<template v-if="slotOf(i)">
+              · {{ slotOf(i) }}</template
+            ></span
+          >
         </div>
       </div>
       <div v-if="byGroup.queued.length === 0" class="px-3 py-2 text-dim">None queued.</div>
@@ -539,7 +561,12 @@ const icon = 'btn-sm w-[21px] px-0';
           <span v-if="problemTotal(i.state.games) > 0" class="shrink-0 text-bad">{{
             problemsLine(i.state.games)
           }}</span>
-          <span class="shrink-0">{{ progressShort(i) }}</span>
+          <span class="shrink-0"
+            >{{ progressShort(i)
+            }}<template v-if="leftText(leftOf(i, tournaments.lengths), i)">
+              · {{ leftText(leftOf(i, tournaments.lengths), i) }}</template
+            ></span
+          >
         </div>
       </div>
       <div v-if="byGroup.stopped.length === 0" class="px-3 py-2 text-dim">None stopped.</div>

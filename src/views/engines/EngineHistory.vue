@@ -56,11 +56,7 @@ const stripColCount = computed(
 );
 
 const stripColsClass = computed(() =>
-  stripColCount.value >= 3
-    ? 'wide:grid-cols-3'
-    : stripColCount.value === 2
-      ? 'wide:grid-cols-2'
-      : '',
+  stripColCount.value >= 3 ? '@xl:grid-cols-3' : stripColCount.value === 2 ? '@md:grid-cols-2' : '',
 );
 </script>
 
@@ -91,7 +87,7 @@ const stripColsClass = computed(() =>
       </span>
     </div>
 
-    <div v-if="expanded" class="px-3 py-2.5 text-dense">
+    <div v-if="expanded" class="@container px-3 py-2.5 text-dense">
       <p class="mb-2.5 text-text">{{ meta.blurb }}</p>
 
       <div

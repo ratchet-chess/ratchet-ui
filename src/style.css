@@ -63,7 +63,11 @@
   --font-sans:
     'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  /* the app shell's switch: the icon bar moves from the top to the side */
   --breakpoint-wide: 1100px;
+  /* a page's list|detail split, by main's width: a 1100 px window less the icon bar, padding and a
+     scrollbar; ui/split.ts reads it too */
+  --container-split: 960px;
 }
 
 @layer base {
@@ -197,4 +201,15 @@
 }
 @utility row {
   @apply cursor-pointer border-b border-row last:border-b-0 hover:bg-hover;
+}
+
+/* a setup form: a section of rows, a row of label and field, and the label with its help at the right */
+@utility form-section {
+  @apply border-b border-row px-3.5 py-3 last:border-b-0;
+}
+@utility form-row {
+  @apply mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0;
+}
+@utility form-label {
+  @apply flex items-center justify-between gap-2 pt-1.5 text-dense text-dim;
 }

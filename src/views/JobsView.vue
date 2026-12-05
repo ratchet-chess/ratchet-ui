@@ -107,9 +107,9 @@ const openRun = computed(() => {
 
   <div
     v-else-if="manager.readAt !== null"
-    class="grid gap-3.5 wide:grid-cols-[minmax(300px,380px)_1fr]"
+    class="grid gap-3.5 @split/main:grid-cols-[minmax(300px,380px)_1fr]"
   >
-    <div class="hidden wide:block">
+    <div class="hidden @split/main:block">
       <Panel>
         <template v-for="g in groups" :key="g.name">
           <div
@@ -153,7 +153,7 @@ const openRun = computed(() => {
       :now="now"
     />
     <div v-else>
-      <RouterLink to="/jobs" class="mb-2 inline-block text-dense text-accent wide:hidden"
+      <RouterLink to="/jobs" class="mb-2 inline-block text-dense text-accent @split/main:hidden"
         >‹ Jobs</RouterLink
       >
       <div class="text-dense text-dim">

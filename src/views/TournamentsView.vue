@@ -197,21 +197,21 @@ const pauseAction = computed<'pause' | 'resume' | ''>(() => {
   <div
     v-else
     class="relative grid gap-3.5"
-    :class="liveOpen ? '' : 'wide:grid-cols-[minmax(300px,380px)_1fr]'"
+    :class="liveOpen ? '' : '@split/main:grid-cols-[minmax(300px,380px)_1fr]'"
   >
-    <!-- Folded list drawer overlay when Live is open on wide viewports -->
+    <!-- Folded list drawer overlay when Live is open on a wide page -->
     <div
       v-if="liveOpen && listDrawerOpen"
-      class="fixed inset-0 z-30 hidden wide:block"
+      class="fixed inset-0 z-30 hidden @split/main:block"
       @click="listDrawerOpen = false"
     />
     <div
       :class="
         liveOpen
           ? listDrawerOpen
-            ? 'absolute top-10 left-0 z-40 hidden max-h-[75dvh] w-80 overflow-auto rounded-md shadow-xl wide:block [&>section]:mb-0'
+            ? 'absolute top-10 left-0 z-40 hidden max-h-[75dvh] w-80 overflow-auto rounded-md shadow-xl @split/main:block [&>section]:mb-0'
             : 'hidden'
-          : 'hidden wide:block'
+          : 'hidden @split/main:block'
       "
     >
       <Panel>

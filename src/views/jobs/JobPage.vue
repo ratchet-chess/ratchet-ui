@@ -95,7 +95,7 @@ const showWaits = computed(() => hosts.value.some((h) => (waits.value.get(h.host
 
 <template>
   <div class="@container min-w-0">
-    <RouterLink to="/jobs" class="mb-2 inline-block text-dense text-accent wide:hidden"
+    <RouterLink to="/jobs" class="mb-2 inline-block text-dense text-accent @split/main:hidden"
       >‹ Jobs</RouterLink
     >
     <div v-if="run" class="mb-3 rounded-md border border-line bg-panel px-3 py-2">

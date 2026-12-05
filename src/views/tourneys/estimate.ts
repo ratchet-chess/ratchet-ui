@@ -1,6 +1,7 @@
 /**
- * How long a tournament takes by its time control, before its pace is known: fastchess-gui's
- * length of a game, played in the steps its format allows at the tournament's concurrency.
+ * How long a tournament takes by its time control, before its pace is known: a game's length,
+ * played in the steps its format allows at the tournament's concurrency. A game's length is this
+ * browser's mean under the control once it has enough games, else fastchess-gui's.
  */
 import { resolveControl, type TimeControl } from '../../chess/clock.ts';
 import {
@@ -9,7 +10,9 @@ import {
   type Format,
   type TournamentConfig,
 } from '../../match/format.ts';
+import { problemOf } from '../../match/referee.ts';
 import { sprtGames } from '../../match/stats.ts';
+import type { GameRecord } from '../../match/summary.ts';
 import { spanText } from '../../ui/format.ts';
 import { formatBound } from './show.ts';
 
@@ -26,6 +29,47 @@ export function gameMs(tc: TimeControl): number | null {
   if (tc.kind === 'moves') return (2 * tc.periodMs * MOVES_A_SIDE) / tc.moves;
   if (tc.kind === 'movetime') return 2 * MOVES_A_SIDE * tc.ms;
   return null;
+}
+
+/** the games of one control this browser needs before their mean replaces fastchess-gui's length */
+export const PAST_GAMES = 20;
+
+/** this browser's mean game time by control label, for each control with `PAST_GAMES` games */
+export type GameLengths = ReadonlyMap<string, number>;
+
+/**
+ * the mean wall time of the finished games under each control, by its resolved label. A game that
+ * ended for an illegal move, no move or a failed engine is left out, since it says nothing about
+ * the control's length; a game lost on time ran its course and counts.
+ */
+export function lengthsOf(
+  runs: Iterable<{ control: string; games: readonly GameRecord[] }>,
+): GameLengths {
+  const sums = new Map<string, { ms: number; n: number }>();
+  for (const r of runs) {
+    const label = resolveControl(r.control)?.label;
+    if (!label) continue;
+    for (const g of r.games) {
+      if (g.ms === undefined || !(g.ms > 0)) continue;
+      const p = problemOf(g.reason);
+      if (p !== null && p !== 'time') continue;
+      const s = sums.get(label) ?? { ms: 0, n: 0 };
+      s.ms += g.ms;
+      s.n += 1;
+      sums.set(label, s);
+    }
+  }
+  const out = new Map<string, number>();
+  for (const [label, s] of sums) if (s.n >= PAST_GAMES) out.set(label, s.ms / s.n);
+  return out;
+}
+
+/** a game's length under a control: this browser's mean when it has one, else fastchess-gui's */
+function lengthOf(tc: TimeControl, lengths: GameLengths): { ms: number; byPast: boolean } | null {
+  const past = lengths.get(tc.label);
+  if (past !== undefined) return { ms: past, byPast: true };
+  const ms = gameMs(tc);
+  return ms === null ? null : { ms, byPast: false };
 }
 
 /** `n` steps of `games` each; none when `n` is not a whole count, as in a config typed in part */
@@ -62,12 +106,17 @@ export function stepsOf(f: Format, entrants: number, paired: boolean): number[] 
   return [plannedGames(f, n, paired)];
 }
 
-/** a tournament's length by its control; null under nodes or depth a move, or with no game */
+/**
+ * a tournament's length by its game length; null under nodes or depth a move with too few past
+ * games, or with no game
+ */
 export interface Estimate {
   /** the planned games' time: the most for an SPRT, placement or multi-elim, the least for a knockout */
   ms: number;
   /** an SPRT's time at the games it takes about with the true nElo on a bound; null for another format */
   likelyMs: number | null;
+  /** true when the game length is this browser's mean under the control, not fastchess-gui's */
+  byPast: boolean;
 }
 
 type Setup = Pick<TournamentConfig, 'format' | 'entrants' | 'paired' | 'concurrency' | 'control'>;
@@ -84,21 +133,22 @@ function likelyGames(c: Setup): number | null {
 const timeOf = (steps: readonly number[], concurrency: number, game: number): number =>
   steps.reduce((t, s) => t + Math.ceil(s / Math.max(1, concurrency)) * game, 0);
 
-/** the time a setup takes by its control, at its concurrency */
-export function plannedMs(c: Setup): Estimate | null {
+/** the time a setup takes by its game length, at its concurrency */
+export function plannedMs(c: Setup, lengths: GameLengths): Estimate | null {
   const tc = resolveControl(c.control);
-  const game = tc ? gameMs(tc) : null;
+  const length = tc ? lengthOf(tc, lengths) : null;
   const steps = stepsOf(c.format, c.entrants.length, c.paired);
   if (
-    game === null ||
+    length === null ||
     !(Number.isInteger(c.concurrency) && c.concurrency >= 1) ||
     !steps.some((s) => s > 0)
   )
     return null;
   const likely = likelyGames(c);
   return {
-    ms: timeOf(steps, c.concurrency, game),
-    likelyMs: likely === null ? null : timeOf([likely], c.concurrency, game),
+    ms: timeOf(steps, c.concurrency, length.ms),
+    likelyMs: likely === null ? null : timeOf([likely], c.concurrency, length.ms),
+    byPast: length.byPast,
   };
 }
 
@@ -107,8 +157,13 @@ export function plannedMs(c: Setup): Estimate | null {
  * left, with `planned` its games as they stand now and `done` those played; an SPRT past its
  * estimated games has only its cap's time
  */
-export function leftMs(c: Setup, done: number, planned: number): Estimate | null {
-  const e = plannedMs(c);
+export function leftMs(
+  c: Setup,
+  done: number,
+  planned: number,
+  lengths: GameLengths,
+): Estimate | null {
+  const e = plannedMs(c, lengths);
   const total = plannedGames(c.format, c.entrants.length, c.paired);
   if (!e || total <= 0) return null;
   const likely = likelyGames(c);
@@ -118,14 +173,24 @@ export function leftMs(c: Setup, done: number, planned: number): Estimate | null
       e.likelyMs === null || likely === null || likely <= done
         ? null
         : (e.likelyMs * Math.max(0, likely - done)) / likely,
+    byPast: e.byPast,
   };
 }
 
 /** the mark of a format's estimate: about, at most, or at least, as its games count */
 export const BOUND_MARKS = { exact: '≈', max: '≤', min: '≥' } as const;
 
-/** a setup's time as its summary shows it: `≈ 4 min`, or an SPRT's `≈ 33 h · ≤ 2 d 18 h` */
-export function estimateText(e: Estimate, f: Format): string {
-  const most = `${BOUND_MARKS[formatBound(f)]} ${spanText(e.ms)}`;
-  return e.likelyMs === null || e.likelyMs >= e.ms ? most : `≈ ${spanText(e.likelyMs)} · ${most}`;
+/**
+ * a setup's time as its summary shows it: `≈ 4 min`, or an SPRT's `≈ 33 h · ≤ 2 d 18 h`, with
+ * `tail` after each figure (` left`); a control with no clock says it is `by past games`, since its
+ * length rests on the engines and the machine
+ */
+export function estimateText(e: Estimate, f: Format, tc: TimeControl | null, tail = ''): string {
+  const most = `${BOUND_MARKS[formatBound(f)]} ${spanText(e.ms)}${tail}`;
+  const text =
+    e.likelyMs === null || e.likelyMs >= e.ms ? most : `≈ ${spanText(e.likelyMs)}${tail} · ${most}`;
+  return tc !== null && gameMs(tc) === null ? `${text} by past games` : text;
 }
+
+/** the time an estimate gives: an SPRT's at its estimated games, else its planned games' */
+export const likelyMs = (e: Estimate): number => Math.min(e.ms, e.likelyMs ?? e.ms);

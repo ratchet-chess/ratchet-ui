@@ -108,20 +108,16 @@ function setRuleBook(idx: number, book: string): void {
   emit('booksEdited');
 }
 
-const section = 'border-b border-row px-3.5 py-3 last:border-b-0';
 const sectionTitle = 'subhead mb-2.5';
-const row = 'mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0';
-const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-dim';
-const terse = 'text-dense text-dim';
 </script>
 
 <template>
   <!-- ── field & slicing ─────────────────────────────────────────────────── -->
-  <div :class="section">
+  <div class="form-section">
     <div :class="sectionTitle">{{ props.firstSectionTitle }}</div>
     <slot name="field" />
-    <div v-if="props.showLatestPerFamily" :class="row">
-      <span :class="label"
+    <div v-if="props.showLatestPerFamily" class="form-row">
+      <span class="form-label"
         >Family filter
         <HelpTip>
           When slicing or re-slicing, keep only the latest version of each engine family.
@@ -132,8 +128,8 @@ const terse = 'text-dense text-dim';
         <span :class="latestPerFamily ? 'text-text' : 'text-dim'">Latest version per family</span>
       </label>
     </div>
-    <div :class="row">
-      <span :class="label"
+    <div class="form-row">
+      <span class="form-label"
         >Target size
         <HelpTip>
           Target headcount per division. Divisions stay balanced around this count rather than fixed
@@ -147,7 +143,7 @@ const terse = 'text-dense text-dim';
           min="2"
           class="field num no-spin w-20 text-right"
         />
-        <span :class="terse">
+        <span class="text-dense text-dim">
           engines per division
           <template v-if="props.divisionCount > 0">
             (<span class="num">{{ count(props.divisionCount) }}</span>
@@ -156,8 +152,8 @@ const terse = 'text-dense text-dim';
         </span>
       </span>
     </div>
-    <div :class="row">
-      <span :class="label">Cycles</span>
+    <div class="form-row">
+      <span class="form-label">Cycles</span>
       <span class="flex flex-wrap items-center gap-2">
         <input
           v-model.number="cycles"
@@ -165,16 +161,16 @@ const terse = 'text-dense text-dim';
           min="1"
           class="field num no-spin w-20 text-right"
         />
-        <span :class="terse">round robin cycles per division</span>
+        <span class="text-dense text-dim">round robin cycles per division</span>
       </span>
     </div>
   </div>
 
   <!-- ── seams & seasons ─────────────────────────────────────────────────── -->
-  <div :class="section">
+  <div class="form-section">
     <div :class="sectionTitle">Seams and seasons</div>
-    <div :class="row">
-      <span :class="label"
+    <div class="form-row">
+      <span class="form-label"
         >Seam link
         <HelpTip>
           How adjacent divisions connect into one rating pool. Boundary playoffs run small gauntlets
@@ -191,7 +187,7 @@ const terse = 'text-dense text-dim';
             min="1"
             class="field num no-spin w-16 text-right"
           />
-          <span :class="terse">
+          <span class="text-dense text-dim">
             {{ seamKind === 'playoff' ? 'engines per side' : 'overlapping engines' }}
           </span>
           <template v-if="seamKind === 'playoff'">
@@ -201,13 +197,13 @@ const terse = 'text-dense text-dim';
               min="1"
               class="field num no-spin w-16 text-right"
             />
-            <span :class="terse">pairs per playoff pairing</span>
+            <span class="text-dense text-dim">pairs per playoff pairing</span>
           </template>
         </div>
       </div>
     </div>
-    <div :class="row">
-      <span :class="label"
+    <div class="form-row">
+      <span class="form-label"
         >Next season
         <HelpTip>
           Promotion/relegation moves top and bottom engines (or boundary playoff winners) between
@@ -224,14 +220,16 @@ const terse = 'text-dense text-dim';
             min="1"
             class="field num no-spin w-16 text-right"
           />
-          <span :class="terse">direct movers per seam (when no playoff is played)</span>
+          <span class="text-dense text-dim"
+            >direct movers per seam (when no playoff is played)</span
+          >
         </div>
       </div>
     </div>
   </div>
 
   <!-- ── opening books by Elo band ───────────────────────────────────────── -->
-  <div :class="section">
+  <div class="form-section">
     <template v-if="rules === 'chess960'">
       <div class="subhead mb-2.5">Opening books by Elo band</div>
       <div class="text-dense text-dim">
@@ -300,10 +298,10 @@ const terse = 'text-dense text-dim';
   </div>
 
   <!-- ── game settings ───────────────────────────────────────────────────── -->
-  <div :class="section">
+  <div class="form-section">
     <div :class="sectionTitle">How each game is played</div>
-    <div :class="row">
-      <span :class="label"
+    <div class="form-row">
+      <span class="form-label"
         >Rules
         <HelpTip>
           A <b>Chess960</b> league seeds from the Chess960 Ratings pool and plays the 960 starts.
@@ -318,15 +316,15 @@ const terse = 'text-dense text-dim';
         <Chess960Notice :lacks="props.lacks960" action="Create" />
       </div>
     </div>
-    <div :class="row">
-      <span :class="label">Time</span>
+    <div class="form-row">
+      <span class="form-label">Time</span>
       <div class="min-w-0">
         <ControlPicker v-model="control" :concurrency="safeConcurrency" />
         <NodesControlNotice :control="control" :entrants="props.entrants" />
       </div>
     </div>
-    <div :class="row">
-      <span :class="label"
+    <div class="form-row">
+      <span class="form-label"
         >Colors
         <HelpTip>
           <b>On</b>: each opening twice with colors swapped (a <b>pair</b>), canceling opening bias
@@ -342,8 +340,8 @@ const terse = 'text-dense text-dim';
         }}</span>
       </label>
     </div>
-    <div :class="row">
-      <span :class="label"
+    <div class="form-row">
+      <span class="form-label"
         >Adjudication
         <HelpTip>
           <b>Draw</b>: from move 40, after 8 consecutive moves within 10 cp. <b>Resign</b>: after 3
@@ -352,8 +350,8 @@ const terse = 'text-dense text-dim';
       >
       <Segmented v-model="adjudication" :options="ADJUDICATION_OPTIONS" />
     </div>
-    <div :class="row">
-      <span :class="label">Concurrent</span>
+    <div class="form-row">
+      <span class="form-label">Concurrent</span>
       <span class="flex items-center gap-2">
         <input
           v-model.number="concurrency"
@@ -362,7 +360,7 @@ const terse = 'text-dense text-dim';
           class="field num no-spin w-20 text-right"
           @input="emit('concurrencyEdited')"
         />
-        <span class="num" :class="terse">of {{ hardwareThreads }} threads</span>
+        <span class="num text-dense text-dim">of {{ hardwareThreads }} threads</span>
       </span>
     </div>
   </div>

@@ -20,13 +20,22 @@ import { pointsOf, type GameRecord, type PairRecord } from '../../match/summary.
 import { useGames } from '../../stores/games.ts';
 import { lacking } from '../../stores/queue.ts';
 import { collectionOf, useTournaments, type Item } from '../../stores/tournaments.ts';
-import { count, halves, sentence, thousands, whenText } from '../../ui/format.ts';
+import { clockText, count, halves, sentence, thousands, whenText } from '../../ui/format.ts';
 import { clampPage, pageCount, slicePage } from '../../ui/page.ts';
+import { useSplit } from '../../ui/split.ts';
 import BundleExportModal from './BundleExportModal.vue';
 import LiveFocusPanel from './LiveFocusPanel.vue';
 import TournamentLivePane from './TournamentLivePane.vue';
 import TournamentStandings from './TournamentStandings.vue';
-import { endsText, problemsLine, queuePlace } from './overview.ts';
+import {
+  endsText,
+  groupOf,
+  leftOf,
+  problemsLine,
+  queuePlace,
+  queueSlots,
+  slotText,
+} from './overview.ts';
 import { useServed } from './served.ts';
 import { formatText, label, progress, roundName, statusClass, statusText } from './show.ts';
 import { useLiveGames } from './useLiveGames.ts';
@@ -49,13 +58,8 @@ const emit = defineEmits<{
 const tournaments = useTournaments();
 const router = useRouter();
 
-/** stays in lockstep with Tailwind's `wide:` breakpoint (1100 px) */
-const WIDE_QUERY = '(min-width: 1100px)';
-const isWide = ref(typeof window !== 'undefined' ? window.matchMedia(WIDE_QUERY).matches : true);
-let mql: MediaQueryList | undefined;
-const onWideChange = (e: MediaQueryListEvent) => {
-  isWide.value = e.matches;
-};
+/** the list|detail split's measure, so this page's wide layout switches with TournamentsView's grid */
+const isWide = useSplit();
 
 /** the clock the end estimate reads, moved on every few seconds */
 const now = ref(Date.now());
@@ -63,16 +67,10 @@ let ticker: ReturnType<typeof setInterval> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 onMounted(() => {
   ticker = setInterval(() => (now.value = Date.now()), 10_000);
-  if (typeof window !== 'undefined') {
-    mql = window.matchMedia(WIDE_QUERY);
-    isWide.value = mql.matches;
-    mql.addEventListener('change', onWideChange);
-  }
 });
 onBeforeUnmount(() => {
   clearInterval(ticker);
   clearTimeout(noticeTimer);
-  mql?.removeEventListener('change', onWideChange);
 });
 
 /** a knockout's bracket, round by round */
@@ -86,6 +84,16 @@ const bracketRounds = computed(() => {
 const idle = (i: Item) => !tournaments.running(i.config.id) && !i.elsewhere;
 
 /** where a queued tournament stands in the queue; null once it runs */
+/** a queued tournament's start and length, as the queue would play it */
+const slot = computed(() => {
+  if (props.item.queued === null) return null;
+  const paused = tournaments.paused.length > 0;
+  return (
+    queueSlots(tournaments.items, now.value, tournaments.lengths, served.value, paused).get(
+      props.item,
+    ) ?? null
+  );
+});
 const queued = computed(() =>
   props.item.queued !== null && statusText(props.item) === 'Queued'
     ? queuePlace(props.item, tournaments.items, tournaments.paused.length > 0)
@@ -191,8 +199,11 @@ const setupRows = computed<[string, string][]>(() => {
     ['Games', progress(i)],
     ['Created', whenText(c.created, now.value)],
   ];
-  const ends = endsText(i, Math.max(now.value, Date.now()));
+  const ends = endsText(i, Math.max(now.value, Date.now()), tournaments.lengths);
+  const rest = groupOf(i) === 'stopped' ? leftOf(i, tournaments.lengths) : null;
+  const left = rest ? slotText({ start: null, estimate: rest }, i, now.value) : '';
   if (ends) rows.push(['Ends', ends]);
+  else if (left) rows.push(['Left', left]);
   else if (i.endedAt && statusText(i) !== 'Running')
     rows.push([i.ended === 'done' ? 'Ended' : 'Stopped', whenText(i.endedAt, now.value)]);
   return rows;
@@ -365,7 +376,9 @@ async function copy(): Promise<void> {
 
 <template>
   <div class="@container">
-    <RouterLink to="/tournaments" class="mb-2 inline-block text-dense text-accent wide:hidden"
+    <RouterLink
+      to="/tournaments"
+      class="mb-2 inline-block text-dense text-accent @split/main:hidden"
       >‹ Tourneys</RouterLink
     >
     <!-- ── header and actions ─────────────────────────────────────────── -->
@@ -535,7 +548,18 @@ async function copy(): Promise<void> {
             <dt class="text-dim">Place</dt>
             <dd class="num">{{ queued.place }} of {{ queued.of }}</dd>
             <dt class="text-dim">Starts</dt>
-            <dd>{{ queued.starts }}</dd>
+            <dd>
+              <span v-if="slot?.start != null" class="num"
+                >≈ {{ clockText(slot.start, now) }} ·
+              </span>
+              {{ queued.starts }}
+            </dd>
+            <template v-if="slot?.estimate">
+              <dt class="text-dim">Duration</dt>
+              <dd class="num">
+                {{ slotText({ start: null, estimate: slot.estimate }, item, now) }}
+              </dd>
+            </template>
             <dt class="text-dim">Queued</dt>
             <dd class="num">{{ whenText(item.config.created, now) }}</dd>
           </dl>

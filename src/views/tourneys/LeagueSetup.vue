@@ -34,8 +34,9 @@ import { useEngines } from '../../stores/engines.ts';
 import { standingsNamesOf, useLeagues } from '../../stores/leagues.ts';
 import { useRatings } from '../../stores/ratings.ts';
 import { useTournaments } from '../../stores/tournaments.ts';
-import { count, signed } from '../../ui/format.ts';
+import { count, signed, spanText } from '../../ui/format.ts';
 import DivisionWarnings from './DivisionWarnings.vue';
+import { gameMs, plannedMs } from './estimate.ts';
 import EnginePicker from './EnginePicker.vue';
 import LeagueConfigFields from './LeagueConfigFields.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
@@ -298,6 +299,27 @@ const divisionGames = (entrants: number) =>
 const totalSeasonGames = computed(() =>
   previewPlans.value.reduce((t, p) => t + divisionGames(p.entrants.length), 0),
 );
+/** the season's time, its divisions played one after another as the queue plays them */
+const seasonTime = computed(() => {
+  let ms = 0;
+  for (const p of previewPlans.value) {
+    const e = plannedMs(
+      {
+        format: { kind: 'roundrobin', cycles: posInt(cycles.value) ? cycles.value : 1 },
+        entrants: p.entrants,
+        paired: paired.value,
+        concurrency: concurrency.value,
+        control: control.value,
+      },
+      tournaments.lengths,
+    );
+    if (!e) return '';
+    ms += e.ms;
+  }
+  if (ms === 0) return '';
+  const tc = resolveControl(control.value);
+  return `≈ ${spanText(ms)}${tc && gameMs(tc) === null ? ' by past games' : ''}`;
+});
 const defaultName = computed(() =>
   previewPlans.value.length > 0
     ? `League (${effectiveEntries.value.length} engines)`
@@ -377,9 +399,6 @@ async function submit(queueNow: boolean): Promise<void> {
     saving.value = false;
   }
 }
-
-const row = 'mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0';
-const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-dim';
 </script>
 
 <template>
@@ -440,12 +459,12 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
                 Use browser Ratings instead
               </button>
             </div>
-            <div :class="row">
-              <span :class="label">Name</span>
+            <div class="form-row">
+              <span class="form-label">Name</span>
               <input v-model="name" :placeholder="defaultName" class="field w-full max-w-md" />
             </div>
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >Engines
                 <HelpTip>
                   <template v-if="c960">
@@ -496,7 +515,11 @@ const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-di
           class="flex items-baseline justify-between gap-2 rounded-t-md border-b border-line bg-panel2 px-3 py-2"
         >
           <span class="subhead">Season 1 preview</span>
-          <span class="num text-small text-dim">{{ count(totalSeasonGames) }} games</span>
+          <span class="num text-small text-dim"
+            >{{ count(totalSeasonGames) }} games<template v-if="seasonTime">
+              · {{ seasonTime }}</template
+            ></span
+          >
         </div>
         <div class="flex flex-col gap-2.5 p-3">
           <div v-if="previewPlans.length === 0" class="text-dense text-dim">

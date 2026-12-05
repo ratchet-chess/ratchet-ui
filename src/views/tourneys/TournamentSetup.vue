@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router';
 import HelpTip from '../../components/HelpTip.vue';
 import OpeningSelect from '../../components/OpeningSelect.vue';
 import Segmented from '../../components/Segmented.vue';
+import { resolveControl } from '../../chess/clock.ts';
 import { RULES_OPTIONS, type Rules } from '../../chess/game.ts';
 import { lacking960 } from '../../engine/cache.ts';
 import { ratingsByEngine } from '../../engine/filter.ts';
@@ -34,6 +35,7 @@ import PlacementLadderEditor from './PlacementLadderEditor.vue';
 import RunTypeSelector from './RunTypeSelector.vue';
 import { estimateText, plannedMs } from './estimate.ts';
 import { groupOf, queueStartMs } from './overview.ts';
+import { useServed } from './served.ts';
 import { isFormatKind, type RunTypeId } from './runTypes.ts';
 import {
   ADJUDICATION_OPTIONS,
@@ -57,6 +59,7 @@ import {
 import { chess960Block, cloneName, formatShort, gamesBoundText } from './show.ts';
 
 const tournaments = useTournaments();
+const served = useServed();
 const engines = useEngines();
 const books = useBooks();
 const ratings = useRatings();
@@ -318,7 +321,7 @@ const queueHint = computed(() => {
   const running = tournaments.items.filter((i) => groupOf(i) === 'running').length;
   const place = tournaments.queue.filter((i) => groupOf(i) === 'queued').length + 1;
   if (running > 0) {
-    const at = queueStartMs(tournaments.items, now.value);
+    const at = queueStartMs(tournaments.items, now.value, tournaments.lengths, served.value);
     return at === null
       ? `#${place} in queue · starts after ${running === 1 ? 'the run ends' : `${running} runs end`}`
       : `#${place} in queue · starts ≈ ${clockText(at, now.value)}`;
@@ -331,29 +334,30 @@ const queueHint = computed(() => {
 // ── the summary ────────────────────────────────────────────────────────────
 const formatSummary = computed(() => formatShort(format.value));
 const gamesBound = computed(() => gamesBoundText(format.value));
-/** the setup's time by its control; none under nodes or depth a move */
+/** the setup's time by its game length; none under nodes or depth a move without past games */
 const duration = computed(() => {
-  const e = plannedMs({
-    format: format.value,
-    entrants: entrants.value,
-    paired: form.paired,
-    concurrency: form.concurrency,
-    control: form.control,
-  });
-  return e ? estimateText(e, format.value) : '';
+  const e = plannedMs(
+    {
+      format: format.value,
+      entrants: entrants.value,
+      paired: form.paired,
+      concurrency: form.concurrency,
+      control: form.control,
+    },
+    tournaments.lengths,
+  );
+  return e ? estimateText(e, format.value, resolveControl(form.control)) : '';
 });
 
 // ── looks ──────────────────────────────────────────────────────────────────
-const section = 'border-b border-row px-3.5 py-3 last:border-b-0';
 const sectionTitle = 'subhead mb-2.5';
-const row = 'mb-3 grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-3 last:mb-0';
-const label = 'flex items-center justify-between gap-2 pt-1.5 text-dense text-dim';
-const terse = 'text-dense text-dim';
 </script>
 
 <template>
   <div class="@container">
-    <RouterLink to="/tournaments" class="mb-2 inline-block text-dense text-accent wide:hidden"
+    <RouterLink
+      to="/tournaments"
+      class="mb-2 inline-block text-dense text-accent @split/main:hidden"
       >‹ Tourneys</RouterLink
     >
     <div class="grid items-start gap-4 @5xl:grid-cols-[minmax(0,1fr)_17rem]">
@@ -397,7 +401,7 @@ const terse = 'text-dense text-dim';
         </div>
 
         <!-- ── who plays ─────────────────────────────────────────────────── -->
-        <div :class="section">
+        <div class="form-section">
           <div :class="sectionTitle">Who plays</div>
           <RunTypeSelector
             class="mb-3"
@@ -405,8 +409,8 @@ const terse = 'text-dense text-dim';
             @update:model-value="onPickRunType"
           />
 
-          <div v-if="form.kind === 'match'" :class="row">
-            <span :class="label"
+          <div v-if="form.kind === 'match'" class="form-row">
+            <span class="form-label"
               >Engines
               <HelpTip
                 >The <b>first</b> engine is tested; all statistics are from its side.</HelpTip
@@ -424,8 +428,8 @@ const terse = 'text-dense text-dim';
               <EngineCombo v-model="form.base" :engines="engineIds" />
             </span>
           </div>
-          <div v-else :class="row">
-            <span :class="label"
+          <div v-else class="form-row">
+            <span class="form-label"
               >{{ form.kind === 'placement' ? 'Candidates' : 'Field' }}
               <HelpTip v-if="form.kind === 'placement'">
                 Unrated engines to place against the rated ladder below. Any calibrated rating in an
@@ -449,8 +453,8 @@ const terse = 'text-dense text-dim';
           </div>
 
           <template v-if="form.kind === 'placement'">
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >Ladder
                 <HelpTip>
                   Sorted rated reference engines. Phase 1 bisects rungs until the candidate splits
@@ -466,8 +470,8 @@ const terse = 'text-dense text-dim';
                 :exclude="form.field"
               />
             </div>
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >Probe
                 <HelpTip>
                   Pairs per Phase-1 rung. Scores ≥ 75% step up, ≤ 25% step down, and splits enter
@@ -481,13 +485,13 @@ const terse = 'text-dense text-dim';
                   min="1"
                   class="field num no-spin w-20 text-right"
                 />
-                <span class="num" :class="terse"
+                <span class="num text-dense text-dim"
                   >pairs/rung ({{ posInt(form.probePairs) ? form.probePairs * 2 : 0 }} games)</span
                 >
               </span>
             </div>
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >Settle
                 <HelpTip>
                   Phase-2 opponents nearest the Phase-1 estimate (half below, half above, skipping
@@ -502,21 +506,21 @@ const terse = 'text-dense text-dim';
                   min="1"
                   class="field num no-spin w-20 text-right"
                 />
-                <span :class="terse">opponents ×</span>
+                <span class="text-dense text-dim">opponents ×</span>
                 <input
                   v-model.number="form.settlePairs"
                   type="number"
                   min="1"
                   class="field num no-spin w-20 text-right"
                 />
-                <span :class="terse">pairs each</span>
+                <span class="text-dense text-dim">pairs each</span>
               </span>
             </div>
           </template>
 
           <template v-if="form.kind === 'multielim'">
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >Losses
                 <HelpTip>
                   Match losses that exit an engine into its band. Tied round matches score ½ win and
@@ -530,11 +534,11 @@ const terse = 'text-dense text-dim';
                   min="1"
                   class="field num no-spin w-20 text-right"
                 />
-                <span :class="terse">to exit</span>
+                <span class="text-dense text-dim">to exit</span>
               </span>
             </div>
-            <div :class="row">
-              <span :class="label">Per round</span>
+            <div class="form-row">
+              <span class="form-label">Per round</span>
               <span class="flex items-center gap-2">
                 <input
                   v-model.number="form.mePairs"
@@ -542,13 +546,13 @@ const terse = 'text-dense text-dim';
                   min="1"
                   class="field num no-spin w-20 text-right"
                 />
-                <span class="num" :class="terse"
+                <span class="num text-dense text-dim"
                   >pairs/match ({{ posInt(form.mePairs) ? form.mePairs * 2 : 0 }} games)</span
                 >
               </span>
             </div>
-            <div :class="row">
-              <span :class="label">Max rounds</span>
+            <div class="form-row">
+              <span class="form-label">Max rounds</span>
               <span class="flex items-center gap-2">
                 <input
                   v-model.number="form.meMaxRounds"
@@ -557,7 +561,7 @@ const terse = 'text-dense text-dim';
                   class="field num no-spin w-20 text-right"
                   @input="form.meMaxRoundsEdited = true"
                 />
-                <span class="num" :class="terse">{{
+                <span class="num text-dense text-dim">{{
                   form.field.length >= 2
                     ? `auto: ${meAutoRounds} for ${form.field.length} engines`
                     : 'auto from field size'
@@ -567,8 +571,8 @@ const terse = 'text-dense text-dim';
           </template>
 
           <template v-if="form.kind === 'match'">
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >SPRT
                 <HelpTip>
                   Stops once the result is clear: <b>H1</b> when tested engine gains at least the
@@ -594,14 +598,14 @@ const terse = 'text-dense text-dim';
                       class="field num no-spin w-16 text-right"
                     />]
                   </span>
-                  <span v-if="sprtEstimate !== null" class="num" :class="terse"
+                  <span v-if="sprtEstimate !== null" class="num text-dense text-dim"
                     >~{{ count(sprtEstimate) }} games</span
                   >
                 </template>
               </span>
             </div>
-            <div :class="row">
-              <span :class="label"
+            <div class="form-row">
+              <span class="form-label"
                 >{{ form.useSprt ? 'Max pairs' : form.paired ? 'Pairs' : 'Games' }}
                 <HelpTip v-if="form.useSprt"
                   >Maximum pairs for the SPRT. Below the estimate, most runs stop without a
@@ -616,7 +620,7 @@ const terse = 'text-dense text-dim';
                   class="field num no-spin w-24 text-right"
                   @input="form.pairsEdited = true"
                 />
-                <span v-if="form.paired && posInt(form.pairs)" class="num" :class="terse"
+                <span v-if="form.paired && posInt(form.pairs)" class="num text-dense text-dim"
                   >{{ count(form.pairs * 2) }} games</span
                 >
                 <span
@@ -632,8 +636,8 @@ const terse = 'text-dense text-dim';
               </span>
             </div>
           </template>
-          <div v-if="form.kind === 'swiss'" :class="row">
-            <span :class="label"
+          <div v-if="form.kind === 'swiss'" class="form-row">
+            <span class="form-label"
               >Rounds
               <HelpTip
                 >Each round pairs engines with similar points; an odd field awards a <b>bye</b> (1
@@ -648,11 +652,11 @@ const terse = 'text-dense text-dim';
                 min="1"
                 class="field num no-spin w-24 text-right"
               />
-              <span class="num" :class="terse">{{ settling }} to settle</span>
+              <span class="num text-dense text-dim">{{ settling }} to settle</span>
             </span>
           </div>
-          <div v-if="form.kind === 'knockout'" :class="row">
-            <span :class="label"
+          <div v-if="form.kind === 'knockout'" class="form-row">
+            <span class="form-label"
               >Per match
               <HelpTip
                 >Tied matches play extra pairs up to 10 total; higher seed advances if still
@@ -666,11 +670,11 @@ const terse = 'text-dense text-dim';
                 min="1"
                 class="field num no-spin w-24 text-right"
               />
-              <span :class="terse">pairs</span>
+              <span class="text-dense text-dim">pairs</span>
             </span>
           </div>
-          <div v-if="form.kind === 'gauntlet'" :class="row">
-            <span :class="label">Seeds</span>
+          <div v-if="form.kind === 'gauntlet'" class="form-row">
+            <span class="form-label">Seeds</span>
             <input
               v-model.number="form.seeds"
               type="number"
@@ -678,8 +682,8 @@ const terse = 'text-dense text-dim';
               class="field num no-spin w-24 text-right"
             />
           </div>
-          <div v-if="form.kind === 'roundrobin' || form.kind === 'gauntlet'" :class="row">
-            <span :class="label">Cycles</span>
+          <div v-if="form.kind === 'roundrobin' || form.kind === 'gauntlet'" class="form-row">
+            <span class="form-label">Cycles</span>
             <input
               v-model.number="form.cycles"
               type="number"
@@ -690,10 +694,10 @@ const terse = 'text-dense text-dim';
         </div>
 
         <!-- ── how each game is played ───────────────────────────────────── -->
-        <div :class="section">
+        <div class="form-section">
           <div :class="sectionTitle">How each game is played</div>
-          <div :class="row">
-            <span :class="label"
+          <div class="form-row">
+            <span class="form-label"
               >Rules
               <HelpTip>
                 <b>Chess960</b> plays each opening from one of its 960 starts, or from the book read
@@ -709,8 +713,8 @@ const terse = 'text-dense text-dim';
               <Chess960Notice :lacks="lacks960" action="Start" />
             </div>
           </div>
-          <div :class="row">
-            <span :class="label"
+          <div class="form-row">
+            <span class="form-label"
               >Time
               <HelpTip>
                 <b>10+0.1</b>: 10 s + 0.1 s/move; <b>2m+1</b> in minutes. <b>40/15</b>: 40 moves in
@@ -724,12 +728,12 @@ const terse = 'text-dense text-dim';
               <NodesControlNotice :control="form.control" :entrants="entrants" />
             </div>
           </div>
-          <div :class="row">
-            <span :class="label">Opening</span>
+          <div class="form-row">
+            <span class="form-label">Opening</span>
             <OpeningSelect v-model="form.book" :rules="form.rules" />
           </div>
-          <div v-if="unpairable" :class="row">
-            <span :class="label"
+          <div v-if="unpairable" class="form-row">
+            <span class="form-label"
               >Colors
               <HelpTip>
                 <b>On</b>: each opening twice with colors swapped (a <b>pair</b>), canceling opening
@@ -745,8 +749,8 @@ const terse = 'text-dense text-dim';
               }}</span>
             </label>
           </div>
-          <div :class="row">
-            <span :class="label"
+          <div class="form-row">
+            <span class="form-label"
               >Adjudication
               <HelpTip>
                 <b>Draw</b>: from move 40, after 8 consecutive moves within 10 cp. <b>Resign</b>:
@@ -758,10 +762,10 @@ const terse = 'text-dense text-dim';
         </div>
 
         <!-- ── this run ──────────────────────────────────────────────────── -->
-        <div :class="section">
+        <div class="form-section">
           <div :class="sectionTitle">This run</div>
-          <div :class="row">
-            <span :class="label">Concurrent</span>
+          <div class="form-row">
+            <span class="form-label">Concurrent</span>
             <span class="flex items-center gap-2">
               <input
                 v-model.number="form.concurrency"
@@ -770,11 +774,11 @@ const terse = 'text-dense text-dim';
                 class="field num no-spin w-24 text-right"
                 @input="form.concurrencyEdited = true"
               />
-              <span class="num" :class="terse">of {{ hardwareThreads }} threads</span>
+              <span class="num text-dense text-dim">of {{ hardwareThreads }} threads</span>
             </span>
           </div>
-          <div :class="row">
-            <span :class="label">Name</span>
+          <div class="form-row">
+            <span class="form-label">Name</span>
             <input v-model="form.name" :placeholder="defaultName" class="field w-full max-w-md" />
           </div>
         </div>
@@ -785,7 +789,7 @@ const terse = 'text-dense text-dim';
         <div class="mb-2.5 text-title font-semibold break-words">
           {{ form.name.trim() || defaultName }}
         </div>
-        <div :class="terse">Games{{ gamesBound ? ` (${gamesBound})` : '' }}</div>
+        <div class="text-dense text-dim">Games{{ gamesBound ? ` (${gamesBound})` : '' }}</div>
         <div class="num mb-2.5 text-hero font-semibold">
           {{ count(totalGames) }}
         </div>
@@ -820,11 +824,13 @@ const terse = 'text-dense text-dim';
             <dt class="flex items-center gap-1.5 text-dim">
               Duration
               <HelpTip side="left">
-                fastchess-gui's estimate. A clock game lasts 2 × (base + 60 × increment); a fixed
-                time a move, 120 moves; a <b>40/15</b> period, spread over its moves. A round that
+                Once this browser has 20 finished games under the control, a game lasts their mean.
+                Until then, fastchess-gui's estimate: a clock game lasts 2 × (base + 60 ×
+                increment); a fixed time a move, 120 moves; a <b>40/15</b> period, spread over its
+                moves. Nodes or depth a move has an estimate only from past games. A round that
                 waits for results (Swiss, knockout, multi-elim, placement) takes ⌈its games ÷
-                concurrent⌉ game lengths. Games often end sooner. An SPRT shows its time at the
-                estimated games, then at its cap. Nodes or depth a move has no estimate.
+                concurrent⌉ game lengths. An SPRT shows its time at the estimated games, then at its
+                cap.
               </HelpTip>
             </dt>
             <dd class="num">{{ duration }}</dd>

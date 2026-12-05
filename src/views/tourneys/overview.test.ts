@@ -17,6 +17,7 @@ import {
   problemsOf,
   queueNote,
   queuePlace,
+  queueSlots,
   queueStartMs,
   runLeftMs,
   standingText,
@@ -25,6 +26,8 @@ import {
 } from './overview.ts';
 
 const NOW = Date.parse('2026-11-18T12:00:00Z');
+/** no past games, so every length is fastchess-gui's */
+const NONE = new Map<string, number>();
 const SPRT = { elo0: 0, elo1: 5, alpha: 0.05, beta: 0.05 };
 
 function item(
@@ -258,14 +261,14 @@ describe('the overview', () => {
     m.bounds = { lower: -2.94, upper: 2.94 };
     run.state.summary.pairsDone = 10;
     // 6 s a game; 80 games at most, 19.4 pairs by the drift
-    expect(endsText(run, NOW)).toBe(
+    expect(endsText(run, NOW, NONE)).toBe(
       `≈ ${clockText(NOW + 19.4 * 2 * 6000, NOW)} by the LLR's pace · ${clockText(NOW + 480_000, NOW)} at the latest`,
     );
     m.llr = 0.1;
-    expect(endsText(run, NOW)).toBe(`${clockText(NOW + 480_000, NOW)} at the latest`);
+    expect(endsText(run, NOW, NONE)).toBe(`${clockText(NOW + 480_000, NOW)} at the latest`);
     const plain = item({ ...run, config: { format: { kind: 'match', pairs: 50, sprt: null } } });
     plain.state = run.state;
-    expect(endsText(plain, NOW)).toBe(`≈ ${clockText(NOW + 480_000, NOW)}`);
+    expect(endsText(plain, NOW, NONE)).toBe(`≈ ${clockText(NOW + 480_000, NOW)}`);
   });
 
   it('says when a run ends by its control until its pace is known', () => {
@@ -273,8 +276,8 @@ describe('the overview', () => {
     const run = item({ ended: null, since: { at: NOW, games: 20 } });
     run.state.status = 'running';
     for (let k = 0; k < 20; k++) run.state.games.push(game(k, 'checkmate'));
-    expect(endsText(run, NOW)).toBe(`≈ ${clockText(NOW + 640_000, NOW)} by the time control`);
-    expect(runLeftMs(run, NOW)).toBe(640_000);
+    expect(endsText(run, NOW, NONE)).toBe(`≈ ${clockText(NOW + 640_000, NOW)} by the time control`);
+    expect(runLeftMs(run, NOW, NONE)).toBe(640_000);
 
     const sprt = item({
       ended: null,
@@ -285,23 +288,23 @@ describe('the overview', () => {
       },
     });
     sprt.state.status = 'running';
-    expect(endsText(sprt, NOW)).toBe(
+    expect(endsText(sprt, NOW, NONE)).toBe(
       `≈ ${clockText(NOW + 3656 * 32_000, NOW)} by the SPRT's estimate · ${clockText(NOW + 7429 * 32_000, NOW)} at the latest`,
     );
-    expect(runLeftMs(sprt, NOW)).toBe(3656 * 32_000);
+    expect(runLeftMs(sprt, NOW, NONE)).toBe(3656 * 32_000);
     // resumed past its estimated games: half its cap left, and no estimate's time
     for (let k = 0; k < 26_000; k++) sprt.state.games.push(game(k, 'checkmate'));
     sprt.since = { at: NOW, games: 26_000 };
-    expect(endsText(sprt, NOW)).toBe(
+    expect(endsText(sprt, NOW, NONE)).toBe(
       `≤ ${clockText(NOW + 3714.5 * 32_000, NOW)} by the time control`,
     );
-    expect(runLeftMs(sprt, NOW)).toBe(3714.5 * 32_000);
+    expect(runLeftMs(sprt, NOW, NONE)).toBe(3714.5 * 32_000);
 
     const nodes = item({ ended: null, config: { control: '200k nodes' } });
     nodes.state.status = 'running';
-    expect(endsText(nodes, NOW)).toBe('');
+    expect(endsText(nodes, NOW, NONE)).toBe('');
     const elsewhere = item({ ended: null, elsewhere: true });
-    expect(endsText(elsewhere, NOW)).toBe('');
+    expect(endsText(elsewhere, NOW, NONE)).toBe('');
   });
 
   it('says when a tournament added to the queue starts, once every length ahead is known', () => {
@@ -309,11 +312,37 @@ describe('the overview', () => {
     run.state.status = 'running';
     const queued = item({ ended: null, queued: 1, config: { id: 'q' } });
     // the run's 800 s, then the queued one's 800 s
-    expect(queueStartMs([run, queued], NOW)).toBe(NOW + 1_600_000);
+    expect(queueStartMs([run, queued], NOW, NONE, served)).toBe(NOW + 1_600_000);
     const nodes = item({ ended: null, queued: 2, config: { id: 'n', control: '200k nodes' } });
-    expect(queueStartMs([run, queued, nodes], NOW)).toBeNull();
+    expect(queueStartMs([run, queued, nodes], NOW, NONE, served)).toBeNull();
     const elsewhere = item({ ended: null, elsewhere: true, config: { id: 'e' } });
-    expect(queueStartMs([elsewhere, queued], NOW)).toBeNull();
+    expect(queueStartMs([elsewhere, queued], NOW, NONE, served)).toBeNull();
+    // one the queue would pass over adds no time
+    const lacks = item({ ended: null, queued: 2, config: { id: 'l', entrants: ['x-1', 'z-9'] } });
+    expect(queueStartMs([run, queued, lacks], NOW, NONE, served)).toBe(NOW + 1_600_000);
+  });
+
+  it('gives each queued tournament its start and its length, passing over one that cannot start', () => {
+    const run = item({ ended: null, since: { at: NOW, games: 0 } });
+    run.state.status = 'running';
+    const first = item({ ended: null, queued: 1, config: { id: 'q1' } });
+    const lacks = item({ ended: null, queued: 2, config: { id: 'l', entrants: ['x-1', 'z-9'] } });
+    const second = item({ ended: null, queued: 3, config: { id: 'q2' } });
+    const slots = queueSlots([second, run, lacks, first], NOW, NONE, served, false);
+    expect([...slots.keys()]).toEqual([first, lacks, second]);
+    expect(slots.get(first)?.start).toBe(NOW + 800_000);
+    expect(slots.get(lacks)).toEqual({ start: null, estimate: slots.get(first)?.estimate });
+    expect(slots.get(second)?.start).toBe(NOW + 1_600_000);
+    // paused, or with nothing running, the queue waits for a Start now
+    expect(queueSlots([run, first], NOW, NONE, served, true).get(first)?.start).toBeNull();
+    const alone = queueSlots([first], NOW, NONE, served, false).get(first);
+    expect(alone?.start).toBeNull();
+    expect(alone?.estimate?.ms).toBe(800_000);
+    // a length unknown ahead leaves the starts after it unknown
+    const nodes = item({ ended: null, queued: 1, config: { id: 'n', control: '200k nodes' } });
+    const after = queueSlots([run, nodes, second], NOW, NONE, served, false);
+    expect(after.get(nodes)).toEqual({ start: NOW + 800_000, estimate: null });
+    expect(after.get(second)?.start).toBeNull();
   });
 
   it('adds up the games at once of every running tournament, in this tab or another', () => {

@@ -70,8 +70,11 @@ With none selected, Tourneys shows an overview: tournaments running, queued, sto
 wants a look. A notice is about a run its tab left, games that ended abnormally (a time loss, an illegal move, no move
 given or an engine failure), an engine or book a start or a resume needs, or storage near its quota. Finished tournaments move into a monthly
 archive 30 days after their end. A run's time left is timed by its pace in this tab, and by its time control until
-the pace is known. The setup's Duration estimates by the time control, with fastchess-gui's length of a game; nodes or
-depth a move has no estimate.
+the pace is known. The setup's Duration estimates by the time control: a game lasts this browser's mean under the control
+once it has 20 finished games there, and fastchess-gui's length until then. Forfeits other than a time loss are left out
+of the mean. Nodes or depth a move has an estimate only from past games. A queued tournament shows its length, and its start
+once a run is playing: the queue plays its tournaments one at a time after every run ends, passing over one that lacks an
+engine or a book. A stopped tournament shows the time its games left would take.
 
 A tournament's standings rank by points, then by Buchholz in a Swiss, then by Sonneborn-Berger, then by head to head
 among the engines still tied, as fastchess-gui does. A bye adds to neither tiebreak. A match's page charts its LLR
