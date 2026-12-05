@@ -923,7 +923,7 @@ function savePgn(): void {
           </div>
           <div
             v-if="openingLabel && phase !== 'setup'"
-            class="num border-t border-row px-3 py-1.5 text-dense text-dim"
+            class="num border-t border-row px-3 py-1.5 text-dense text-dim wrap-anywhere"
           >
             from {{ openingLabel }}
           </div>
