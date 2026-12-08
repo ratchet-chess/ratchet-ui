@@ -3,6 +3,7 @@ import { files, folders, removeFile, removeFolder } from '../storage/opfs.ts';
 import { useBackup } from './backup.ts';
 import { useBooks } from './books.ts';
 import { useCalibration } from './calibration.ts';
+import { useControlLink } from './controlLink.ts';
 import { useEngines } from './engines.ts';
 import { useGames } from './games.ts';
 import { useLeagues } from './leagues.ts';
@@ -26,10 +27,10 @@ function clearPrefixedLocalStorage(): void {
   }
 }
 
-/** Restores all app settings to their built-in defaults without touching games, tournaments, or caches. */
+/** Restores all app settings to their built-in defaults, and forgets the control link, without touching games, tournaments, or caches. */
 export function resetSettings(): void {
-  const settings = useSettings();
-  settings.reset();
+  useSettings().reset();
+  useControlLink().forget();
 }
 
 /**
@@ -106,6 +107,7 @@ export async function deleteAllBrowserData(): Promise<void> {
 
   clearPrefixedLocalStorage();
   settings.reset();
+  useControlLink().forget();
   calibration.clear();
   engines.clearCache();
   published.clearLocal();

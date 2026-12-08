@@ -1,16 +1,35 @@
 /**
- * A ratchet-bench manager's control port, as this app calls it: the app's backups, each one zip of its data, which
- * the manager keeps per control token and never opens. Every call is a POST with the token as its bearer. The
- * manager answers a page only from the origins its QUEUE_CONTROL_ORIGINS lists.
+ * A ratchet-bench manager's control port, as this app calls it: the enrollment that gives this browser its token,
+ * and the app's backups, each one zip of its data, which the manager keeps per holder and never opens. Every call
+ * is a POST; all but /enroll carry the token as their bearer. The manager answers a page only from the origins its
+ * QUEUE_CONTROL_ORIGINS lists.
  */
-import type { Backup, BackupGet, Backups } from '../../vendor/ratchet-bench/wire.ts';
+import type {
+  Backup,
+  BackupGet,
+  Backups,
+  EnrollAnswer,
+  EnrollRequest,
+} from '../../vendor/ratchet-bench/wire.ts';
 
-export type { Backup, Backups };
+export type { Backup, Backups, EnrollAnswer };
+
+/** a holder's name, as the manager takes it */
+export const HOLDER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 /** the manager refused the token: none, a wrong one, or one it no longer holds */
 export class TokenRefused extends Error {
   constructor() {
     super('the manager refused the token');
+  }
+}
+
+/** the manager answered and refused the request, with its status and its own reason */
+export class Refused extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
   }
 }
 
@@ -22,7 +41,7 @@ const number = (v: unknown): number | null =>
 
 async function call(
   url: string,
-  token: string,
+  token: string | null,
   path: string,
   init: { body?: BodyInit; type?: string; signal?: AbortSignal } = {},
 ): Promise<Response> {
@@ -34,7 +53,7 @@ async function call(
       signal: init.signal,
       body: init.body,
       headers: {
-        authorization: `Bearer ${token}`,
+        ...(token === null ? {} : { authorization: `Bearer ${token}` }),
         ...(init.type ? { 'content-type': init.type } : {}),
       },
     });
@@ -52,7 +71,7 @@ async function call(
   if (!r.ok) {
     const body: unknown = await r.json().catch(() => null);
     const said = isObject(body) && typeof body.error === 'string' ? body.error : '';
-    throw new Error(said || `the manager answered ${r.status} for ${path}`);
+    throw new Refused(r.status, said || `the manager answered ${r.status} for ${path}`);
   }
   return r;
 }
@@ -97,4 +116,46 @@ export async function fetchBackup(url: string, token: string, name: string): Pro
   return (
     await call(url, token, '/backup-get', { body: JSON.stringify(ask), type: 'application/json' })
   ).blob();
+}
+
+/**
+ * Sends an enrollment request, or sends it again: the manager answers by the token, pending with its code until
+ * the owner approves it, then approved, or expired after its ten minutes. A token it already holds answers
+ * approved with its holder's name, whatever name the request gives.
+ */
+export async function enroll(
+  url: string,
+  ask: EnrollRequest,
+  signal?: AbortSignal,
+): Promise<EnrollAnswer> {
+  const body: unknown = await (
+    await call(url, null, '/enroll', {
+      body: JSON.stringify(ask),
+      type: 'application/json',
+      signal,
+    })
+  ).json();
+  if (isObject(body)) {
+    const expires = number(body.expires);
+    if (body.state === 'pending' && typeof body.code === 'string' && expires !== null)
+      return { state: 'pending', code: body.code, expires };
+    if (
+      body.state === 'approved' &&
+      typeof body.name === 'string' &&
+      typeof body.scope === 'string'
+    )
+      if (body.scope === 'admin' || body.scope === 'control' || body.scope === 'agent')
+        return { state: 'approved', name: body.name, scope: body.scope };
+    if (body.state === 'expired') return { state: 'expired' };
+  }
+  throw new Error("the manager's answer is no enrollment state");
+}
+
+/** a new token for an enrollment: 32 random bytes as base64url, 43 characters the manager takes */
+export function newToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
 }

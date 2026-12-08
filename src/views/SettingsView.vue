@@ -10,54 +10,17 @@ import { inputMode } from '../engine/uci.ts';
 import { useBackup } from '../stores/backup.ts';
 import { useBooks } from '../stores/books.ts';
 import { useEngines } from '../stores/engines.ts';
-import { RELOAD_MS, useManager } from '../stores/manager.ts';
 import { clearCachedData, deleteAllBrowserData, resetSettings } from '../stores/reset.ts';
 import { useSettings } from '../stores/settings.ts';
-import { managerBase } from '../manager/api.ts';
 import { bytes, clockText, whenText } from '../ui/format.ts';
 import BackupReview from './settings/BackupReview.vue';
 import DeviceSpeedPanel from './settings/DeviceSpeedPanel.vue';
+import ManagerPanel from './settings/ManagerPanel.vue';
 
 const settings = useSettings();
 const backup = useBackup();
 const books = useBooks();
 const engines = useEngines();
-const manager = useManager();
-const readClock = computed(() =>
-  manager.readAt === null
-    ? ''
-    : new Date(manager.readAt).toLocaleTimeString('en-US', { hourCycle: 'h23' }),
-);
-const draft = ref(settings.managerUrl);
-watch(
-  () => settings.managerUrl,
-  (url) => {
-    draft.value = url;
-  },
-);
-const invalidManagerUrl = computed(() => settings.managerUrl !== '' && manager.url === '');
-const controlDraft = ref(settings.controlUrl);
-const tokenDraft = ref(settings.controlToken);
-watch(
-  () => [settings.controlUrl, settings.controlToken] as const,
-  ([url, token]) => {
-    controlDraft.value = url;
-    tokenDraft.value = token;
-  },
-);
-const invalidControlUrl = computed(
-  () => settings.controlUrl !== '' && managerBase(settings.controlUrl) === '',
-);
-const connected = computed(
-  () => settings.managerUrl !== '' || settings.controlUrl !== '' || settings.controlToken !== '',
-);
-
-function saveManager(): void {
-  settings.managerUrl = draft.value.trim();
-  settings.controlUrl = controlDraft.value.trim();
-  settings.controlToken = tokenDraft.value.trim();
-}
-
 const THEMES = [
   { value: 'system', label: 'System', title: 'Match operating system theme' },
   { value: 'light', label: 'Light' },
@@ -66,15 +29,6 @@ const THEMES = [
 
 const threads = navigator.hardwareConcurrency;
 const mode = inputMode();
-
-function disconnect(): void {
-  settings.managerUrl = '';
-  settings.controlUrl = '';
-  settings.controlToken = '';
-  draft.value = '';
-  controlDraft.value = '';
-  tokenDraft.value = '';
-}
 
 const archive = ref<HTMLInputElement | null>(null);
 function picked(e: Event): void {
@@ -116,7 +70,7 @@ const RESET_SPECS: Record<ResetKind, ResetSpec> = {
     title: 'Reset settings',
     confirmLabel: 'Reset settings',
     workingLabel: 'Resetting…',
-    body: 'Forgets the control token, and restores theme, manager URLs, custom time controls, tournament templates, rating anchors, engine option presets, and backup toggles to their defaults.',
+    body: 'Forgets the control token and holder name, and restores theme, manager URLs, custom time controls, tournament templates, rating anchors, engine option presets, and backup toggles to their defaults.',
     kept: 'Keeps tournaments, leagues, games, books, engines, and downloaded caches.',
     danger: false,
   },
@@ -193,80 +147,7 @@ onMounted(() => {
     </div>
   </Panel>
 
-  <Panel title="Manager" note="LAN ratchet-bench manager">
-    <form
-      class="grid grid-cols-[max-content_1fr] items-center gap-x-3.5 gap-y-2 px-3 py-2.5 text-dense"
-      @submit.prevent="saveManager"
-    >
-      <span class="text-dim">Read API</span>
-      <input v-model="draft" placeholder="http://host:port" class="field num w-72 max-w-full" />
-      <span class="text-dim">Control</span>
-      <span class="flex flex-wrap items-center gap-2">
-        <input
-          v-model="controlDraft"
-          placeholder="http://host:port"
-          class="field num w-72 max-w-full"
-        />
-        <input
-          v-model="tokenDraft"
-          type="password"
-          autocomplete="off"
-          placeholder="Token"
-          class="field num w-56 max-w-full"
-        />
-        <HelpTip>
-          The manager's control port, and a control token the manager holds for this browser under
-          its own name, for backups to the manager. The token stays in this browser and is in no
-          backup.
-        </HelpTip>
-      </span>
-      <span />
-      <span class="flex flex-wrap gap-2">
-        <button class="btn">Save</button>
-        <button v-if="connected" type="button" class="btn" @click="disconnect">Disconnect</button>
-      </span>
-    </form>
-    <div
-      v-if="manager.link !== 'none' || invalidManagerUrl"
-      class="num border-t border-row px-3 py-1.5 text-dense"
-    >
-      <template v-if="invalidManagerUrl">
-        <span class="text-bad">Invalid URL</span>
-        <span class="text-dim"> · use http://host:port or https://host:port</span>
-      </template>
-      <template v-else-if="manager.link === 'connected'">
-        <span class="text-good">Connected</span>
-        <span class="text-dim"> · updated {{ readClock }} (every {{ RELOAD_MS / 1000 }} s)</span>
-      </template>
-      <template v-else-if="manager.link === 'reading'">
-        <span class="text-dim">Connecting to {{ manager.url }}…</span>
-      </template>
-      <template v-else>
-        <span class="text-bad">Not connected</span>
-        <span class="text-dim"> · {{ manager.problem }}</span>
-      </template>
-    </div>
-    <div v-if="settings.controlUrl !== ''" class="num border-t border-row px-3 py-1.5 text-dense">
-      <span class="text-dim">Control: </span>
-      <template v-if="invalidControlUrl">
-        <span class="text-bad">Invalid URL</span>
-        <span class="text-dim"> · use http://host:port or https://host:port</span>
-      </template>
-      <span v-else-if="backup.remote.state === 'token'" class="text-warn">No token</span>
-      <span v-else-if="backup.remote.state === 'reading'" class="text-dim">Connecting…</span>
-      <template v-else-if="backup.remote.state === 'on'">
-        <span class="text-good">Connected</span>
-        <span v-if="backup.remote.max !== null" class="text-dim">
-          · a backup takes up to {{ bytes(backup.remote.max) }}
-        </span>
-      </template>
-      <span v-else-if="backup.remote.state === 'refused'" class="text-bad">Token refused</span>
-      <template v-else-if="backup.remote.state === 'failed'">
-        <span class="text-bad">Not connected</span>
-        <span class="text-dim"> · {{ backup.remote.error }}</span>
-      </template>
-    </div>
-  </Panel>
+  <ManagerPanel />
 
   <Panel title="Browser storage">
     <div
@@ -377,9 +258,7 @@ onMounted(() => {
 
       <span class="text-dim">Manager</span>
       <span class="flex flex-wrap items-center gap-2">
-        <span v-if="backup.remote.state === 'none'" class="text-dim">
-          Set a control URL and token under Manager
-        </span>
+        <span v-if="backup.remote.state === 'none'" class="text-dim"> Connect under Manager </span>
         <template v-else>
           <button
             class="btn-sm"
@@ -397,7 +276,7 @@ onMounted(() => {
           </template>
           <span v-else-if="backup.remote.state === 'reading'" class="text-dim">Loading…</span>
           <span v-else-if="backup.remote.state === 'token'" class="text-warn">
-            No token · set it under Manager
+            Not enrolled · connect under Manager
           </span>
           <template v-else>
             <span class="text-warn">See Manager</span>
@@ -405,7 +284,7 @@ onMounted(() => {
           </template>
           <HelpTip>
             One zip of this browser's data, sent to the manager's control port on demand and when a
-            tournament finishes in this tab. The manager keeps the newest few for each token.
+            tournament finishes in this tab. The manager keeps the newest few for each holder.
           </HelpTip>
         </template>
       </span>
@@ -489,7 +368,7 @@ onMounted(() => {
         </button>
         <span class="text-dim">
           Restores theme, manager URLs, controls, templates, anchors, and option presets; forgets
-          the control token
+          the control token and holder name
         </span>
       </span>
 

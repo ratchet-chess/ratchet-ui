@@ -4,7 +4,7 @@
 
 ## Terms
 
-The rows for **release**, **Ratchet engine**, **WASI build**, **condition**, **race**, **candidate** and **pairing** quote the `AGENTS.md` of the repo that owns the thing: ratchet-historical, ratchet and ratchet-bench. Those lists hold for every other word this repo shares with them.
+The rows for **release**, **Ratchet engine**, **WASI build**, **condition**, **race**, **candidate**, **pairing**, **holder** and **enrollment** quote the `AGENTS.md` of the repo that owns the thing: ratchet-historical, ratchet and ratchet-bench. Those lists hold for every other word this repo shares with them.
 
 | term               | meaning                                                                                                                                                                                            | not                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
@@ -14,6 +14,8 @@ The rows for **release**, **Ratchet engine**, **WASI build**, **condition**, **r
 | **race**           | `tools/pool.ts` with several candidates against one base in one job; a candidate drops as the intervals separate. A star race, the default, plays each candidate against the base alone            |                                     |
 | **candidate**      | one of the players a match or a race tests against the base                                                                                                                                        |                                     |
 | **pairing**        | two players of a race and the games between them; distinct from a pair, two games on one opening                                                                                                   |                                     |
+| **holder**         | a client of the queue's manager with a token of its own and one scope: admin, control or agent (`tools/queue/holders.ts`)                                                                          | client, token owner                 |
+| **enrollment**     | a holder's request to the manager with the token it made, which the owner approves by its code, `tools/queue.ts approve`                                                                           | pairing, registration               |
 | **job**            | the manager's queue's unit of submitted work, as `tools/queue.ts status` lists it                                                                                                                  |                                     |
 | **condition**      | a host's one word in the manager's queue's `status` (open, closed, allocated, retiring, drained, silent), with its reason                                                                          | state                               |
 | **package**        | one WASI build's distribution files from Ratchet's `tools/package.ts`: the WASI build, its browser Worker and `SHA256SUMS`                                                                         |                                     |
@@ -50,8 +52,8 @@ The rows for **release**, **Ratchet engine**, **WASI build**, **condition**, **r
 ## Rules
 
 - **Every section except the manager view works with no manager,** because the same build is also a static site.
-- **The manager view only reads, through the read API.** The app's one write to a manager is a backup, to its control port with a control token.
-- **The control token is in no backup.** It has its own localStorage key, which `settings.file()` never reads.
+- **The manager view only reads, through the read API.** The app writes to a manager only at its control port: an enrollment, then backups with the token it holds.
+- **The control token, its holder name and a waiting enrollment are in no backup.** Each has its own localStorage key, which `settings.file()` never reads. No page shows the token's value.
 - **The app runs only WASI builds that speak UCI.** No engine brings its own JavaScript.
 - **Add an engine to the manifest with `bun run engines add`.** It checks the file against GitHub's published sha256.
 - **A build on this machine goes in `engines.local.json`,** which is not committed. `bun run engines add-local` adds a package.

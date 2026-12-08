@@ -19,7 +19,6 @@ import {
   type Op,
   type Row,
 } from '../storage/backup.ts';
-import { managerBase } from '../manager/api.ts';
 import {
   fetchBackup,
   listBackups,
@@ -39,6 +38,7 @@ import {
 import { unzipAll, zipStored } from '../storage/zip.ts';
 import { bytes, clockText } from '../ui/format.ts';
 import { useBooks, USER, USER_LIST } from './books.ts';
+import { useControlLink } from './controlLink.ts';
 import { useEngines, USER_ENGINES, USER_ENGINES_LIST } from './engines.ts';
 import { useGames } from './games.ts';
 import { useLeagues } from './leagues.ts';
@@ -124,6 +124,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  */
 export const useBackup = defineStore('backup', () => {
   const settings = useSettings();
+  const link = useControlLink();
   const games = useGames();
   const books = useBooks();
   const engines = useEngines();
@@ -333,7 +334,7 @@ export const useBackup = defineStore('backup', () => {
         );
       else review.value = r;
     } catch (e) {
-      if (e instanceof TokenRefused) remote.state = 'refused';
+      if (e instanceof TokenRefused) tokenRefused();
       fail(`Could not read ${name}: ${message(e)}`);
     } finally {
       busy.value = '';
@@ -429,10 +430,12 @@ export const useBackup = defineStore('backup', () => {
   /** a backup owed: a tournament ended while the backup was busy */
   let owed = false;
 
-  const control = () => ({
-    url: managerBase(settings.controlUrl),
-    token: settings.controlToken.trim(),
-  });
+  const control = () => ({ url: link.url, token: link.token });
+  /** a call with the token got 401: the link and this list both say so */
+  const tokenRefused = () => {
+    remote.state = 'refused';
+    link.markRefused();
+  };
 
   /** reads this browser's backups from the manager, with the most bytes it takes */
   async function readBackups(): Promise<void> {
@@ -445,16 +448,15 @@ export const useBackup = defineStore('backup', () => {
     remote.state = 'reading';
     try {
       const list = await listBackups(url, token);
-      if (gen === remoteGen)
+      if (gen === remoteGen) {
         Object.assign(remote, { state: 'on', backups: list.backups, max: list.max, error: '' });
+        link.markTaken();
+      }
     } catch (e) {
-      if (gen === remoteGen)
-        Object.assign(remote, {
-          state: e instanceof TokenRefused ? 'refused' : 'failed',
-          backups: [],
-          max: null,
-          error: message(e),
-        });
+      if (gen === remoteGen) {
+        Object.assign(remote, { state: 'failed', backups: [], max: null, error: message(e) });
+        if (e instanceof TokenRefused) tokenRefused();
+      }
     }
   }
 
@@ -484,7 +486,7 @@ export const useBackup = defineStore('backup', () => {
         `Backed up ${count} ${count === 1 ? 'file' : 'files'} (${bytes(zip.size)}) to the manager.`,
       );
     } catch (e) {
-      if (e instanceof TokenRefused) remote.state = 'refused';
+      if (e instanceof TokenRefused) tokenRefused();
       fail(`Backup to the manager failed: ${message(e)}`);
     } finally {
       busy.value = '';
@@ -512,7 +514,7 @@ export const useBackup = defineStore('backup', () => {
     void backUp();
   });
   watch(
-    () => [settings.controlUrl, settings.controlToken] as const,
+    () => [link.url, link.token] as const,
     () => void readBackups(),
   );
 

@@ -116,9 +116,10 @@ system's own layout plus a `settings.json`:
 
 - Export downloads one zip archive, stored without compression; Import merges one back.
 - In Chrome and Edge, a mirror folder the user picks receives a copy of each change.
-- A ratchet-bench manager receives one archive at its control port, with a control token: on demand, and when a
-  tournament ends in a tab. It keeps the newest few for each token, and Settings merges one back. The token stays
-  in the browser, under its own key, and is in no backup.
+- A ratchet-bench manager receives one archive at its control port: on demand, and when a tournament ends in a tab.
+  The browser enrolls first, in Settings: it makes its own token, and the manager's owner approves the code it
+  shows. The manager keeps the newest few for each holder, and Settings merges one back. The token stays in the
+  browser, under its own key, and is in no backup.
 
 Each holds the tournaments, the collections of games, the settings and, unless Settings leaves them out, the user's
 books and uploaded engines. Downloaded books and downloaded engines are left out, because a download fetches them again. A merge adds what is new, and takes the copy

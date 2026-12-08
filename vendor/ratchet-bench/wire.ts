@@ -325,8 +325,58 @@ export interface ProducerSpec {
   from: string;
 }
 
+// The manager's holders (tools/queue/holders.ts): each token's holder has one scope. Admin and control holders call
+// the control port, and agent holders the agents' port.
+
+// A holder enrolls before it holds a token: it makes its own, sends POST /enroll on the port of its scope with no
+// bearer, and sends the same request again until the answer is approved or expired. The owner approves the code
+// that the pending answer shows, with an admin holder or over the control socket.
+
+/** what a holder may do: admin, all that control may and the holder routes; control, steer the queue; agent, claim for its host */
+export type Scope = "admin" | "control" | "agent";
+
+/** POST /enroll's body, on the control port for control or admin, on the agents' port for an agent */
+export interface EnrollRequest {
+  /** a host's name for an agent; for a browser, a name its owner picks: [A-Za-z0-9][A-Za-z0-9_-]{0,31} */
+  name: string;
+  /** the holder's new token, which it keeps: 32 to 256 characters of [A-Za-z0-9_-] */
+  token: string;
+}
+
+/**
+ * POST /enroll's answer, by the token: pending until the owner approves its code; expired once its ten minutes pass,
+ * so the holder makes a new token to ask again (decision pairing-expiry)
+ */
+export type EnrollAnswer =
+  | { state: "pending"; code: string; expires: number }
+  | { state: "approved"; name: string; scope: Scope }
+  | { state: "expired" };
+
+/** an enrollment request that waits for its approval, as POST /holders lists it */
+export interface Pending {
+  code: string;
+  name: string;
+  /** control for any request on the control port: approve with admin makes an admin */
+  scope: Scope;
+  /** the requester's LAN address, as the manager saw it */
+  address: string | null;
+  made: number;
+  expires: number;
+  /** a holder of this name is held, and approval replaces its token */
+  replaces: boolean;
+}
+
+/** a held token's holder; its first and last use are null until it calls */
+export interface Holder { name: string; scope: Scope; approved: number; firstUse: number | null; lastUse: number | null }
+
+/** POST /holders, for an admin holder or the control socket */
+export interface Holders { at: number; holders: Holder[]; pending: Pending[] }
+
+/** POST /approve's body: a pending request's code; admin, only over the control socket, approves it as admin */
+export interface Approve { code: string; admin?: boolean }
+
 // A client's backups, on the control port only (tools/queue/manager.ts § Backups): opaque zips kept under the
-// name of the control token that sent them. POST /backup sends one as the body, with content-type application/zip;
+// name of the holder that sent them. POST /backup sends one as the body, with content-type application/zip;
 // POST /backup-get answers one's bytes.
 
 /** one kept snapshot: its file name, which /backup-get takes, its size, and when it was sent, in ms */

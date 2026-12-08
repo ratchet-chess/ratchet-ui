@@ -9,8 +9,6 @@ import { ANCHOR_NAME, ANCHOR_RATING, DEFAULT_ANCHOR, type Anchor } from '../rati
 
 const MANAGER_KEY = 'ratchet-ui.manager';
 const CONTROL_KEY = 'ratchet-ui.control';
-/** the control token's own key: file() never reads it, so no backup holds the token */
-const CONTROL_TOKEN_KEY = 'ratchet-ui.control-token';
 const CONTROLS_KEY = 'ratchet-ui.controls';
 const TEMPLATES_KEY = 'ratchet-ui.templates';
 const START_KEY = 'ratchet-ui.template-start';
@@ -63,7 +61,7 @@ export function setupOf(x: unknown): Setup | null {
   }
 }
 
-function readStorage(key: string): string | null {
+export function readStorage(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -71,7 +69,7 @@ function readStorage(key: string): string | null {
   }
 }
 
-function writeStorage(key: string, value: string): void {
+export function writeStorage(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -79,7 +77,7 @@ function writeStorage(key: string, value: string): void {
   }
 }
 
-function removeStorage(key: string): void {
+export function removeStorage(key: string): void {
   try {
     localStorage.removeItem(key);
   } catch {
@@ -331,12 +329,6 @@ export const useSettings = defineStore('settings', () => {
     if (url) writeStorage(CONTROL_KEY, url);
     else removeStorage(CONTROL_KEY);
   });
-  /** this browser's control token for the manager; it stays out of every backup */
-  const controlToken = ref(readStorage(CONTROL_TOKEN_KEY) ?? '');
-  watch(controlToken, (t) => {
-    if (t) writeStorage(CONTROL_TOKEN_KEY, t);
-    else removeStorage(CONTROL_TOKEN_KEY);
-  });
 
   /** the user's own time controls, as typed, beside the built-in ones */
   const controls = ref<string[]>(controlsOf(readJson(CONTROLS_KEY)));
@@ -505,16 +497,14 @@ export const useSettings = defineStore('settings', () => {
     if (startTemplate.value === name) startTemplate.value = '';
   }
 
-  /** restores every setting to its built-in default, and forgets the control token */
+  /** restores every setting to its built-in default */
   function reset(): void {
     restore(settingsFileOf({}));
-    controlToken.value = '';
   }
 
   return {
     managerUrl,
     controlUrl,
-    controlToken,
     controls,
     templates,
     startTemplate,
