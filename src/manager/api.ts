@@ -6,7 +6,9 @@
 import type {
   Hours,
   RaceCandidate,
+  RaceCurve,
   RacePairing,
+  RaceParabola,
   RaceStandings,
   ReadHost,
   ReadHosts,
@@ -20,7 +22,17 @@ import type {
   Wait,
 } from '../../vendor/ratchet-bench/wire.ts';
 
-export type { RaceCandidate, RaceStandings, ReadHost, SeriesPoint, Standing, Summary, Wait };
+export type {
+  RaceCandidate,
+  RaceCurve,
+  RaceParabola,
+  RaceStandings,
+  ReadHost,
+  SeriesPoint,
+  Standing,
+  Summary,
+  Wait,
+};
 
 /**
  * A job as the app reads it: the wire's, with its kind as text. A manager newer than the copied wire may name a kind
@@ -191,9 +203,46 @@ export function parseSummary(v: unknown): Summary | null {
 function raceCandidate(v: unknown): RaceCandidate[] {
   const games = isObject(v) ? number(v.games) : null;
   if (!isObject(v) || text(v.name) === '' || games === null) return [];
+  const value = number(v.value);
   return [
-    { name: text(v.name), games, read: estimate(v.read), gap: number(v.gap), out: some(v.out) },
+    {
+      name: text(v.name),
+      games,
+      read: estimate(v.read),
+      gap: number(v.gap),
+      out: some(v.out),
+      ...(value === null ? {} : { value }),
+    },
   ];
+}
+
+/** a race's curve, or none for one of the wrong shape; a parabola of the wrong shape is left out and the axis kept */
+function raceCurve(v: unknown): RaceCurve | undefined {
+  if (!isObject(v) || text(v.axis) === '') return undefined;
+  const base = number(v.base);
+  if (base === null && v.base !== null) return undefined;
+  const parabola = raceParabola(v.parabola);
+  return { axis: text(v.axis), base, ...(parabola ? { parabola } : {}) };
+}
+
+/** a value with its interval, each bound null where it is open */
+const bounded = (v: unknown) =>
+  isObject(v) ? { value: number(v.value), lo: number(v.lo), hi: number(v.hi) } : null;
+
+/** a curve's parabola, or none for one of the wrong shape */
+function raceParabola(v: unknown): RaceParabola | undefined {
+  if (!isObject(v)) return undefined;
+  const [center, chi2, df] = [number(v.center), number(v.chi2), number(v.df)];
+  const coef = Array.isArray(v.coef) ? v.coef.map(number) : [];
+  const cov = Array.isArray(v.cov) ? v.cov.map((r) => (Array.isArray(r) ? r.map(number) : [])) : [];
+  const [peak, width] = [bounded(v.peak), bounded(v.width)];
+  const edge = v.edge === 'low' || v.edge === 'high' || v.edge === null ? v.edge : undefined;
+  const full = (xs: (number | null)[]): xs is [number, number, number] =>
+    xs.length === 3 && xs.every((x) => x !== null);
+  if (center === null || chi2 === null || df === null || peak === null || width === null)
+    return undefined;
+  if (!full(coef) || cov.length !== 3 || !cov.every(full) || edge === undefined) return undefined;
+  return { center, coef, cov, chi2, df, peak, width, edge };
 }
 
 /**
@@ -224,6 +273,7 @@ function raceOf(v: unknown): RaceStandings | undefined {
     drop: { games, at, open: isObject(v.drop) && v.drop.open === true },
     pairings: whole && Array.isArray(v.pairings) ? v.pairings.flatMap(pairing) : undefined,
     fit: chi2 === null || df === null ? undefined : { chi2, df },
+    curve: raceCurve(v.curve),
   };
 }
 

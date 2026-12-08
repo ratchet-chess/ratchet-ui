@@ -7,8 +7,10 @@ import { computed } from 'vue';
 import HelpTip from '../../components/HelpTip.vue';
 import Panel from '../../components/Panel.vue';
 import StatCard from '../../components/StatCard.vue';
+import { valueText } from '../../manager/curve.ts';
 import type { RaceCandidate, RaceStandings } from '../../manager/api.ts';
 import { count, signed } from '../../ui/format.ts';
+import RaceCurve from './RaceCurve.vue';
 
 const props = defineProps<{
   race: RaceStandings;
@@ -191,6 +193,8 @@ const tint = (v: number) =>
     </StatCard>
   </div>
 
+  <RaceCurve v-if="race.curve" :race="race" :curve="race.curve" />
+
   <Panel
     title="Standings"
     :note="`${race.unit} over the base · ${robin ? `the round robin's fit` : 'each against the base'}`"
@@ -201,6 +205,7 @@ const tint = (v: number) =>
           <tr>
             <th class="th pl-3">#</th>
             <th class="th">candidate</th>
+            <th v-if="race.curve" class="th text-right">{{ race.curve.axis }}</th>
             <th class="th text-right">games</th>
             <th class="th text-right">{{ race.unit }}</th>
             <th class="th w-2/5 min-w-36">
@@ -237,6 +242,10 @@ const tint = (v: number) =>
                 :title="c.name"
                 >{{ c.name }}</span
               >
+            </td>
+            <td v-if="race.curve" class="num px-2 py-1 text-right">
+              <template v-if="c.value !== undefined">{{ valueText(c.value) }}</template>
+              <span v-else class="text-faint">off</span>
             </td>
             <td class="num px-2 py-1 text-right">{{ count(c.games) }}</td>
             <td class="num px-2 py-1 text-right whitespace-nowrap">
@@ -305,6 +314,9 @@ const tint = (v: number) =>
                 >{{ base }}</span
               >
               <span class="tag ml-1.5 tone-dim">Base</span>
+            </td>
+            <td v-if="race.curve" class="num px-2 py-1 text-right">
+              {{ race.curve.base === null ? 'off' : valueText(race.curve.base) }}
             </td>
             <td class="num px-2 py-1 text-right">—</td>
             <td class="num px-2 py-1 text-right">0</td>

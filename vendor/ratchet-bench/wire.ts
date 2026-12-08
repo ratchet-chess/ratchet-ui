@@ -156,6 +156,39 @@ export interface RaceStandings {
   pairings?: RacePairing[];
   /** a round robin's fit residual: chi-square on its degrees of freedom, a check that strengths add along a path */
   fit?: { chi2: number; df: number };
+  /** a round robin's curve over its axis (tools/curve.ts), when the race declared its values */
+  curve?: RaceCurve;
+}
+
+/** a round robin's curve over its axis: the values the race declared, and the parabola its fit carries */
+export interface RaceCurve {
+  /** the constant or basis mode the values are of */
+  axis: string;
+  /** the base's value; null when the base has another form and is no point of the curve */
+  base: number | null;
+  /** the parabola; absent while the fit cannot carry one */
+  parabola?: RaceParabola;
+}
+
+/** the parabola over a race's axis, with every interval at 95% */
+export interface RaceParabola {
+  /** Elo over the base at x is coef[0] + coef[1] (x - center) + coef[2] (x - center)^2 */
+  center: number;
+  coef: [number, number, number];
+  /** the coefficients' covariance, for a band around the curve */
+  cov: number[][];
+  /** the parabola's residual chi-square on its degrees of freedom: whether a parabola explains the points */
+  chi2: number;
+  df: number;
+  /**
+   * The value where the curve peaks, and the values where its slope is within noise of flat. The value is null when
+   * the curve is not concave; a bound is null where the interval is open.
+   */
+  peak: { value: number | null; lo: number | null; hi: number | null };
+  /** how far from the peak the curve has fallen 1 Elo, on the axis; null where the curvature does not bound it */
+  width: { value: number | null; lo: number | null; hi: number | null };
+  /** the end of the values' range where the fitted curve is highest; null when its highest point is inside */
+  edge: "low" | "high" | null;
 }
 
 /** one candidate of a race */
@@ -173,6 +206,8 @@ export interface RaceCandidate {
   gap: number | null;
   /** how it left the race, as `dropped at 1024 games`; absent while it races */
   out?: string;
+  /** its value on the race's axis; absent when the race declared none, or when it is off the curve */
+  value?: number;
 }
 
 /** one pairing of a round robin; its reads are a's over b */

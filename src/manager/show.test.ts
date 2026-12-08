@@ -663,6 +663,37 @@ describe("a race's standings", () => {
     expect(parseSummary({ line: 'a 3008g Elo -5.2+/-9.5' })?.race).toBeUndefined();
   });
 
+  it('reads the values and the curve, and leaves out a parabola of the wrong shape', () => {
+    const parabola = {
+      center: 64,
+      coef: [0, 0.026, 0.0037],
+      cov: [
+        [0, 0, 0],
+        [0, 0.007, -0.0002],
+        [0, -0.0002, 0.00001],
+      ],
+      chi2: 0.79,
+      df: 1,
+      peak: { value: null, lo: null, hi: null },
+      width: { value: null, lo: 18.5, hi: null },
+      edge: 'high',
+    };
+    const valued = {
+      ...race,
+      candidates: race.candidates.map((c, i) => (i === 2 ? c : { ...c, value: 80 + 16 * i })),
+      curve: { axis: 'NMP_DEPTH_MUL', base: 64, parabola },
+    };
+    const r = parseSummary({ race: valued })?.race;
+    expect(r?.candidates.map((c) => c.value)).toEqual([80, 96, undefined]);
+    expect(r?.curve).toEqual({ axis: 'NMP_DEPTH_MUL', base: 64, parabola });
+    const torn = { ...valued, curve: { ...valued.curve, parabola: { ...parabola, coef: [0, 1] } } };
+    expect(parseSummary({ race: torn })?.race?.curve).toEqual({ axis: 'NMP_DEPTH_MUL', base: 64 });
+    const off = { ...valued, curve: { axis: 'K', base: null } };
+    expect(parseSummary({ race: off })?.race?.curve).toEqual({ axis: 'K', base: null });
+    const bad = { ...valued, curve: { axis: 'K', base: 'x' } };
+    expect(parseSummary({ race: bad })?.race?.curve).toBeUndefined();
+  });
+
   it('titles a race by its kind, its size and its base', () => {
     const read = parseSummary({ run: 'r', base: 'base', verdict: 'running', race });
     expect(jobTitle(job({ summary: read }))).toBe('Round robin of 3 against base');
