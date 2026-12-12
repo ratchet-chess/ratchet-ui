@@ -1,6 +1,12 @@
 /** How Tourneys writes a tournament for a reader: shared by the list, the setup and a tournament's page. */
 import type { Lacks960 } from '../../engine/cache.ts';
-import { knockoutGamesLeft, multiElimGamesLeft, placementGamesLeft } from '../../match/director.ts';
+import {
+  knockoutGamesLeft,
+  multiElimGamesLeft,
+  multiElimTable,
+  placementGamesLeft,
+  placementStatus,
+} from '../../match/director.ts';
 import { gamesPerPair, plannedGames, type Format } from '../../match/format.ts';
 import type { Item } from '../../stores/tournaments.ts';
 import { count } from '../../ui/format.ts';
@@ -179,4 +185,22 @@ export function chess960Block(lacks: readonly { id: string; why: Lacks960 }[]): 
   const failed = lacks.filter((x) => x.why === 'fail').map((x) => x.id);
   if (failed.length > 0) return `${someOf(failed)}: no verified Chess960 support`;
   return lacks.length > 0 ? `${someOf(lacks.map((x) => x.id))}: not checked for Chess960` : '';
+}
+
+/**
+ * the entrants in the order a tournament's main table lists them: a multi-elim's or a placement's
+ * own table, else the standings
+ */
+export function tableOrder(i: Item): number[] {
+  const f = i.config.format;
+  const n = i.config.entrants.length;
+  if (f.kind === 'multielim') {
+    return multiElimTable(n, f.pairs, f.losses, f.maxRounds, i.state.pairs, i.state.games).rows.map(
+      (r) => r.entrant,
+    );
+  }
+  if (f.kind === 'placement') {
+    return placementStatus(f, n, i.state.pairs, i.state.games).map((c) => c.entrant);
+  }
+  return i.state.summary.standings.map((s) => s.entrant);
 }

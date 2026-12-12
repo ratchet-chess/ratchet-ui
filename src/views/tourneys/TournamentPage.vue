@@ -24,6 +24,7 @@ import { clockText, count, halves, sentence, thousands, whenText } from '../../u
 import { clampPage, pageCount, slicePage } from '../../ui/page.ts';
 import { useSplit } from '../../ui/split.ts';
 import BundleExportModal from './BundleExportModal.vue';
+import { useFolds } from './folds.ts';
 import LiveFocusPanel from './LiveFocusPanel.vue';
 import TournamentLivePane from './TournamentLivePane.vue';
 import TournamentOpenings from './TournamentOpenings.vue';
@@ -184,6 +185,11 @@ async function exportPgn(): Promise<void> {
   await games.download(id, props.item.config.name);
 }
 
+/** which of Search, Openings and Schedule are open; each starts folded */
+const folds = useFolds();
+/** the main table's rows a page, which Search's pages follow */
+const tableSize = ref(10);
+
 // ── setup and health ───────────────────────────────────────────────────────
 const setupRows = computed<[string, string][]>(() => {
   const i = props.item;
@@ -211,7 +217,7 @@ const setupRows = computed<[string, string][]>(() => {
   return rows;
 });
 
-const HEALTH_PAGE = 40;
+const HEALTH_PAGE = 10;
 const healthPage = ref(0);
 /** the games that ended abnormally, newest first */
 const faulted = computed(() =>
@@ -236,7 +242,6 @@ const healthNote = computed(() =>
 
 // ── the schedule ───────────────────────────────────────────────────────────
 const SCHEDULE_PAGE = 40;
-const scheduleOpen = ref(false);
 const schedulePage = ref(0);
 /** the issued pairs, newest first */
 const issued = computed(() => props.item.state.pairs.toReversed());
@@ -571,10 +576,8 @@ async function copy(): Promise<void> {
           :item="item"
           :bracket-rounds="bracketRounds"
           :queued="Boolean(queued)"
+          v-model:size="tableSize"
         />
-
-        <TournamentSearch v-if="!queued" :item="item" />
-        <TournamentOpenings v-if="!queued" :item="item" />
 
         <!-- ── B1 wide focused game inspector right below key stats ──── -->
         <LiveFocusPanel
@@ -611,7 +614,7 @@ async function copy(): Promise<void> {
         </div>
 
         <template v-else>
-          <!-- ── health, schedule, playing, recent games ──────────────── -->
+          <!-- ── health, the folding panels, playing, recent games ──────── -->
           <Panel
             v-if="faulted.length > 0 || driftWarnings.length > 0"
             title="Health"
@@ -668,22 +671,16 @@ async function copy(): Promise<void> {
             </div>
           </Panel>
 
+          <TournamentSearch v-model:open="folds.search" :item="item" :size="tableSize" />
+          <TournamentOpenings v-model:open="folds.openings" :item="item" />
+
           <Panel
+            v-model:open="folds.schedule"
             title="Schedule"
-            :note="`${item.state.pairs.length} ${per === 2 ? 'pairs' : 'games'}${unissued === null ? ' · dynamic pairing' : unissued > 0 ? ` · ${unissued} remaining` : ''}`"
+            :note="`${item.state.pairs.length} ${per === 2 ? 'pairs' : 'games'}${unissued === null ? ' · dynamic pairing' : unissued > 0 ? ` · ${unissued} remaining` : ''} · newest first`"
           >
             <div class="px-3 py-1.5 text-dense">
-              <button
-                class="text-dense text-dim hover:text-text"
-                @click="scheduleOpen = !scheduleOpen"
-              >
-                {{
-                  scheduleOpen
-                    ? `▾ Hide ${per === 2 ? 'pairs' : 'games'}`
-                    : `▸ Show ${per === 2 ? 'pairs' : 'games'} (newest first)`
-                }}
-              </button>
-              <template v-if="scheduleOpen">
+              <template v-if="item.state.pairs.length > 0">
                 <div
                   v-for="(p, k) in scheduleRows"
                   :key="p.pair"
@@ -714,6 +711,7 @@ async function copy(): Promise<void> {
                 </div>
                 <Pager v-model="schedulePage" :pages="schedulePages" class="mt-1.5" />
               </template>
+              <div v-else class="text-faint">none yet</div>
             </div>
           </Panel>
 

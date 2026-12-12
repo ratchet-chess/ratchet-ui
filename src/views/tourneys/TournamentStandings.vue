@@ -84,7 +84,8 @@ const standingByEntrant = computed(
 );
 
 const tablePage = ref(0);
-const tableSize = ref<number>(10);
+/** rows a page, shared with Search so its rows line up with these */
+const tableSize = defineModel<number>('size', { required: true });
 const mainListCount = computed(() => {
   if (props.queued) return props.item.config.entrants.length;
   if (props.item.config.format.kind === 'placement') return placementRows.value.length;

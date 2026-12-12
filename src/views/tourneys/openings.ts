@@ -19,7 +19,8 @@ const WHITE_POINTS = { '1-0': 1, '1/2-1/2': 0.5, '0-1': 0 } as const;
 
 /**
  * each opening with a finished game: its games, White's score and draws, and how many of its pairs
- * one engine won both games of; the most played first, then by White's score
+ * one engine won both games of; the most played first, then the most one-sided, then by White's
+ * score
  */
 export function byOpening(
   pairs: readonly PairRecord[],
@@ -58,5 +59,23 @@ export function byOpening(
   }
   return [...rows.values()]
     .map((r) => ({ ...r, whiteScore: r.whiteScore / r.games }))
-    .toSorted((a, b) => (b.games !== a.games ? b.games - a.games : b.whiteScore - a.whiteScore));
+    .toSorted((a, b) =>
+      b.games !== a.games
+        ? b.games - a.games
+        : b.oneSided !== a.oneSided
+          ? b.oneSided - a.oneSided
+          : b.whiteScore - a.whiteScore,
+    );
+}
+
+/** the whole book's games, White's score and draws over them, and its one-sided pairs */
+export function bookOf(rows: readonly OpeningRow[]): Omit<OpeningRow, 'opening'> {
+  const games = rows.reduce((t, r) => t + r.games, 0);
+  return {
+    games,
+    whiteScore: games > 0 ? rows.reduce((t, r) => t + r.whiteScore * r.games, 0) / games : 0,
+    draws: rows.reduce((t, r) => t + r.draws, 0),
+    pairs: rows.reduce((t, r) => t + r.pairs, 0),
+    oneSided: rows.reduce((t, r) => t + r.oneSided, 0),
+  };
 }

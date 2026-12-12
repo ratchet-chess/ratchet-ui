@@ -7,17 +7,25 @@ import Panel from '../../components/Panel.vue';
 import type { Item } from '../../stores/tournaments.ts';
 import { count } from '../../ui/format.ts';
 import { clampPage, pageCount, slicePage } from '../../ui/page.ts';
-import { byOpening } from './openings.ts';
+import { bookOf, byOpening } from './openings.ts';
 
 const props = defineProps<{ item: Item }>();
+const open = defineModel<boolean>('open', { required: true });
 
-const PAGE = 20;
+const PAGE = 10;
 
 const rows = computed(() => byOpening(props.item.state.pairs, props.item.state.games));
+/** the book as a whole, so a folded panel still answers whether the openings decided games */
 const note = computed(() => {
   const n = rows.value.length;
-  const games = rows.value.reduce((t, r) => t + r.games, 0);
-  return `${count(n)} ${n === 1 ? 'opening' : 'openings'} · ${count(games)} games`;
+  const b = bookOf(rows.value);
+  return [
+    `${count(n)} ${n === 1 ? 'opening' : 'openings'}`,
+    `${count(b.games)} games`,
+    `White ${Math.round(b.whiteScore * 100)}%`,
+    `draws ${Math.round((b.draws / b.games) * 100)}%`,
+    ...(b.pairs > 0 ? [`one-sided ${count(b.oneSided)} of ${count(b.pairs)} pairs`] : []),
+  ].join(' · ');
 });
 
 const page = ref(0);
@@ -33,12 +41,12 @@ const oneSidedTitle = (n: number, pairs: number) =>
 </script>
 
 <template>
-  <Panel v-if="rows.length > 0" title="Openings" :note="note">
+  <Panel v-if="rows.length > 0" v-model:open="open" title="Openings" :note="note">
     <template #actions>
       <HelpTip side="left">
         Each opening's finished games, White's score over them, and its draws. One-sided marks an
         opening where one engine won both games of a pair, so the opening, not the engines, may have
-        decided it.
+        decided it. The header gives the same over the whole book.
       </HelpTip>
     </template>
     <div class="overflow-x-auto">
@@ -54,7 +62,11 @@ const oneSidedTitle = (n: number, pairs: number) =>
         </thead>
         <tbody>
           <tr v-for="r in shown" :key="r.opening" class="border-b border-row last:border-0">
-            <td class="num max-w-0 truncate px-2 py-1" :title="r.opening || 'Standard'">
+            <td
+              class="max-w-0 truncate px-2 py-1"
+              :class="r.opening.includes('/') ? 'mono' : 'num'"
+              :title="r.opening || 'Standard'"
+            >
               {{ r.opening || 'Standard' }}
             </td>
             <td class="num px-2 py-1 text-right">{{ count(r.games) }}</td>

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { STANDARD_ADJUDICATION } from '../../match/adjudicate.ts';
+import { multiElimRound, multiElimTable } from '../../match/director.ts';
+import { BYE, type TournamentConfig } from '../../match/format.ts';
+import { stateOf } from '../../match/runner.ts';
+import type { GameRecord, PairRecord } from '../../match/summary.ts';
+import type { Item } from '../../stores/tournaments.ts';
 import {
   adjudicationToChoice,
   buildFormat,
@@ -12,7 +17,7 @@ import {
   sortLadder,
   validateSetupForm,
 } from './setupForm.ts';
-import { cloneName, formatShort, formatText, gamesBoundText } from './show.ts';
+import { cloneName, formatShort, formatText, gamesBoundText, tableOrder } from './show.ts';
 
 describe('cloneName', () => {
   it('numbers a clone after the highest number taken', () => {
@@ -143,5 +148,71 @@ describe('setupForm helpers', () => {
     form.elo0 = 0;
     form.elo1 = 5;
     expect(validateSetupForm(form, [], new Set(['eng-a']))).toBe('Missing engine: eng-b.');
+  });
+});
+
+describe('tableOrder', () => {
+  const config = (format: TournamentConfig['format']): TournamentConfig => ({
+    id: 'a',
+    name: 'A',
+    created: '2026-12-11T08:00:00Z',
+    format,
+    entrants: ['a', 'b', 'c', 'd', 'e'],
+    control: '10+0.1',
+    book: '',
+    rules: 'standard',
+    adjudication: null,
+    concurrency: 2,
+    seed: 1,
+    paired: true,
+  });
+  const itemOf = (c: TournamentConfig, pairs: PairRecord[], games: GameRecord[]): Item => ({
+    config: c,
+    state: stateOf(c, pairs, games),
+    ended: 'stopped',
+    elsewhere: false,
+    endedAt: null,
+    since: null,
+    queued: null,
+  });
+  /** each match of a round as a pair, the lower entrant winning both games */
+  const played = (round: { a: number; b: number; round: number }[], from: number) => {
+    const pairs = round.map((m, k) => ({ pair: from + k, ...m, opening: '' }));
+    const games = pairs.flatMap((p): GameRecord[] =>
+      p.b === BYE
+        ? []
+        : [
+            { pair: p.pair, game: 0, white: p.a, black: p.b, result: '1-0', reason: '', plies: 40 },
+            { pair: p.pair, game: 1, white: p.b, black: p.a, result: '0-1', reason: '', plies: 40 },
+          ],
+    );
+    return { pairs, games };
+  };
+
+  it('lists a multi-elim in its own table’s order', () => {
+    const c = config({ kind: 'multielim', pairs: 1, losses: 1, maxRounds: 0 });
+    const r0 = played(multiElimRound(5, 1, 1, [], []), 0);
+    const i = itemOf(c, r0.pairs, r0.games);
+    expect(tableOrder(i)).toEqual(
+      multiElimTable(5, 1, 1, 0, r0.pairs, r0.games).rows.map((r) => r.entrant),
+    );
+  });
+
+  it('lists a round robin in its standings’ order', () => {
+    const c = config({ kind: 'roundrobin', cycles: 1 });
+    const r = played(
+      [
+        { a: 3, b: 1, round: 0 },
+        { a: 4, b: 0, round: 0 },
+      ],
+      0,
+    );
+    const i = itemOf(c, r.pairs, r.games);
+    expect(tableOrder(i)).toEqual(i.state.summary.standings.map((s) => s.entrant));
+    expect(
+      tableOrder(i)
+        .slice(0, 2)
+        .toSorted((a, b) => a - b),
+    ).toEqual([3, 4]);
   });
 });

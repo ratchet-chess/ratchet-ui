@@ -51,7 +51,11 @@ const mosaicGridClass = computed(() => {
 </script>
 
 <template>
-  <div class="min-w-0">
+  <!-- beside the overview, the column holds its place and scrolls its own boards -->
+  <div
+    class="min-w-0"
+    :class="layout === 'wide' ? 'sticky top-0 max-h-[calc(100dvh-2rem)] overflow-y-auto' : ''"
+  >
     <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <span class="subhead">Live</span>

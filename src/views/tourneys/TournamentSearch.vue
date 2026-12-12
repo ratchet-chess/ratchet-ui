@@ -8,26 +8,29 @@ import type { Item } from '../../stores/tournaments.ts';
 import { count } from '../../ui/format.ts';
 import { clampPage, pageCount, pageOffset, slicePage } from '../../ui/page.ts';
 import { anySearch, searchOf, type EntrantSearch } from './search.ts';
-import { label } from './show.ts';
+import { label, tableOrder } from './show.ts';
 
-const props = defineProps<{ item: Item }>();
+const props = defineProps<{
+  item: Item;
+  /** rows a page, as the main table shows them; 0 for all */
+  size: number;
+}>();
+const open = defineModel<boolean>('open', { required: true });
 
-const PAGE = 20;
-
-/** the engines in Standings' order, then any the standings do not list */
+/** the engines in the main table's order, then any it does not list */
 const rows = computed<EntrantSearch[]>(() => {
   const all = searchOf(props.item.state.games, props.item.config.entrants.length);
-  const order = props.item.state.summary.standings.map((s) => s.entrant);
+  const order = tableOrder(props.item);
   const listed = new Set(order);
   return [...order.flatMap((e) => all[e] ?? []), ...all.filter((r) => !listed.has(r.entrant))];
 });
 const shows = computed(() => anySearch(rows.value));
 
 const page = ref(0);
-const pages = computed(() => pageCount(rows.value.length, PAGE));
+const pages = computed(() => pageCount(rows.value.length, props.size));
 watch(pages, (p) => (page.value = clampPage(page.value, p)));
-const shown = computed(() => slicePage(rows.value, page.value, PAGE));
-const offset = computed(() => pageOffset(rows.value.length, page.value, PAGE));
+const shown = computed(() => slicePage(rows.value, page.value, props.size));
+const offset = computed(() => pageOffset(rows.value.length, page.value, props.size));
 
 const one = (x: number | null) => (x === null ? '–' : x.toFixed(1));
 const knps = (x: number | null) => (x === null ? '–' : count(Math.round(x / 1000)));
@@ -35,7 +38,7 @@ const seconds = (ms: number | null) => (ms === null ? '–' : (ms / 1000).toFixe
 </script>
 
 <template>
-  <Panel v-if="shows" title="Search" note="a move, mean over games">
+  <Panel v-if="shows" v-model:open="open" title="Search" note="a move, mean over games">
     <template #actions>
       <HelpTip side="left">
         Each engine's last reported depth and seldepth for the move it played, its nodes per second
